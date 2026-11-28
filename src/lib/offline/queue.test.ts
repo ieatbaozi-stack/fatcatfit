@@ -110,6 +110,33 @@ describe("planEnqueue — สร้างแล้วลบก่อนส่ง
     expect(plan.result).toBe("merged");
     expect(plan.put[0].action).toBe("delete");
   });
+
+  it("CR5 Soft Delete: ท่า/สถานที่ใหม่ที่ถูกอ้างถึงในคิวไม่ถูกยกเลิก — คง upsert ก่อนลูกแล้วต่อท้าย delete", async () => {
+    const s = await run([
+      up("exercise", "ex1", { name: "Custom" }, true),
+      up("workout_session", "s1", { place_id: "p1" }, true),
+      up("session_exercise", "se1", { session_id: "s1", exercise_id: "ex1" }, true),
+      del("exercise", "ex1"),
+      del("exercise", "ex1"), // ลบซ้ำรวมเข้า delete ตัวท้าย
+    ]);
+    expect((await s.outboxAll()).map((o) => `${o.entity}:${o.id}:${o.action}`)).toEqual([
+      "exercise:ex1:upsert",
+      "workout_session:s1:upsert",
+      "session_exercise:se1:upsert",
+      "exercise:ex1:delete",
+    ]);
+
+    const s2 = await run([
+      up("place", "p1", { name: "Temp Gym" }, true),
+      up("workout_session", "s1", { place_id: "p1" }, true),
+      del("place", "p1"),
+    ]);
+    expect((await s2.outboxAll()).map((o) => `${o.entity}:${o.id}:${o.action}`)).toEqual([
+      "place:p1:upsert",
+      "workout_session:s1:upsert",
+      "place:p1:delete",
+    ]);
+  });
 });
 
 describe("selectBatch / backoff", () => {

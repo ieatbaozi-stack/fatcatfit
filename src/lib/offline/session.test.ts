@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { workoutSessionDataSchema, setRecordDataSchema, sessionExerciseDataSchema } from "@/lib/data/shared/workout";
+import { WORKOUT_LIMITS, workoutSessionDataSchema, setRecordDataSchema, sessionExerciseDataSchema } from "@/lib/data/shared/workout";
 import {
   addExercise,
   addSet,
@@ -13,9 +13,12 @@ import {
   parseDraft,
   removeExercise,
   resumeDecision,
+  setStopwatch,
+  swapExerciseInSession,
   uncheckSet,
   updateSet,
   type ActiveSessionDraft,
+  type DraftSet,
 } from "./session";
 
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -164,5 +167,177 @@ describe("อื่นๆ", () => {
     expect(parseDraft(JSON.parse(JSON.stringify(d)))).toEqual(d);
     expect(parseDraft({ v: 2 })).toBeNull();
     expect(parseDraft(null)).toBeNull();
+  });
+
+  it("CR5 D7: draftFromWire และ parseDraft คง exercise_deleted / place_deleted และอ่านร่าง v1 เดิมได้", () => {
+    const now = at("2026-11-28T10:00:00Z");
+    const ws = {
+      id: U(1),
+      place_id: U(2),
+      place_name: "ยิมเก่า",
+      place_deleted: true,
+      started_at: "2026-11-28T10:00:00.000Z",
+      ended_at: null,
+      local_date: "2026-11-28",
+      time_zone: "UTC",
+      template_id: null,
+      created_at: "",
+      updated_at: "",
+      client_updated_at: "",
+      exercises: [
+        {
+          id: U(10),
+          session_id: U(1),
+          exercise_id: U(99),
+          position: 0,
+          exercise_name: "Deleted Custom",
+          exercise_name_th: null,
+          exercise_deleted: true,
+          track_type: "weight_reps",
+          load_mode: "external",
+          created_at: "",
+          updated_at: "",
+          client_updated_at: "",
+          sets: [],
+        },
+        {
+          id: U(11),
+          session_id: U(1),
+          exercise_id: U(98),
+          position: 1,
+          exercise_name: "Bench",
+          exercise_name_th: "เบนช์",
+          exercise_deleted: false,
+          track_type: "weight_reps",
+          load_mode: "external",
+          created_at: "",
+          updated_at: "",
+          client_updated_at: "",
+          sets: [],
+        },
+      ],
+    };
+    const d = draftFromWire(ws as never, now);
+    expect(d.session.place_deleted).toBe(true);
+    expect(d.exercises[0].exercise_deleted).toBe(true);
+    expect(d.exercises[1].exercise_deleted).toBe(false);
+    const roundTripped = parseDraft(JSON.parse(JSON.stringify(d)));
+    expect(roundTripped).toEqual(d);
+
+    // ร่างเก่าหรือค่าที่ผิดชนิด: กรองออกอย่างปลอดภัย
+    const malformed = JSON.parse(JSON.stringify(d));
+    malformed.session.place_deleted = "yes";
+    malformed.exercises[0].exercise_deleted = 1;
+    const cleaned = parseDraft(malformed)!;
+    expect(cleaned.session.place_deleted).toBeUndefined();
+    expect(cleaned.exercises[0].exercise_deleted).toBeUndefined();
+    expect(cleaned.exercises[1].exercise_deleted).toBe(false);
+  });
+});
+
+describe("swapExerciseInSession (CR5 D6)", () => {
+  const replacement = {
+    id: U(200),
+    name: "Hack Squat (Machine)",
+    name_th: "แฮ็กสควอท (เครื่อง)",
+    track_type: "weight_reps" as const,
+    load_mode: "external" as const,
+  };
+  const firstSet: DraftSet = {
+    ...EMPTY_SET_VALUES,
+    id: U(300),
+    position: 5,
+    set_kind: "normal",
+    weight_input: 60,
+    weight_unit: "kg",
+    reps: 10,
+    completed_at: "2026-11-28T10:00:00.000Z", // ต้องถูกล้างเป็น null
+    queued: true, // ต้องถูกล้างเป็น false
+  };
+
+  it("ไม่พบ targetRowId → คืน null", () => {
+    const d = newSessionDraft({ id: U(1), placeId: U(2), placeName: "ยิม", now: 0, timeZone: "UTC" });
+    expect(swapExerciseInSession(d, U(999), replacement, U(50), firstSet, 100)).toBeNull();
+  });
+
+  it("กรณี A (0 เซ็ตที่ติ๊ก): แทนที่ในตำแหน่งเดิมและ index เดิม · ล้าง stopwatch ของแถวเดิม · ไม่ส่งอะไรถ้ายังไม่เข้าคิว", () => {
+    const d0 = newSessionDraft({ id: U(1), placeId: U(2), placeName: "ยิม", now: 0, timeZone: "UTC" });
+    let d = addExercise(d0, { id: U(10), exercise_id: U(90), exercise_name: "Squat (V-Squat Machine)", exercise_name_th: "วีสควอท", track_type: "weight_reps", load_mode: "external" }, 0).draft!;
+    d = addSet(d, U(10), { id: U(20), values: { ...EMPTY_SET_VALUES, weight_input: 50, weight_unit: "kg", reps: 10 } }, 0).draft!;
+    d = addExercise(d, { id: U(11), exercise_id: U(91), exercise_name: "Leg Curl", exercise_name_th: null, track_type: "weight_reps", load_mode: "external" }, 0).draft!;
+    d = setStopwatch(d, { started_at: 10, stopped_at: null, exercise_row_id: U(10), set_id: U(20) }, 10).draft!;
+
+    const res = swapExerciseInSession(d, U(10), replacement, U(50), firstSet, 500)!;
+    expect(res).not.toBeNull();
+    expect(res.replacedInPlace).toBe(true);
+    expect(res.focusRowId).toBe(U(50));
+    expect(res.change.writes).toEqual([]);
+    expect(res.change.draft!.stopwatch).toBeNull();
+    expect(res.change.draft!.updated_at).toBe(500);
+    expect(res.change.draft!.exercises.map((e) => [e.id, e.position, e.exercise_id])).toEqual([
+      [U(50), 0, U(200)],
+      [U(11), 1, U(91)],
+    ]);
+    expect(res.change.draft!.exercises[0]).toMatchObject({
+      exercise_name: "Hack Squat (Machine)",
+      exercise_name_th: "แฮ็กสควอท (เครื่อง)",
+      queued: false,
+      sets: [{ id: U(300), position: 0, completed_at: null, queued: false, weight_input: 60, weight_unit: "kg", reps: 10 }],
+    });
+  });
+
+  it("กรณี A (แถวเดิมเคยเข้าคิวแล้ว เช่นติ๊กแล้วเอาติ๊กออก): ส่ง delete session_exercise ของแถวเดิม และไม่ยุ่ง stopwatch ของแถวอื่น", () => {
+    const d0 = bench(newSessionDraft({ id: U(1), placeId: U(2), placeName: "ยิม", now: 0, timeZone: "UTC" }), 0);
+    const checked = checkSet(d0, U(10), U(20), 100).draft!;
+    const unchecked = uncheckSet(checked, U(10), U(20), U(25), 200).draft!;
+    // stopwatch อยู่บนแถวอื่น
+    const withSw = setStopwatch(unchecked, { started_at: 200, stopped_at: null, exercise_row_id: U(999), set_id: U(888) }, 200).draft!;
+
+    const res = swapExerciseInSession(withSw, U(10), replacement, U(50), firstSet, 300)!;
+    expect(res.replacedInPlace).toBe(true);
+    expect(res.change.writes).toEqual([expect.objectContaining({ entity: "session_exercise", id: U(10), action: "delete", data: null })]);
+    expect(res.change.draft!.stopwatch).toEqual(withSw.stopwatch);
+    expect(res.change.draft!.exercises).toHaveLength(1);
+    expect(res.change.draft!.exercises[0].id).toBe(U(50));
+  });
+
+  it("กรณี B (มีเซ็ตที่ติ๊ก ≥ 1): คงท่าเดิมและเซ็ตเดิมครบถ้วน · เพิ่มท่าทดแทนต่อท้ายด้วย position ถัดไป", () => {
+    const d0 = bench(newSessionDraft({ id: U(1), placeId: U(2), placeName: "ยิม", now: 0, timeZone: "UTC" }), 0);
+    let d = checkSet(d0, U(10), U(20), 100).draft!;
+    d = addExercise(d, { id: U(11), exercise_id: U(91), exercise_name: "Leg Curl", exercise_name_th: null, track_type: "weight_reps", load_mode: "external" }, 100).draft!;
+    d = setStopwatch(d, { started_at: 100, stopped_at: null, exercise_row_id: U(10), set_id: U(20) }, 100).draft!;
+
+    const res = swapExerciseInSession(d, U(10), replacement, U(50), firstSet, 400)!;
+    expect(res).not.toBeNull();
+    expect(res.replacedInPlace).toBe(false);
+    expect(res.focusRowId).toBe(U(50));
+    expect(res.change.writes).toEqual([]);
+    expect(res.change.draft!.stopwatch).toEqual(d.stopwatch);
+    expect(res.change.draft!.exercises).toHaveLength(3);
+    // ท่าเดิมอยู่ครบไม่โดนแก้
+    expect(res.change.draft!.exercises[0]).toEqual(d.exercises[0]);
+    expect(res.change.draft!.exercises[1]).toEqual(d.exercises[1]);
+    // ท่าทดแทนต่อท้ายด้วย position = max(positions) + 1 = 2
+    expect(res.change.draft!.exercises[2]).toMatchObject({
+      id: U(50),
+      exercise_id: U(200),
+      position: 2,
+      queued: false,
+      sets: [{ id: U(300), position: 0, completed_at: null, queued: false }],
+    });
+  });
+
+  it("กรณี B เมื่อครบเพดาน WORKOUT_LIMITS.exercisesPerSession → คืน null", () => {
+    let d = bench(newSessionDraft({ id: U(1), placeId: U(2), placeName: "ยิม", now: 0, timeZone: "UTC" }), 0);
+    d = checkSet(d, U(10), U(20), 100).draft!;
+    for (let i = 1; i < WORKOUT_LIMITS.exercisesPerSession; i++) {
+      d = addExercise(
+        d,
+        { id: U(1000 + i), exercise_id: U(2000 + i), exercise_name: `Ex ${i}`, exercise_name_th: null, track_type: "reps_only", load_mode: "external" },
+        100,
+      ).draft!;
+    }
+    expect(d.exercises).toHaveLength(WORKOUT_LIMITS.exercisesPerSession);
+    expect(swapExerciseInSession(d, U(10), replacement, U(50), firstSet, 200)).toBeNull();
   });
 });
