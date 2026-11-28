@@ -49,7 +49,7 @@ PRD ข้อ 5/7: เก็บหน่วยมาตรฐาน (kg/เม�
 | `weight_duration` | ● | – | ● | – | – | – |
 | `incline_speed_duration` | – | – | ● | ○ | ● | ● |
 
-ทุกชนิด: `set_kind` ● (`normal` | `warmup`) · ระยะในหน้าลู่วิ่งและเพซเป็นค่าคำนวณ ไม่เก็บ · ช่วงค่าที่ยอมรับอยู่ในข้อ 3.2 (R3 contract D4) · boss ตัดสิน 2026-11-16: `distance_duration` บังคับเฉพาะเวลา ระยะเป็น optional (หลายคนวิ่งลู่แล้วไม่จดระยะ) — เซ็ตที่ไม่มีระยะไม่นับในสถิติระยะ/เพซ
+ทุกชนิด: `set_kind` ● (`normal` | `warmup` | `drop` | `failure` · CR6 เพิ่ม `drop` `failure` · migration `0007`) · ระยะในหน้าลู่วิ่งและเพซเป็นค่าคำนวณ ไม่เก็บ · ช่วงค่าที่ยอมรับอยู่ในข้อ 3.2 (R3 contract D4) · boss ตัดสิน 2026-11-16: `distance_duration` บังคับเฉพาะเวลา ระยะเป็น optional (หลายคนวิ่งลู่แล้วไม่จดระยะ) — เซ็ตที่ไม่มีระยะไม่นับในสถิติระยะ/เพซ
 
 **แฟลกของท่า** (ที่ตาราง `exercise`): `load_mode` = `external` | `bodyweight_plus` | `assisted` (ไม่ใช่ `external` ได้เฉพาะ `weight_reps`) · `is_unilateral` boolean (แสดงป้าย "ข้างละ" ค่าเก็บเป็นต่อข้าง ไม่คูณ 2) · **`track_type` และ `load_mode` ล็อกเมื่อท่ามีเซ็ตแล้ว** (เซิร์ฟเวอร์ปฏิเสธ `exercise_has_history` และสคริปต์ seed ปฏิเสธการเปลี่ยนท่าในคลังที่มีประวัติ) · `is_unilateral` แก้ได้
 
@@ -70,12 +70,13 @@ PRD ข้อ 5/7: เก็บหน่วยมาตรฐาน (kg/เม�
 | `workout_session` | R3 | `place_id` · `started_at` · `ended_at` (null = ยังเล่นอยู่) · `local_date` · `time_zone` · `template_id` (อ้างอิงเฉยๆ ไม่มี FK) — ชนิดและ CHECK ในข้อ 3.2 | `place_id` composite → `place` |
 | `session_exercise` | R3 | `session_id` · `exercise_id` (เปลี่ยนไม่ได้) · `position` · **สำเนา ณ ตอนบันทึก**: `exercise_name` `exercise_name_th` `track_type` `load_mode` — ข้อ 3.2 | composite → `workout_session` CASCADE · `exercise_id` → `exercise` (NO ACTION) |
 | `set_record` | R3 | `session_exercise_id` · `position` · `set_kind` · `completed_at` · `weight_kg/_input/_unit` · `reps` · `duration_s` · `distance_m/_input/_unit` · `speed_mps/_input/_unit` · `incline_pct` — ข้อ 3.2 | composite → `session_exercise` CASCADE |
+| `user_exercise_pref` | CR6 | `exercise_id` · `weight_unit` · `note` — ข้อ 3.3 | → `user` CASCADE · `exercise_id` → `exercise` CASCADE · 1 แถวที่ใช้งานต่อ (ผู้ใช้, ท่า) |
 | `workout_template` | R4 | `name` · `last_used_at` | → `user` |
 | `template_exercise` | R4 | `template_id` · `exercise_id` · `position` · `set_count` | composite → `workout_template` CASCADE |
 
 \* R0 สร้างตาราง Better Auth เป็น migration แรกเพื่อพิสูจน์ pipeline + spike (ADR 0001) ถ้า Lead อยากให้ R0 เล็กลงย้ายไป R1 ได้ · `body_entry` ต้องมีใน R1 เพราะแบบสอบถามบังคับน้ำหนัก (PROCESS เดิมวางไว้ R4)
 
-Index หลัก: `(user_id, updated_at)` ทุกตาราง sync · `session_exercise(user_id, exercise_id)` · `workout_session(user_id, local_date)` · `set_record(session_exercise_id, position)` · `exercise(owner_user_id, updated_at)` (ใช้ทั้งท่าของฉันและ `catalog_version` ของแถว `owner_user_id IS NULL`) · `exercise(movement_pattern)` (CR5 · migration `0006`)
+Index หลัก: `(user_id, updated_at)` ทุกตาราง sync · `session_exercise(user_id, exercise_id)` · `workout_session(user_id, local_date)` · `set_record(session_exercise_id, position)` · `exercise(owner_user_id, updated_at)` (ใช้ทั้งท่าของฉันและ `catalog_version` ของแถว `owner_user_id IS NULL`) · `exercise(movement_pattern)` (CR5 · migration `0006`) · `user_exercise_pref(user_id, updated_at)` + unique บางส่วน `(user_id, exercise_id) WHERE deleted_at IS NULL` (CR6 · ข้อ 3.3)
 
 ### 3.1 ตาราง `exercise` (R2 · migration `0003` · CR5 ขยายใน migration `0006` · การเลือกชุดข้อมูลและกติกาแมปอยู่ใน [ADR 0008](0008-exercise-catalog.md))
 
@@ -117,7 +118,7 @@ Index หลัก: `(user_id, updated_at)` ทุกตาราง sync · `se
 | `.position` | int NOT NULL CHECK 0–1,000 · ซ้ำได้ (เรียง `position, created_at, id`) |
 | `.exercise_name` `.exercise_name_th` `.track_type` `.load_mode` | สำเนา NOT NULL (ยกเว้น `_th` null) · CHECK เดียวกับ `exercise` (CR5 migration `0006` ขยาย `exercise_name`/`exercise_name_th` จาก 60 → 80 ตัวอักษร) · **เซิร์ฟเวอร์คัดลอกจากแถว `exercise` ตอน insert ครั้งแรกเท่านั้น** upsert ครั้งหลังไม่เปลี่ยน · ไม่รับจากไคลเอนต์ |
 | `set_record.session_exercise_id` | composite FK → `session_exercise` CASCADE · **เปลี่ยนไม่ได้หลัง insert** |
-| `.position` `.set_kind` `.completed_at` | int CHECK 0–1,000 · text CHECK `normal` `warmup` · instant NOT NULL (ส่งเฉพาะเซ็ตที่ติ๊ก) |
+| `.position` `.set_kind` `.completed_at` | int CHECK 0–1,000 · text CHECK `normal` `warmup` `drop` `failure` (CR6 migration `0007` แก้ CHECK เดิม · แถวเดิมผ่านทุกแถว ไม่แปลงข้อมูล · ค่าคงที่ `SET_KINDS` ใน `workout.ts` ที่เดียว) · instant NOT NULL (ส่งเฉพาะเซ็ตที่ติ๊ก) |
 | ค่าของเซ็ต | ช่องตาม `track_type`/`load_mode` ของ**สำเนา**ในข้อ 2 · ตรวจทั้ง zod และ CHECK ในฐานข้อมูล (CHECK อ้างสำเนาข้ามตารางไม่ได้ จึงตรวจแค่ช่วงค่าและความครบของคู่ `_input`/`_unit`/SI) · **ไคลเอนต์ส่ง `_input` + `_unit` เท่านั้น เซิร์ฟเวอร์คำนวณ SI ด้วย `units.ts`** |
 
 **ช่วงค่า (D4 · ตรวจที่ `_input` ตาม `_unit` เพราะขอบเป็นเลขกลมในหน่วยที่พิมพ์ · ขอบรวมทั้งสองข้าง)**
@@ -141,15 +142,41 @@ Index เพิ่ม: `session_exercise(session_id)` · `set_record(user_id, co
 
 **กติกาการเปลี่ยนแปลง (ปรับเป็น Soft Delete มาตรฐานเดียวใน CR5 D7)**: ท่าของฉัน/สถานที่/เทมเพลต ลบ = Soft Delete (tombstone `deleted_at` ไม่ลบแถวจริง) **ทำได้แม้มีประวัติแล้ว** เพื่อให้ประวัติเก่า (เซสชัน/เซ็ต/สถิติ) อยู่ครบและอ้าง FK เดิมได้ (หน้าจอแสดงป้าย `[ ลบท่านี้ไปแล้ว ]` / `[ ลบสถานที่นี้ไปแล้ว ]`) · เงื่อนไขป้องกัน: (1) สถานที่ต้องเหลือใช้งาน (`deleted_at IS NULL AND archived_at IS NULL`) ≥ 1 แห่ง (2) ห้ามลบสถานที่ของเซสชันที่กำลังเล่นอยู่ (`ended_at IS NULL AND deleted_at IS NULL`) (3) ท่าที่มีเซ็ตยังล็อกการแก้ `track_type`/`load_mode` เหมือนเดิม · แถวที่เคยเก็บเข้ากรุ (`archived_at`) ก่อน v0.7.0 คงไว้ให้กู้คืนหรือลบได้ · ท่าในคลังไม่เคยลบ (เลิกใช้ = `archived_at`) · ลบเซสชัน = tombstone เซสชัน + ลูกทั้งหมดใน transaction เดียว · ลำดับซ้ำกันได้ (สองเครื่อง) เรียงด้วย `position, completed_at, id`
 
+### 3.3 ตาราง `user_exercise_pref` (CR6 · migration `0007` · CR6 contract D6 D7 D8 D9)
+
+ค่าตั้งต่อคนต่อท่า · ท่าคลังเป็นแถวกลางที่ทุกคนใช้ร่วม จึงเขียนค่าของคนหนึ่งลง `exercise` ไม่ได้ · มีคอลัมน์ร่วมครบตามข้อ 1 (เป็น entity ในคิว ADR 0004)
+
+| คอลัมน์ | ชนิด / กติกา |
+|---|---|
+| `id` | uuid PK · UUID v4 จากไคลเอนต์ · มี `UNIQUE(id, user_id)` แบบตารางอื่น (ไม่มีลูก แต่คงรูปเดียวกัน) |
+| `user_id` | uuid NOT NULL FK → `user.id` ON DELETE CASCADE (เกตเทสต์ลบบัญชีข้อ 5 ตรวจเอง) |
+| `exercise_id` | uuid NOT NULL FK → `exercise(id)` ON DELETE CASCADE · **เปลี่ยนไม่ได้หลัง insert** · คลัง (v5) หรือท่าของ `:me` (v4) ตรวจในโค้ด (ADR 0004 ส่วน CR6) · CASCADE แทบไม่เกิดจริง (คลังไม่ลบ · ท่าของฉันเป็น Soft Delete) |
+| `weight_unit` | text null · CHECK `IN ('kg', 'lb')` · null = ยังไม่เคยเลือก → ใช้ลำดับข้างล่าง |
+| `note` | text null · CHECK `char_length BETWEEN 1 AND 200` · ตัดอักขระควบคุม/bidi + trim ก่อนนับ (แบบ `name`) · ว่าง = ไคลเอนต์ส่ง null · เป็นข้อความที่ผู้ใช้พิมพ์ **ห้ามลงล็อก** |
+| คอลัมน์ร่วม | `created_at` `updated_at` `client_updated_at` (instant NOT NULL) · `deleted_at` (instant null · tombstone) |
+
+- **1 แถวที่ใช้งานต่อ (ผู้ใช้, ท่า)**: unique index บางส่วน `(user_id, exercise_id) WHERE deleted_at IS NULL` (ไม่ใช่ UNIQUE เต็ม — tombstone ต้องไม่ขวางการสร้างแถวใหม่ id ใหม่ ตามกติกา "ย้อนการลบ = แถวใหม่" ของ ADR 0004) · การรวมแถวเมื่อสองเครื่องสร้าง id ต่างกันอยู่ใน ADR 0004 ส่วน CR6
+- **เพดาน**: ≤ 5,000 แถวต่อคน **นับแถวที่ลบแล้วด้วย** → `limit_reached` · ติดเพดานเฉพาะ insert แถวใหม่ (รวมเข้าแถวเดิมไม่ติด) · ค่าคงที่ไว้ข้าง `WORKOUT_LIMITS`
+- ไม่สร้างคอลัมน์ล่วงหน้า: เวลาพักรายท่า (D9) = เพิ่ม `rest_s` ทีหลังแบบ migration เพิ่ม · โน้ตรายเซสชัน = `session_exercise.note` ใน R3b ถ้าต้องการ (D6)
+
+**หน่วยน้ำหนักของท่าตอนแสดง/กรอก (D7 · ฟังก์ชันเดียว `resolveWeightUnit(exerciseId)` ใน `src/lib/offline` ใช้ทั้งหน้าจดและสรุป · เฉพาะท่าที่มีช่องน้ำหนัก `weight_reps` `weight_duration`)** — เลือกค่าแรกที่ไม่ใช่ null:
+1. `user_exercise_pref.weight_unit` ของท่านี้ (มุมมองในเครื่อง = snapshot ทับด้วยคิว)
+2. `weight_unit` ของเซ็ตล่าสุดที่เคยจดท่านี้และมีน้ำหนัก (เรียง `completed_at` แล้ว `position`, `id` · ทุก `set_kind` · จากเซ็ตในเซสชันที่เล่นอยู่/คิว แล้วจึง `exercise_summaries[].last_sets`) — กันผู้ใช้เดิมที่จด kg มาตลอดเห็นหน่วยเปลี่ยนเอง
+3. `exercise.default_unit` (CR5 D4 · ทั้งคลังและท่าของฉัน)
+4. `profile.weight_unit`
+
+**สลับหน่วยกลางเซสชัน (D8)**: สลับ = upsert `user_exercise_pref.weight_unit` อย่างเดียว · **ไม่เขียนเซ็ตใหม่** — เซ็ตที่ติ๊กแล้วคง `weight_input`/`weight_unit`/`weight_kg` เดิมจนกว่าผู้ใช้แก้เลขแถวนั้น (แก้แล้วส่ง `_input` ในหน่วยใหม่ · เซิร์ฟเวอร์คำนวณ `weight_kg` ใหม่) · จอแสดงทุกแถวของท่านั้นเป็นหน่วยใหม่โดยแปลงจาก `weight_kg` ปัด 1 ตำแหน่ง (กติกาแสดงผลข้อ 1: `_unit` ตรงใช้ `_input` ตรงๆ) · ค่าที่พิมพ์ค้างในแถวที่ยังไม่ติ๊ก (อยู่ในร่างเท่านั้น) แปลงเป็นหน่วยใหม่ปัด 1 ตำแหน่ง · ปริมาณรวมใช้ `weight_kg` เสมอ จึงไม่เพี้ยน · หน่วยใน `profile` ไม่เปลี่ยน
+
 ### 4. สถิติ (PR) — คำนวณ ไม่เก็บ
 
 - นิยามอยู่ในฟังก์ชันบริสุทธิ์ `src/lib/stats/**` ใช้ร่วมไคลเอนต์/เซิร์ฟเวอร์ · ไม่นับ `warmup` และแถวที่มี `deleted_at`
+- **เซ็ตทำงาน (CR6 D4)** = `set_kind <> 'warmup'` คือ `normal` `drop` `failure` — นับเหมือนกันทุกที่: สถิติ/PR, ปริมาณ (volume), จำนวนเซ็ต · โค้ดแยกแค่ `warmup` จุดเดียว (ห้ามกรองด้วย `= 'normal'`) · คำว่า "เซ็ต `normal`" ในข้อนี้ที่เขียนก่อน CR6 ให้อ่านเป็น "เซ็ตทำงาน"
 - **เมื่อไร**: (1) ไคลเอนต์ตอนกด ✓ เทียบกับ "สถิติดีสุดต่อท่า" ใน snapshot + เซ็ตที่ยังค้างในคิว → แสดงทันทีแม้ออฟไลน์ (2) เซิร์ฟเวอร์คำนวณสด ตอนสร้าง `/api/bootstrap` และ endpoint กราฟ → แก้/ลบเซ็ตแล้วสถิติถูกเองโดยไม่มีงานคำนวณใหม่
-- **กติกา R3 (contract D3)**: ฐานเทียบ = เซ็ต `normal` ที่ไม่ถูกลบ ของ `exercise_id` เดียวกัน จาก**เซสชันก่อนหน้า** + เซ็ตก่อนหน้าในเซสชันนี้ (ตาม `position, completed_at, id`) · ไม่นับเซ็ตที่สำเนา `track_type`/`load_mode` ไม่ตรงกับแถว `exercise` ปัจจุบัน (ใช้แถวแม้ถูก tombstone) · **ไม่มีเซ็ตจากเซสชันก่อนเลย = ไม่ฉลองและไม่มีดาวทั้งเซสชัน** · ต้อง**มากกว่า** (น้อยกว่าสำหรับ ↓) เท่ากันไม่นับ — เทียบค่า SI ด้วย epsilon 1e-6 · เซ็ตที่ชนะได้ดาว · **ฉลองไม่เกิน 1 ครั้งต่อท่าต่อเซสชัน** (เซ็ตแรกที่ชนะ) · ปริมาณรวมต่อเซสชันไม่ฉลอง (R5 กราฟ)
+- **กติกา R3 (contract D3)**: ฐานเทียบ = เซ็ตทำงาน (ไม่ใช่ `warmup` · CR6 D4) ที่ไม่ถูกลบ ของ `exercise_id` เดียวกัน จาก**เซสชันก่อนหน้า** + เซ็ตก่อนหน้าในเซสชันนี้ (ตาม `position, completed_at, id`) · ไม่นับเซ็ตที่สำเนา `track_type`/`load_mode` ไม่ตรงกับแถว `exercise` ปัจจุบัน (ใช้แถวแม้ถูก tombstone) · **ไม่มีเซ็ตจากเซสชันก่อนเลย = ไม่ฉลองและไม่มีดาวทั้งเซสชัน** · ต้อง**มากกว่า** (น้อยกว่าสำหรับ ↓) เท่ากันไม่นับ — เทียบค่า SI ด้วย epsilon 1e-6 · เซ็ตที่ชนะได้ดาว · **ฉลองไม่เกิน 1 ครั้งต่อท่าต่อเซสชัน** (เซ็ตแรกที่ชนะ) · ปริมาณรวมต่อเซสชันไม่ฉลอง (R5 กราฟ)
 - "**X มากสุดที่ Y ≥ เดิม**" = เซ็ต (y, x) ชนะเมื่อ x > max{x ของเซ็ตฐานที่ y′ ≥ y} · ไม่มีเซ็ตฐานที่ y′ ≥ y = ไม่นับตัวนี้ (ตัว "Y สูงสุด" จับแทน) · ช่วย (↓): ใช้ y′ ≤ y · น้ำหนัก null ของ `bodyweight_plus` = 0
 - **เพซ** = `duration_s / (distance_m/1000)` วินาทีต่อ km ↓ · นับเฉพาะเซ็ตที่มีระยะ **≥ 1,000 m** · ระยะ ↑ นับเฉพาะเซ็ตที่มีระยะ · เวลา ↑ นับทุกเซ็ต
 - ไคลเอนต์ (ออฟไลน์) = `bests` จาก snapshot ⊕ เซ็ตในคิวของเซสชันที่จบแล้ว ⊕ เซ็ตก่อนหน้าในเซสชันนี้ · `bests` ใน bootstrap คำนวณจากเซสชันที่**จบแล้ว**เท่านั้น และตัว "≥ เดิม" ส่งเป็นรายการจุดที่ไม่ถูกข่ม (Pareto frontier ของ (y, x)) ไม่ใช่เลขเดียว · ฟังก์ชันพับเซ็ตเข้า `bests` อยู่ใน `src/lib/stats` ใช้ทั้งสองฝั่ง
-- **รูป `ExerciseBests`** (ตัวจริงใน `src/lib/stats/bests.ts` · บันทึก 2026-11-24): `max_weight_kg` · `max_reps` (เฉพาะ `reps_only`) · `reps_at_weight[]` (frontier · `assisted` ใช้น้ำหนักช่วย ทิศ ≤ · `bodyweight_plus` ใช้น้ำหนักถ่วง null = 0) · `max_extra_weight_kg` · `min_assist_kg` · `max_duration_s` · `duration_at_weight[]` (`weight_duration`) · `max_distance_m` · `best_pace_s_per_km` (เฉพาะเซ็ต ≥ 1 km) · `duration_at_incline[]` (frontier) · สร้างจากเซ็ต `normal` เท่านั้น · `last_sets` รวมวอร์มอัพ (ไคลเอนต์ข้ามเอง)
+- **รูป `ExerciseBests`** (ตัวจริงใน `src/lib/stats/bests.ts` · บันทึก 2026-11-24): `max_weight_kg` · `max_reps` (เฉพาะ `reps_only`) · `reps_at_weight[]` (frontier · `assisted` ใช้น้ำหนักช่วย ทิศ ≤ · `bodyweight_plus` ใช้น้ำหนักถ่วง null = 0) · `max_extra_weight_kg` · `min_assist_kg` · `max_duration_s` · `duration_at_weight[]` (`weight_duration`) · `max_distance_m` · `best_pace_s_per_km` (เฉพาะเซ็ต ≥ 1 km) · `duration_at_incline[]` (frontier) · สร้างจากเซ็ตทำงาน (ไม่ใช่ `warmup` · CR6 D4) เท่านั้น · `last_sets` รวมทุก `set_kind` พร้อมช่อง `set_kind` (`WireSet` มีอยู่แล้ว) — ไคลเอนต์ใช้จับคู่คอลัมน์ `ครั้งก่อน` ตาม CR6 D2: แถว W คู่กับ W ครั้งก่อนตามลำดับ · แถวปกติ/D/F คู่กับเซ็ตที่ไม่ใช่ W ตามลำดับ
 
 | ชนิด | ตัวที่ฉลอง (ทิศทาง) |
 |---|---|
@@ -167,7 +194,7 @@ Index เพิ่ม: `session_exercise(session_id)` · `set_record(user_id, co
 
 ### 6. ไม่ปิดทาง P2 (ทุกข้อเป็น migration แบบเพิ่ม)
 
-RPE → `set_record.rpe` · drop set → เพิ่มค่าใน `set_kind` · superset → `session_exercise.superset_group` · อาหาร → ตาราง `food_entry` ใหม่ที่มีคอลัมน์ร่วม · รูปความคืบหน้า → ตารางใหม่ + ที่เก็บไฟล์ (ต้องมี ADR) · ไม่สร้างคอลัมน์เหล่านี้ล่วงหน้า
+RPE → `set_record.rpe` · ~~drop set → เพิ่มค่าใน `set_kind`~~ ทำแล้วใน CR6 (`drop` `failure`) · superset → `session_exercise.superset_group` · อาหาร → ตาราง `food_entry` ใหม่ที่มีคอลัมน์ร่วม · รูปความคืบหน้า → ตารางใหม่ + ที่เก็บไฟล์ (ต้องมี ADR) · ไม่สร้างคอลัมน์เหล่านี้ล่วงหน้า
 
 ## ผลที่ตามมา
 
@@ -195,3 +222,4 @@ RPE → `set_record.rpe` · drop set → เพิ่มค่าใน `set_kin
 | 2026-11-23 | ข้อ 3: แถว `exercise` ชี้ไปข้อ 3.1 ใหม่ (ชนิด, CHECK หมวด 11 ค่า/อุปกรณ์ 8 ค่า, CHECK แถวคลัง, `client_updated_at` ของคลัง, คลังไม่ลบ) · index เป็น `(owner_user_id, updated_at)` · จำนวนสูงสุดต่อคน (ท่า 300 · สถานที่ 30) | R2 contract ที่ boss อนุมัติ 2026-11-23 (D7 D8 D9) · ADR 0008 | ไม่ — รายละเอียดของตารางที่วางไว้แล้ว กติกาข้อ 1–2 คงเดิม |
 | 2026-11-24 | ข้อ 3.2 ใหม่: ชนิด/CHECK ของ 3 ตาราง R3 · สำเนาท่าคัดลอกที่เซิร์ฟเวอร์ · SI คำนวณที่เซิร์ฟเวอร์ · `session_id`/`session_exercise_id` เปลี่ยนไม่ได้ · ช่วงค่า D4 (ตรวจที่ `_input` ตาม `_unit` · ระยะไม่รับ `m` ใน R3) · เซสชัน ≤ 24 ชม. · เพดาน D9 · ข้อ 4: กติกาสถิติ D3 (ฐานเทียบ, เซสชันแรก, ฉลอง ≤ 1, "≥ เดิม", เพซ ≥ 1 km, `bests` จากเซสชันที่จบ + frontier) | R3 contract ที่ boss อนุมัติ 2026-11-24 (D2 D3 D4 D9) | ไม่ — รายละเอียดของตารางที่วางไว้ในข้อ 3 · กติกาข้อ 1–2 คงเดิม · ข้อ 4 แทนค่าเริ่มที่ระบุว่า "ปรับใน R3 ได้" |
 | 2026-11-28 | ข้อ 3, 3.1, 3.2 (migration `0006`): เพิ่มคอลัมน์ใน `exercise` (`movement_pattern` 15 ค่า, `primary_muscles`/`secondary_muscles` คั่น `\|` 17 มัด, `popularity_rank` 0–100 default 50, `default_unit` `kg`/`lb`/null, `parent_exercise_id` self-FK SET NULL) · เพิ่ม `equipment = 'smith_machine'` · ขยาย `exercise.name`/`name_th` และ `session_exercise.exercise_name`/`exercise_name_th` จาก 60 → 80 ตัวอักษร · กติกาการลบเป็น Soft Delete มาตรฐานเดียว (ลบท่าของฉันและสถานที่ได้แม้มีประวัติ คงล็อกสถานที่ ≥ 1 แห่ง/ห้ามลบสถานที่ที่เล่นอยู่/ล็อกแก้ `track_type`/`load_mode`) | CR5 contract ที่ boss อนุมัติ 2026-11-28 (D2 D3 D4 D7) · ADR 0004, ADR 0008 | **ใช่ บางส่วน** — เปลี่ยนกติกาข้อ 3.2 จาก "ลบท่า/สถานที่ที่มีประวัติไม่ได้" เป็น Soft Delete มาตรฐานเดียวด้วย `deleted_at` · โครง tombstone และกติกาข้อ 1–2 คงเดิม |
+| 2026-11-29 | ข้อ 2, 3.2 (migration `0007`): `set_kind` เพิ่ม `drop` `failure` · ข้อ 3 + ข้อ 3.3 ใหม่: ตาราง `user_exercise_pref` (`weight_unit` kg/lb/null · `note` 1–200 · unique บางส่วนบนแถวที่ใช้งาน · เพดาน 5,000 นับที่ลบ) · ลำดับเลือกหน่วย D7 · สลับหน่วยกลางเซสชัน D8 · ข้อ 4: เซ็ตทำงาน = ไม่ใช่ `warmup` (D4) · `last_sets` ใช้ `set_kind` จับคู่ D2 · ข้อ 6: drop set ทำแล้ว | CR6 contract ที่ boss อนุมัติ 2026-11-29 (D2 D4 D6 D7 D8 D9) · ADR 0004 | ไม่ — ตาราง/ค่าเพิ่มแบบ migration ตามข้อ 6 · กติกาข้อ 1–2 คงเดิม · **ต่างจากคำใน contract 1 จุด**: contract เขียน `UNIQUE (user_id, exercise_id)` เต็ม → ADR ใช้ unique บางส่วน `WHERE deleted_at IS NULL` เพราะ UNIQUE เต็ม + "ลบชนะเสมอ" ทำให้ท่าที่ลบ pref แล้วตั้งค่าใหม่ไม่ได้อีกเลย (และ contract นับแถวที่ลบในเพดาน ซึ่งมีความหมายเฉพาะเมื่อสร้างแถวใหม่หลังลบได้) |

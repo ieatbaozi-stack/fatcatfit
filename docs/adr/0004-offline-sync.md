@@ -39,7 +39,7 @@ PRD: เซิร์ฟเวอร์เป็นต้นฉบับ ใน�
 |---|---|
 | `outbox` | คิวเขียน (ข้อ 3) |
 | `rejected` | รายการที่เซิร์ฟเวอร์ปฏิเสธถาวร รอผู้ใช้ดู |
-| `snapshot` | ผลล่าสุดของ `/api/bootstrap`: profile, places, ท่าของฉัน, เทมเพลต, สถิติดีสุดต่อท่า, ค่าครั้งก่อนต่อท่า, เซสชันที่ยังไม่จบ, ประวัติล่าสุด (60 วัน) — **อ่านอย่างเดียว ถูกแทนทั้งก้อนทุกครั้งที่ดึงใหม่** |
+| `snapshot` | ผลล่าสุดของ `/api/bootstrap`: profile, places, ท่าของฉัน, เทมเพลต, สถิติดีสุดต่อท่า, ค่าครั้งก่อนต่อท่า, เซสชันที่ยังไม่จบ, ประวัติล่าสุด (60 วัน), ค่าตั้งต่อท่า `exercise_prefs` (CR6) — **อ่านอย่างเดียว ถูกแทนทั้งก้อนทุกครั้งที่ดึงใหม่** |
 | `catalog` | คลังท่ากลาง + `catalog_version` (ดึงใหม่เมื่อเวอร์ชันเปลี่ยน) |
 | `active_session` | ร่างเซสชันที่กำลังเล่น (ข้อ 6) |
 
@@ -54,7 +54,8 @@ type OutboxOp = {
   op_id: string;            // UUID v4 ไว้ตามรอย
   entity: 'profile' | 'place' | 'body_entry' | 'body_measurement' | 'exercise'
         | 'workout_session' | 'session_exercise' | 'set_record'
-        | 'workout_template' | 'template_exercise';
+        | 'workout_template' | 'template_exercise'
+        | 'user_exercise_pref';                // CR6
   id: string;               // id ของแถว (profile ใช้ user_id)
   action: 'upsert' | 'delete';
   data: Record<string, unknown> | null;   // ทั้งแถวในรูปแบบบนสาย, delete = null
@@ -120,6 +121,18 @@ type OutboxOp = {
   - `exercise_summaries[]` ยังคำนวณและคงสถิติ (`bests` / `last_sets`) ของท่าที่ถูก Soft Delete ไว้ครบเพื่อไม่ให้ประวัติแตก · แต่ฝั่งไคลเอนต์ (Picker / `recentExercises`) กรองท่าที่ Soft Delete ออกไม่ให้โผล่มาเลือกใหม่
 - **ไคลเอนต์ (CR5):** `deletePlace`/`deleteExercise` ใน `src/lib/offline` อัปเดตมุมมองในเครื่องทันทีและตั้ง flag `place_deleted`/`exercise_deleted` บนร่างเซสชันที่เกี่ยวข้อง · เพิ่มตัวช่วย `swapExercise` ใน `session.ts` สำหรับ Auto-Swap ออฟไลน์ (ยังไม่ติ๊กเซ็ต = แทนที่ตำแหน่งเดิม · ติ๊กเซ็ตแล้ว = คงท่าเดิมและเพิ่มท่าใหม่ต่อท้าย · D6)
 
+**ส่วนที่ปรับใน CR6** (CR6 contract ส่วน "API & ชนิดข้อมูล" · D2 D4 D6 D7 D8 · ตารางใน ADR 0003 ข้อ 3.3 · รูป push/LWW/tombstone เดิมทุกประการ)
+- **entity ใหม่ `user_exercise_pref`** (`upsert` / `delete`) · zod strict · ช่องที่รับ: `exercise_id` (UUID v4 หรือ v5) `weight_unit` (`kg` | `lb` | null) `note` (string 1–200 หลังตัดอักขระควบคุม + trim หรือ null) · `user_id` และช่องอื่นที่ไม่รู้จัก = `invalid` · ช่อง `serverManaged` ส่งกลับมาได้แต่ถูกเพิกเฉย (แบบ entity อื่น)
+- **ลำดับตรวจ upsert** (ล็อกแถว user ใน transaction แบบเพดานอื่น — ข้อ 2–4 ต้องไม่แข่งกันเองเมื่อสองคำขอมาพร้อมกัน):
+  1. แถว id นี้มีอยู่: ของคนอื่น = `id_conflict` · `exercise_id` ต่างจากเดิม = `invalid` (เปลี่ยนไม่ได้) · ถูก tombstone หรือ `client_updated_at` เดิมใหม่กว่า = `stale` · ไม่งั้นอัปเดต `weight_unit` `note` = `applied`
+  2. แถว id นี้ไม่มี → ตรวจ `exercise_id`: v5 ต้องเป็นแถวคลัง · v4 ต้องเป็นท่าของ `:me` (ท่าของฉันที่ถูก Soft Delete แล้วยังรับ · ไม่ทิ้งค่าที่ตั้งตอนออฟไลน์) · ไม่มีหรือของคนอื่น = `rejected` **`parent_missing`** (กัน IDOR · code เดียวกับ `session_exercise.exercise_id` และ `parent_exercise_id` จึงไม่บอกว่าท่ามีอยู่ — contract เขียน `exercise_missing` ดูบันทึกการแก้ไข)
+  3. **มีแถวที่ใช้งานของ (`:me`, `exercise_id`) อยู่แล้วด้วย id อื่น** (สองเครื่องสร้างพร้อมกันตอนออฟไลน์) → **รวมเข้าแถวเดิม ไม่ error**: แถวเดิมคง id เดิม · ถ้า `client_updated_at` ที่ส่งมา ≥ ของแถวเดิม → เขียน `weight_unit` `note` `client_updated_at` ทับ = `applied` · ไม่งั้น `stale` · ไม่สร้างแถว id ใหม่ (id ที่ส่งมาไม่เคยมีอยู่บนเซิร์ฟเวอร์)
+  4. ไม่มีแถวที่ใช้งาน → เพดาน 5,000 (นับทุกแถวรวมที่ลบ) เต็ม = `limit_reached` · ไม่งั้น insert = `applied`
+- **delete**: ของ `:me` → tombstone · ไม่มีแถว / ลบแล้ว = `applied` · ของคนอื่น = `id_conflict` · delete ด้วย id ที่ถูกรวมเข้าแถวอื่น (ข้อ 3) = ไม่มีแถว = `applied` และ**ไม่ลบแถวที่รวมไว้** — ยอมรับได้เพราะ **ไคลเอนต์ CR6 ไม่ส่ง delete ของ pref**: ล้างหน่วย/โน้ต = upsert ค่า null (แถวคงอยู่) · delete มีไว้ให้รูป entity ครบ · หลังลบ ตั้งค่าใหม่ = แถวใหม่ id ใหม่ (unique บางส่วนไม่ขวาง)
+- **ไคลเอนต์**: มุมมองในเครื่องของ pref **อ้างด้วย `exercise_id` ไม่ใช่ id** = `snapshot.exercise_prefs` ทับด้วย op ที่ค้างในคิว (ของท่าเดียวกัน op ล่าสุดชนะ) · `setExercisePref()` ใช้ id ของแถวที่มีอยู่ในมุมมอง (snapshot ก่อน) ถ้าไม่มีจึงสร้าง UUID v4 ใหม่ (`created: true`) และส่งทั้งแถว (`exercise_id` `weight_unit` `note`) ทุกครั้ง · เมื่อ bootstrap คืนแถวของท่าเดียวกันด้วย id อื่น (ถูกรวมแล้ว) → ใช้ id ของเซิร์ฟเวอร์ต่อจากนั้น · op ที่ค้างด้วย id เก่ายังส่งได้ (เข้าข้อ 3) ไม่ต้องแก้คิว · pref ไม่ผูกกับร่างเซสชัน — ตั้งได้แม้ไม่มีเซสชัน และไม่ถูกทิ้งเมื่อยกเลิกการฝึก
+- **`set_record`**: `set_kind` รับเพิ่ม `drop` `failure` (zod `SET_KINDS` · CHECK migration `0007`) · กติกาอื่นเหมือนเดิม (ส่งเฉพาะเซ็ตที่ติ๊ก · ช่วงค่า ADR 0003 ข้อ 3.2) · สลับหน่วยกลางเซสชันไม่ส่ง op ของเซ็ต (ADR 0003 ข้อ 3.3 D8) · จบแบบตัดเซ็ตที่ไม่ติ๊ก ไม่ส่งอะไรเพิ่ม (เซ็ตที่ไม่ติ๊กอยู่ในร่างเท่านั้นตามข้อ 6)
+- **`GET /api/bootstrap`** เพิ่ม `exercise_prefs[]`: `{ id, exercise_id, weight_unit, note, updated_at }` ของ `:me` เฉพาะ `deleted_at IS NULL` (รวม pref ของท่าที่ถูก Soft Delete) · `exercise_summaries[].bests` ข้ามเฉพาะ `warmup` (D4) · `last_sets` มี `set_kind` อยู่แล้วใน `WireSet` — ต้องคง `set_kind` จริงของแถว (D2 ใช้จับคู่ W/ไม่ใช่ W)
+
 ### 5. จังหวะ sync
 
 push เมื่อ: เปิดแอป · `online` · `visibilitychange` → visible · หลังเขียนลงคิว (หน่วง 1.5 วิ รวมหลายเซ็ต) · ทุก 60 วิ ขณะแอปเปิดและมีคิวค้าง · ก่อนออกจากระบบ
@@ -177,3 +190,4 @@ push เมื่อ: เปิดแอป · `online` · `visibilitychange` �
 | 2026-11-24 | ข้อ 4: `place.map_url` · `delete` ของ `place` ทำได้ | CR3 contract ที่ boss อนุมัติ 2026-11-24 (D1 D4) | ไม่ — รูปแบบ tombstone เดิม |
 | 2026-11-24 | ข้อ 3: ช่อง `created?` + กติกา "สร้างแล้วลบก่อนส่ง = เอาออกทั้งคู่ (และลูกหลาน)" · ข้อ 4: code `place_has_history` · หัวข้อ "ส่วนที่ทำใน R3" (3 entity, ช่องที่รับ, สำเนา/SI/`template_id` ไม่รับ, ตรวจกับสำเนา, `local_date`/`time_zone`, พ่อแม่ถูกลบ, delete ต่อชั้น, นิยาม "มีประวัติ", ล็อกสถานที่, bootstrap ส่วนเพิ่ม, `/api/history`) · ข้อ 6: > 24 ชม. จบเอง | R3 contract ที่ boss อนุมัติ 2026-11-24 (D5 D8 D9 + ส่วน API) · เงื่อนไข `created` เข้มกว่าคำใน contract (`attempts = 0` อย่างเดียว) เพื่อไม่ทิ้ง delete ของแถวที่เซิร์ฟเวอร์มีแล้ว | ไม่ — รูปแบบ push/LWW/tombstone เดิม · `created` เป็นช่องเสริม คิวรุ่น `v: 1` เดิมอ่านได้ |
 | 2026-11-28 | ข้อ 4: หัวข้อ "ส่วนที่ปรับใน CR5" — `exercise` รับฟิลด์เสริมใหม่ + ตรวจสิทธิ์ `parent_exercise_id` (`parent_missing`) · `delete` ของ `exercise`/`place` เป็น Soft Delete ได้แม้มีประวัติ (ถอด `place_has_history` และปลดล็อก delete ของ `exercise_has_history`) · เพิ่ม code ปฏิเสธ `place_in_active_session` · `bootstrap` เพิ่ม `place_deleted`/`exercise_deleted` บนเซสชัน และคงสถิติใน `exercise_summaries` (Picker กรองออก) | CR5 contract ที่ boss อนุมัติ 2026-11-28 (D2–D7) · ADR 0003, ADR 0008 | **ใช่ บางส่วน** — เปลี่ยนกติกา `delete` ของท่าและสถานที่ที่มีประวัติเป็น Soft Delete มาตรฐานเดียว + code `place_in_active_session` แทน `place_has_history` · รูปแบบ push/LWW/tombstone เดิมคงเดิม |
+| 2026-11-29 | ข้อ 3: entity `user_exercise_pref` ใน `OutboxOp` · ข้อ 4: หัวข้อ "ส่วนที่ปรับใน CR6" — ช่องที่รับ, ลำดับตรวจ upsert, รวมแถวที่ id ต่างกันแต่ท่าเดียวกันแบบ LWW, IDOR ของ `exercise_id`, เพดาน 5,000, delete, มุมมองในเครื่องอ้างด้วย `exercise_id`, `set_kind` `drop`/`failure`, bootstrap `exercise_prefs[]` + `last_sets.set_kind` | CR6 contract ที่ boss อนุมัติ 2026-11-29 (D2 D4 D6 D7 D8) · ADR 0003 ข้อ 3.3 | ไม่ — รูปแบบ push/LWW/tombstone เดิม · กติกา "รวมเข้าแถวเดิม" ใหม่เฉพาะ entity นี้ (ตารางแรกที่มี unique นอกจาก id) · **ต่างจากคำใน contract**: (1) IDOR ใช้ code เดิม `parent_missing` แทน `exercise_missing` เพื่อให้ตรงกับ `session_exercise.exercise_id`/`parent_exercise_id` ในโค้ด (`WorkoutRejectCode`) — Lead ยืนยัน · (2) ไคลเอนต์ CR6 ไม่ส่ง delete ของ pref (ล้าง = upsert null) |

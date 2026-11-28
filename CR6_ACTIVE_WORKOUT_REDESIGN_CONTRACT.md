@@ -58,7 +58,7 @@
 - `weight_unit text NULL CHECK IN ('kg','lb')` (null = ยังไม่เคยเลือก ใช้ลำดับ D7)
 - `note text NULL CHECK char_length BETWEEN 1 AND 200` (D6)
 - `created_at`, `updated_at`, `client_updated_at` (`instant` แบบตารางอื่น) · `deleted_at` (แบบเดียวกับ entity อื่นในคิว)
-- `UNIQUE (user_id, exercise_id)` · index `(user_id, updated_at)`
+- unique บางส่วน `(user_id, exercise_id) WHERE deleted_at IS NULL` (ให้ตั้งค่าใหม่ได้หลังแถวเดิมถูกลบ) · index `(user_id, updated_at)`
 
 **`set_record.set_kind`:** CHECK จาก `('normal','warmup')` → `('normal','warmup','drop','failure')` (ข้อมูลเดิมผ่านทุกแถว ไม่ต้องแปลง)
 
@@ -66,7 +66,7 @@
 
 ### 2. `POST /api/sync/push`
 
-- **entity ใหม่ `user_exercise_pref`** (`upsert` / `delete`) · zod strict · `exercise_id` ต้องเป็นท่าคลังหรือท่าของ `:me` เท่านั้น (ท่าของคนอื่น = `exercise_missing` · กัน IDOR) · ห้ามมี 2 แถวต่อท่า (แถวที่ส่งมาด้วย id ใหม่แต่ชนท่าเดิม → รวมเข้าแถวเดิมแบบ last-write-wins ตาม `client_updated_at` ไม่ error)
+- **entity ใหม่ `user_exercise_pref`** (`upsert` / `delete` · ไคลเอนต์ CR6 ส่งแค่ `upsert` — ล้างหน่วย/โน้ตด้วยค่า `null`) · zod strict · `exercise_id` ต้องเป็นท่าคลังหรือท่าของ `:me` เท่านั้น (ท่าของคนอื่น = `parent_missing` ตาม `WorkoutRejectCode` เดิม · กัน IDOR) · ห้ามมี 2 แถวต่อท่า (แถวที่ส่งมาด้วย id ใหม่แต่ชนท่าเดิม → รวมเข้าแถวเดิมแบบ last-write-wins ตาม `client_updated_at` ไม่ error)
 - **เพดาน:** `user_exercise_pref` ≤ 5,000 แถวต่อคน (นับที่ลบแล้วด้วย · ครอบคลุม 1,164 ท่าคลัง + ท่าของฉัน 2,000)
 - **`set_record`:** `set_kind` รับเพิ่ม `drop`, `failure` · กติกาอื่นเหมือนเดิม (ส่งเฉพาะเซ็ตที่ติ๊ก · ช่วงค่า R3 D4)
 
@@ -119,7 +119,7 @@
 | 9 | e2e: จบแบบ Auto-Discard | ตั้ง 4 เซ็ต ติ๊ก 3 → `จบ` → dialog บอก 1 เซ็ต → `ตัดออกและจบ` → สรุปและเซิร์ฟเวอร์มี 3 เซ็ต · `กลับไปแก้` → เซสชันยังเล่นต่อ · ไม่ติ๊กเลย → เสนอ `ยกเลิกการฝึก` |
 | 10 | e2e + integration: หน่วยรายท่า | ดัมเบลเป็น lb บาร์เบลเป็น kg ในเซสชันเดียว · เซสชันถัดไปจำหน่วยแต่ละท่า (และข้ามเครื่องหลัง sync) · ลำดับ D7 ถูก (ผู้ใช้ที่เคยจด kg ไม่เห็นท่าเครื่องเปลี่ยนเป็น lb เอง) · สลับกลางเซสชันตาม D8 ค่าที่ติ๊กแล้วในฐานไม่เปลี่ยน · หน่วยน้ำหนักตัวในโปรไฟล์ไม่เปลี่ยน |
 | 11 | e2e: ออฟไลน์ | โหมดออฟไลน์: เล่น กรอก สลับหน่วย เปลี่ยนประเภทเซ็ต เขียนโน้ต ปัดลบ จบ → ทำได้ทันทีไม่ค้าง → ต่อเน็ตแล้ว sync ครบ ไม่ซ้ำ |
-| 12 | security-privacy + integration | pref อ้างท่าของคนอื่น = `exercise_missing` · ผู้ใช้ B แก้/ลบ pref ของ A ไม่ได้ · เพดาน 5,000 · ลบบัญชี → 0 แถวทุกตาราง |
+| 12 | security-privacy + integration | pref อ้างท่าของคนอื่น = `parent_missing` · ผู้ใช้ B แก้/ลบ pref ของ A ไม่ได้ · เพดาน 5,000 · ลบบัญชี → 0 แถวทุกตาราง |
 | 13 | ภาพจริง 360 px Light/Dark TH/EN | คอนทราสต์ ≥ 4.5:1 · ส้ม `#F9A03A` มีหน้าที่เดียวต่อจอ (D5) · ไม่สื่อความหมายด้วยสีอย่างเดียว · `prefers-reduced-motion` ปิดแอนิเมชันปัด/ติ๊ก · TH/EN ไม่มี key ตกหล่น |
 
 ## การทดสอบของ boss (บน production หลัง merge · มือถือ ~5 นาที)
@@ -151,4 +151,7 @@ draft → boss อนุมัติ D0–D9 (2026-11-29) → **กำลัง�
 | วันที่ | เรื่อง | ผล |
 |---|---|---|
 | 2026-11-29 | งานโอนกลับจาก Antigravity · main ที่ `ecbfe6f` (`v0.7.0`) | Lead ร่าง contract นี้จากสเปกของ boss + โค้ดจริงของ `/log` (`v0.7.0`) รอ boss อนุมัติ D0–D9 |
+| 2026-11-29 | ผล ux-brand ([UX.md ข้อ 15](docs/design/UX.md)) + Lead ตัดสิน | แถวสูง 56 / ✓ 56 (ตาม DESIGN ≥ 56 · ผ่านเกณฑ์ ≥ 44/48 ของ contract) · เลขเซ็ตนับเฉพาะเซ็ตปกติ · ชื่อเซสชัน/สถานที่/เมนู `⋯` ย้ายไปบนสุดของเนื้อหาเลื่อน · แถบช่วยในการ์ดเป็นแบบหลัก **ไม่ทำแถบลอยเหนือคีย์บอร์ดของ Android ใน v0.8.0** · คำ "ทิ้งเซสชัน" เปลี่ยนเป็น "ยกเลิกการฝึก" ตาม contract |
+| 2026-11-29 | ผล architect (ADR 0003 ข้อ 3.3 · ADR 0004 "ส่วนที่ปรับใน CR6") | Lead ตัดสิน 3 ข้อทางเทคนิค (ไม่กระทบสิ่งที่ boss เห็น): ใช้ code `parent_missing` เดิมแทน `exercise_missing` · unique บางส่วน `WHERE deleted_at IS NULL` · ไคลเอนต์ไม่ส่ง delete ของ pref (ใช้ upsert ค่า null) |
+| 2026-11-29 | ผล researcher ([docs/research/2026-11-29-cr6-keyboard-viewport.md](docs/research/2026-11-29-cr6-keyboard-viewport.md)) | iOS standalone ใช้ `visualViewport` วางแถบเหนือคีย์บอร์ดให้นิ่งไม่ได้แน่นอน (WebKit bug 237851 · iOS 26.0 ค้าง) และ iOS 17/18 ไม่มี `interactive-widget`/VirtualKeyboard API → **แถบช่วยในการ์ดใต้แถวที่โฟกัสเป็นแบบหลักทุกแพลตฟอร์ม** (แผนสำรองในตารางความเสี่ยงกลายเป็นแผนหลัก · ไม่เปลี่ยนเกณฑ์ผ่าน) · ช่องกรอกใช้ `type="text"` + `inputmode` (เลือกเลขเดิมได้) · รับทั้ง `.` และ `,` เป็นทศนิยม · ลบเซ็ตผ่านเมนูเป็นทางหลัก ปัดซ้ายเป็นทางเสริม · ต้องทดสอบ iPhone จริง |
 | 2026-11-29 | boss ตอบ "Approve all" | อนุมัติ D0–D9 ตามข้อเสนอ (ตัวหนา) ทั้งหมด · เริ่มขั้น 0 (researcher ∥ architect ∥ ux-brand) บน branch `cr6-active-workout` |
