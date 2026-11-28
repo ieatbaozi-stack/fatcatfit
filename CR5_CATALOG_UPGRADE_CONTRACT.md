@@ -1,6 +1,6 @@
 # CR5_CATALOG_UPGRADE_CONTRACT.md
 
-> ร่าง 1 · 2026-11-28 · ผู้เขียน: Lead · สถานะ: **กำลังทำ (boss อนุมัติ D0–D8 แล้ว 2026-11-28)**
+> ร่าง 1 · 2026-11-28 · ผู้เขียน: Lead · สถานะ: **ตรวจผ่าน (QA + Security & Privacy PASS) · รอ merge (`v0.7.0`)** (boss อนุมัติ D0–D8 แล้ว 2026-11-28)
 > อ้างอิง: [PRD](docs/prd/PRD.md) E2, E3 · [ADR 0003](docs/adr/0003-data-model.md) · [ADR 0004](docs/adr/0004-offline-sync.md) · [ADR 0008](docs/adr/0008-exercise-catalog.md) · [DESIGN](docs/design/DESIGN.md) · [R2 contract](R2_CATALOG_CONTRACT.md) · [CR3 contract](CR3_PLACE_MAP_DELETE_CONTRACT.md) · [R3 contract](R3_LOGGING_CONTRACT.md) · [PROCESS](PROCESS.md) · [TEAM](TEAM.md)
 > branch: `cr5-catalog-upgrade` (สร้างจาก `main` หลังอนุมัติ) · รุ่นเมื่อปิดรอบ: **`v0.7.0`** (minor) · ต้องเสร็จก่อน: R3a ✅ (`v0.6.0`) · รอบถัดไป: CR6 ปรับโฉมหน้าจด Active Workout + หน่วยรายท่า (`v0.8.0`)
 
@@ -131,7 +131,7 @@
 
 ## สถานะ (Lead อัปเดตระหว่างรอบ)
 
-draft → boss อนุมัติ D0–D8 (2026-11-28) → **กำลังทำ** → ตรวจ → รอ merge (`v0.7.0`) → ปิด
+draft → boss อนุมัติ D0–D8 (2026-11-28) → กำลังทำ → ตรวจ (PASS) → **รอ merge (`v0.7.0`)** → ปิด
 
 ## บันทึกระหว่างรอบ
 
@@ -139,3 +139,6 @@ draft → boss อนุมัติ D0–D8 (2026-11-28) → **กำลัง�
 |---|---|---|
 | 2026-11-28 | boss ส่งฟีดแบ็ก 2 เรื่องใหญ่หลังทดสอบ `v0.6.0` + ตัดสินลำดับ (ทำคลังท่าก่อนหน้าจดใหม่ + Soft Delete มาตรฐานเดียวทั้งระบบ) | Lead ร่าง `CR5_CATALOG_UPGRADE_CONTRACT.md` (เสนอ `v0.7.0`) รอ boss อนุมัติ D0–D8 |
 | 2026-11-28 | boss ตอบ "รับหมดเลยคับ ลุยครับ" | อนุมัติ D0–D8 ตามข้อเสนอทั้งหมด · เปิด worktree `../fatcatfit-cr5-catalog` (branch `cr5-catalog-upgrade`) เริ่มงานขั้น 0 |
+| 2026-11-28 | ขั้น 0–2 (`architect`, `ux-brand`, `platform`, `catalog`, `pwa-offline`, `frontend`) | อัปเดต ADR 0003/0004/0008 + `ARCHITECTURE` + `UX` · สร้าง `<MuscleMap />` SVG 17 มัด · migration `0006` + `smith_machine` + `nameMax=80` · Modern Commercial Gym Pack +203 ท่า (รวม 1,164 ท่า · 0 เปลี่ยน UUID/track เดิม · `/api/catalog` gzip 83.6 KB) · Smart Offline Search + Fuzzy (< 2 ms ด้วย WeakMap cache + ASCII/Thai bitmask pruning) + Auto-Swap + Soft Delete D7 + Filter 2 แถว + Quick-Create 3 ช่อง + Duplicate |
+| 2026-11-28 | ตรวจอิสระ `qa-test` + `security-privacy` | `qa-test`: เพิ่ม `tests/e2e/cr5-catalog.spec.ts` + อัปเดต E2E เดิม → **PASS ครบเกณฑ์ 1–9** (`566/566` ผ่าน 0 ล้ม) · `security-privacy` (Read-Only): รอบแรกพบ M1 (คิวออฟไลน์สร้าง E1 → คัดลอก E2 → ลบ E1), M2 (เพิ่มเทสต์ `DELETE /api/me` กับ `parent_exercise_id` ต่อทอดกัน), L1 (SQL scoping ใน `bootstrap.ts`), L2 (`isActivePlace` เช็กข้ามเครื่อง), L4 (ข้อความ reason) → แก้ครบทั้งหมด (`1b5f9d1`) และ `security-privacy` ตรวจซ้ำยืนยัน **PASS** |
+| 2026-11-28 | เกต CI ชุดเต็มในเครื่อง + ออกรุ่น `v0.7.0` | `lint` ✅ · `typecheck` ✅ · unit **86/86 ไฟล์ (1,323/1,323 เทสต์)** ✅ · `drizzle-kit check` ✅ · `catalog:check` (1,164 แถว 0 error/0 warning) ✅ · `build` (20/20 หน้า) ✅ · `test:e2e` **566/566 ผ่าน 0 ล้ม** ✅ · `docs-check` ✅ · เสนอออก **`v0.7.0`** |

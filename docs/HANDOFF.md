@@ -4,8 +4,8 @@
 
 ## สถานะตอนนี้ (Lead อัปเดตเมื่อสถานะเปลี่ยน)
 
-- รุ่นล่าสุดบน production: **v0.6.0** (R3a จดการออกกำลังกาย + ออฟไลน์ + Studio Minimal / Soft Charcoal · PR #24 merged 2026-11-25 · CI + Release เขียวครบ)
-- **กำลังเตรียมเริ่ม CR5 (`v0.7.0`) คลังท่าอัปเกรด + Soft Delete มาตรฐาน** (ร่าง contract: [CR5_CATALOG_UPGRADE_CONTRACT.md](../CR5_CATALOG_UPGRADE_CONTRACT.md) · รอ boss อนุมัติ D0–D8)
+- รุ่นล่าสุดบน production: **v0.6.0** (R3a จดการออกกำลังกาย + ออฟไลน์ + Studio Minimal / Soft Charcoal · PR #24 merged 2026-11-25 · PR #25 merged 2026-11-28)
+- **รอ merge: CR5 คลังท่าอัปเกรด + Soft Delete (`v0.7.0`)** บน branch `cr5-catalog-upgrade` (contract: [CR5_CATALOG_UPGRADE_CONTRACT.md](../CR5_CATALOG_UPGRADE_CONTRACT.md) · Security & Privacy + QA ตรวจอิสระผ่านครบ · เปิด PR แล้ว)
 - ถัดไป: **CR6 (`v0.8.0`)** ปรับโฉมหน้าจด Active Workout (Strong/Hevy UX) + หน่วย `kg`/`lb` รายท่า → **R3b (`v0.9.0`)** แท็บประวัติ + แก้ย้อนหลัง + ตั้งค่าหน่วย/เวลาพัก → **R4 (`v0.10.0`)** เทมเพลต + ร่างกาย → **R5 (`v0.11.0`)** ความคืบหน้า → **R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
 - Thin wrappers ของ Antigravity subagents อยู่ที่ `.agents/agents/*.md` และตาราง routing อยู่ที่ [.agents/MODEL_ROUTING.md](../.agents/MODEL_ROUTING.md)
 
