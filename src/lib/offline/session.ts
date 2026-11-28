@@ -6,7 +6,7 @@
 // - local_date/time_zone คำนวณครั้งเดียวตอนเริ่ม แล้วส่งค่าเดิมทุกครั้ง (เกณฑ์ 9)
 
 import type { LoadMode, TrackType } from "@/lib/data/shared/exercise-meta";
-import { localDateOf, SET_RANGES, type SetKind, type WireSession } from "@/lib/data/shared/workout";
+import { localDateOf, SET_RANGES, WORKOUT_LIMITS, type SetKind, type WireSession } from "@/lib/data/shared/workout";
 import type { RestTimer, Stopwatch } from "./timer";
 import type { OpDisplay, WriteIntent } from "./types";
 
@@ -56,6 +56,8 @@ export type DraftExercise = {
   position: number;
   exercise_name: string;
   exercise_name_th: string | null;
+  /** CR5: ท่านี้ถูก soft delete ไปแล้ว (แสดงป้าย `[ ลบท่านี้ไปแล้ว ]`) */
+  exercise_deleted?: boolean;
   track_type: TrackType;
   load_mode: LoadMode;
   queued: boolean;
@@ -68,6 +70,8 @@ export type ActiveSessionDraft = {
     id: string;
     place_id: string;
     place_name: string;
+    /** CR5: สถานที่นี้ถูก soft delete ไปแล้ว (แสดงป้าย `[ ลบสถานที่นี้ไปแล้ว ]`) */
+    place_deleted?: boolean;
     started_at: string;
     local_date: string;
     time_zone: string;
@@ -249,6 +253,74 @@ export function removeExercise(d: ActiveSessionDraft, exRowId: string, now: numb
   return { draft: touch({ ...d, exercises: d.exercises.filter((x) => x.id !== exRowId) }, now), writes };
 }
 
+/**
+ * สลับท่าทดแทนระหว่างเล่น (CR5 D6):
+ * - ท่าเดิมยังไม่มีเซ็ตที่ติ๊ก ✓ → แทนที่ในตำแหน่งเดิม (ล้าง stopwatch ถ้าจับอยู่กับแถวเดิม · ส่ง delete ถ้าแถวเดิมเคยเข้าคิว)
+ * - ท่าเดิมมีเซ็ตที่ติ๊ก ✓ แล้ว → คงท่าเดิมไว้และเพิ่มท่าทดแทนต่อท้าย (เต็มเพดานท่าต่อเซสชัน = null)
+ * ไม่พบ targetRowId = null
+ */
+export function swapExerciseInSession(
+  d: ActiveSessionDraft,
+  targetRowId: string,
+  replacement: {
+    id: string;
+    name: string;
+    name_th: string | null;
+    track_type: TrackType;
+    load_mode: LoadMode;
+  },
+  newRowId: string,
+  firstSet: DraftSet,
+  now: number,
+): { change: SessionChange; focusRowId: string; replacedInPlace: boolean } | null {
+  const idx = d.exercises.findIndex((x) => x.id === targetRowId);
+  if (idx === -1) return null;
+  const target = d.exercises[idx];
+  const initialSet: DraftSet = { ...firstSet, position: 0, completed_at: null, queued: false };
+  const hasCompleted = target.sets.some((s) => s.completed_at !== null);
+
+  if (!hasCompleted) {
+    const nextEx: DraftExercise = {
+      id: newRowId,
+      exercise_id: replacement.id,
+      position: target.position,
+      exercise_name: replacement.name,
+      exercise_name_th: replacement.name_th,
+      track_type: replacement.track_type,
+      load_mode: replacement.load_mode,
+      queued: false,
+      sets: [initialSet],
+    };
+    const exercises = d.exercises.map((x, i) => (i === idx ? nextEx : x));
+    const stopwatch = d.stopwatch?.exercise_row_id === targetRowId ? null : d.stopwatch;
+    const writes: SessionWrite[] = target.queued ? [del("session_exercise", target.id, exDisplay(target))] : [];
+    return {
+      change: { draft: touch({ ...d, exercises, stopwatch }, now), writes },
+      focusRowId: newRowId,
+      replacedInPlace: true,
+    };
+  }
+
+  if (d.exercises.length >= WORKOUT_LIMITS.exercisesPerSession) return null;
+  const position = d.exercises.reduce((m, x) => Math.max(m, x.position + 1), 0);
+  const nextEx: DraftExercise = {
+    id: newRowId,
+    exercise_id: replacement.id,
+    position,
+    exercise_name: replacement.name,
+    exercise_name_th: replacement.name_th,
+    track_type: replacement.track_type,
+    load_mode: replacement.load_mode,
+    queued: false,
+    sets: [initialSet],
+  };
+  return {
+    change: { draft: touch({ ...d, exercises: [...d.exercises, nextEx] }, now), writes: [] },
+    focusRowId: newRowId,
+    replacedInPlace: false,
+  };
+}
+
 export const setRest = (d: ActiveSessionDraft, rest: RestTimer | null, now: number): SessionChange => ({ draft: touch({ ...d, rest }, now), writes: [] });
 export const setStopwatch = (d: ActiveSessionDraft, stopwatch: ActiveSessionDraft["stopwatch"], now: number): SessionChange => ({
   draft: touch({ ...d, stopwatch }, now),
@@ -299,7 +371,15 @@ export function resumeDecision(d: ActiveSessionDraft, now: number): ResumeDecisi
 export function draftFromWire(ws: WireSession, now: number): ActiveSessionDraft {
   return {
     v: ACTIVE_SESSION_VERSION,
-    session: { id: ws.id, place_id: ws.place_id, place_name: ws.place_name, started_at: ws.started_at, local_date: ws.local_date, time_zone: ws.time_zone },
+    session: {
+      id: ws.id,
+      place_id: ws.place_id,
+      place_name: ws.place_name,
+      ...(typeof ws.place_deleted === "boolean" ? { place_deleted: ws.place_deleted } : {}),
+      started_at: ws.started_at,
+      local_date: ws.local_date,
+      time_zone: ws.time_zone,
+    },
     queued: true,
     exercises: [...ws.exercises]
       .sort((a, b) => a.position - b.position)
@@ -309,6 +389,7 @@ export function draftFromWire(ws: WireSession, now: number): ActiveSessionDraft 
         position: e.position,
         exercise_name: e.exercise_name,
         exercise_name_th: e.exercise_name_th,
+        ...(typeof e.exercise_deleted === "boolean" ? { exercise_deleted: e.exercise_deleted } : {}),
         track_type: e.track_type as TrackType,
         load_mode: e.load_mode as LoadMode,
         queued: true,
@@ -353,5 +434,13 @@ export function parseDraft(raw: unknown): ActiveSessionDraft | null {
   if (!raw || typeof raw !== "object") return null;
   const d = raw as Partial<ActiveSessionDraft>;
   if (d.v !== 1 || !d.session || typeof d.session.id !== "string" || !Array.isArray(d.exercises)) return null;
-  return { rest: null, stopwatch: null, updated_at: 0, queued: false, ...d } as ActiveSessionDraft;
+  const session = { ...d.session };
+  if (typeof session.place_deleted !== "boolean") delete session.place_deleted;
+  const exercises = d.exercises.map((e) => {
+    if (!e || typeof e !== "object") return e;
+    const copy = { ...e };
+    if (typeof copy.exercise_deleted !== "boolean") delete copy.exercise_deleted;
+    return copy;
+  });
+  return { rest: null, stopwatch: null, updated_at: 0, queued: false, ...d, session, exercises } as ActiveSessionDraft;
 }

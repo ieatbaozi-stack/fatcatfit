@@ -15,6 +15,7 @@ const REASON_KEY: Record<RejectedReason, string> = {
   id_conflict: "idConflict",
   exercise_has_history: "exerciseHasHistory",
   place_has_history: "placeHasHistory",
+  place_in_active_session: "placeInActiveSession",
   bad_clock: "badClock",
   limit_reached: "limitReached",
   unknown: "idConflict",

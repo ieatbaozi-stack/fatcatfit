@@ -153,7 +153,7 @@ function rebuild(c: Ctx, patch: Partial<LocalView>) {
   const v = { ...c.view, ...patch };
   if ("ops" in patch || "snapshot" in patch) {
     v.places = overlayPlaces(v.snapshot?.places ?? [], v.ops);
-    v.myExercises = overlayMyExercises(v.snapshot?.my_exercises ?? [], v.ops);
+    v.myExercises = overlayMyExercises(v.snapshot?.my_exercises ?? [], v.ops, c.userId);
   }
   c.view = v;
   if (ctx === c) setView(v);
@@ -450,12 +450,45 @@ export async function writeEntity(
   return r;
 }
 
+/** ทำเครื่องหมาย exercise_deleted / place_deleted บนร่างเซสชันที่เล่นอยู่ทันทีเมื่อลบ (CR5 D7) */
+function markDeletedInDraft(draft: ActiveSessionDraft, entity: OutboxEntity, id: string): ActiveSessionDraft | null {
+  if (entity === "exercise") {
+    if (!draft.exercises.some((e) => e.exercise_id === id && !e.exercise_deleted)) return null;
+    return {
+      ...draft,
+      exercises: draft.exercises.map((e) => (e.exercise_id === id ? { ...e, exercise_deleted: true } : e)),
+    };
+  }
+  if (entity === "place") {
+    if (draft.session.place_id !== id || draft.session.place_deleted) return null;
+    return {
+      ...draft,
+      session: { ...draft.session, place_deleted: true },
+    };
+  }
+  return null;
+}
+
 /** ลบแถว · แถวที่ยังไม่เคยส่ง = เอาออกจากคิว (รวมลูกหลาน) ไม่ส่งอะไร (`result: "cancelled"`) */
 export async function deleteEntity(entity: OutboxEntity, id: string, opts: { display?: OpDisplay } = {}): Promise<WriteResult> {
   const c = ctx;
   if (!c) return { ok: false, reason: "not_ready" };
   const r = await enqueueOne(c, { entity, id, action: "delete", data: null, ...opts });
-  if (r.ok) await afterWrite(c);
+  if (r.ok) {
+    let draftErr: "quota" | "unavailable" | null = null;
+    const draft = c.view.activeSession;
+    const nextDraft = draft ? markDeletedInDraft(draft, entity, id) : null;
+    if (nextDraft) {
+      try {
+        await c.store.setKv("active_session", nextDraft);
+      } catch (e) {
+        draftErr = toStorageError(e).kind;
+      }
+      rebuild(c, { activeSession: nextDraft });
+    }
+    await afterWrite(c);
+    if (draftErr) c.engine.setStorageError(draftErr);
+  }
   return r;
 }
 

@@ -53,6 +53,19 @@ export function descendantOps(ops: OutboxOp[], entity: OutboxEntity, id: string)
   return out;
 }
 
+/** แถวใหม่ (exercise/place) ที่ยังไม่ขึ้นเซิร์ฟเวอร์ถูกอ้างถึงโดย op ลูกในคิว (CR5 Soft Delete ต้องส่ง upsert ก่อนแล้วค่อย delete เพื่อไม่ให้ลูกติด parent_missing) */
+function hasPendingReference(ops: OutboxOp[], entity: OutboxEntity, id: string): boolean {
+  if (entity === "exercise") {
+    return ops.some(
+      (op) =>
+        (op.entity === "session_exercise" && op.action === "upsert" && op.data?.exercise_id === id) ||
+        (op.entity === "exercise" && op.id !== id && op.action === "upsert" && op.data?.parent_exercise_id === id),
+    );
+  }
+  if (entity === "place") return ops.some((op) => op.entity === "workout_session" && op.action === "upsert" && op.data?.place_id === id);
+  return false;
+}
+
 /** วางแผนเขียน 1 ครั้งลงคิว · ops = ทั้งคิวเรียงตาม seq */
 export function planEnqueue(ops: OutboxOp[], w: WriteIntent, ctx: EnqueueContext): OutboxPlan {
   const forRow = ops.filter((op) => sameRow(op, w.entity, w.id));
@@ -60,18 +73,22 @@ export function planEnqueue(ops: OutboxOp[], w: WriteIntent, ctx: EnqueueContext
   const data = w.action === "delete" ? null : w.data;
 
   if (w.action === "delete") {
-    // สร้างแล้วลบก่อนส่ง: ต้องเป็น op เดียวของแถวนี้ และไม่เคยออกจากเครื่อง
-    if (latest && forRow.length === 1 && latest.action === "upsert" && latest.created === true && neverSent(latest)) {
-      const kids = descendantOps(ops, w.entity, w.id).filter(neverSent);
-      return { put: [], add: [], remove: [latest.seq, ...kids.map((k) => k.seq)], result: "cancelled" };
-    }
-    if (latest && latest.state === "pending") {
-      return {
-        put: [{ ...latest, action: "delete", data: null, client_updated_at: w.client_updated_at, created: false }],
-        add: [],
-        remove: [],
-        result: "merged",
-      };
+    // แถวใหม่ที่ยังไม่ขึ้นเซิร์ฟเวอร์แต่มีลูกในคิวอ้างถึง → คง upsert ไว้ก่อนลูก แล้วต่อท้าย delete หลังลูก (Soft Delete เก็บประวัติได้ครบ)
+    const keepCreateForRef = latest && latest.action === "upsert" && latest.created === true && hasPendingReference(ops, w.entity, w.id);
+    if (!keepCreateForRef) {
+      // สร้างแล้วลบก่อนส่ง: ต้องเป็น op เดียวของแถวนี้ และไม่เคยออกจากเครื่อง
+      if (latest && forRow.length === 1 && latest.action === "upsert" && latest.created === true && neverSent(latest)) {
+        const kids = descendantOps(ops, w.entity, w.id).filter(neverSent);
+        return { put: [], add: [], remove: [latest.seq, ...kids.map((k) => k.seq)], result: "cancelled" };
+      }
+      if (latest && latest.state === "pending") {
+        return {
+          put: [{ ...latest, action: "delete", data: null, client_updated_at: w.client_updated_at, created: false }],
+          add: [],
+          remove: [],
+          result: "merged",
+        };
+      }
     }
   } else if (latest && latest.state === "pending" && latest.action === "upsert") {
     return {

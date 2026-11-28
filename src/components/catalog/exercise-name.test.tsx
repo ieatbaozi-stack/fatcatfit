@@ -61,11 +61,16 @@ describe("หน้า ฉัน · ส่วนออกกำลังกา�
   });
 });
 
-describe("ข้อความ R2 ครบสองภาษา", () => {
-  it("ทุกหมวด อุปกรณ์ และชนิดการจดมีป้ายและตัวอย่าง", () => {
+describe("ข้อความ R2 + CR5 ครบสองภาษา", () => {
+  it("ทุกหมวด (รวม glutes) อุปกรณ์ (รวม smith_machine/all) กล้ามเนื้อ 17 มัด และชนิดการจดมีป้ายครบ", () => {
     for (const m of [th, en]) {
-      expect(Object.keys(m.exercise.category)).toHaveLength(11);
-      expect(Object.keys(m.exercise.equipment)).toHaveLength(9);
+      expect(Object.keys(m.exercise.category)).toHaveLength(12);
+      expect(m.exercise.category.glutes).toBeTruthy();
+      expect(Object.keys(m.exercise.equipment)).toHaveLength(11);
+      expect(m.exercise.equipment.smith_machine).toBeTruthy();
+      expect(m.exercise.equipment.all).toBeTruthy();
+      expect(Object.keys(m.exercise.muscle)).toHaveLength(17);
+      expect(m.exercise.deletedBadge).toBeTruthy();
       expect(Object.keys(m.exercise.track)).toHaveLength(6);
       expect(Object.keys(m.exercise.trackExample)).toHaveLength(6);
     }

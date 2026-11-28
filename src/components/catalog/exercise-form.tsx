@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { addExerciseChange, mutateSession } from "@/components/log/session-logic";
 import { unitsFromProfile } from "@/components/log/set-logic";
+import { useHideTabs } from "@/components/nav/tabs-visibility";
 import { useLocalView } from "@/components/sync/use-offline";
-import { deleteEntity, writeEntity } from "@/lib/offline/client";
 import { Button, TextButton } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { ChoiceGroup } from "@/components/ui/choice-group";
@@ -14,13 +15,27 @@ import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/icon";
 import { Sheet } from "@/components/ui/sheet";
 import { ButtonLink } from "@/components/ui/status-screen";
-import { CATEGORIES, EQUIPMENT, EXERCISE_LIMITS, LOAD_MODES, TRACK_TYPES, isCategory, type Category, type LoadMode, type TrackType } from "@/lib/data/shared/exercise-meta";
+import {
+  CATEGORIES,
+  EXERCISE_LIMITS,
+  LOAD_MODES,
+  TRACK_TYPES,
+  isCategory,
+  isEquipment,
+  type Category,
+  type Equipment,
+  type LoadMode,
+  type Muscle,
+  type TrackType,
+} from "@/lib/data/shared/exercise-meta";
 import type { WireMyExercise } from "@/lib/data/shared/sync";
-import { useHideTabs } from "@/components/nav/tabs-visibility";
+import { deleteEntity, writeEntity } from "@/lib/offline/client";
 import { useOnline } from "@/pwa/use-online";
 import {
   EMPTY_FORM,
+  FILTER_EQUIPMENT,
   clampName,
+  duplicateValuesOf,
   exerciseHasHistory,
   hasDuplicateName,
   isDirty,
@@ -30,18 +45,38 @@ import {
   toPushData,
   valuesOf,
   withTrack,
+  type ExerciseRow,
   type FormValues,
 } from "./exercise-logic";
 import { queueFlash } from "./flash";
-import { cameFromApp, getEditExerciseId } from "./in-app-nav";
+import { cameFromApp, consumeDuplicateExerciseSource, getEditExerciseId, markInApp, setDuplicateExerciseSource } from "./in-app-nav";
 import { BottomBar, CatState, Skeleton } from "./shared";
 import { useCatalogStore } from "./store";
 
-/** ค่าเติมจาก hash ของจอค้น (ตัดช่องว่าง/60 ตัว · หมวดต้องอยู่ในรายการ) · session=1 = มาจากหน้าจด (บันทึกแล้วเพิ่มเข้าเซสชันด้วย) */
-export function readPrefill(hash: string): { name: string; category: Category | null; session: boolean } {
+export type FormPrefill = {
+  name: string;
+  category: Category | null;
+  equipment: Equipment | null;
+  primaryMuscles: Muscle[];
+  session: boolean;
+  duplicateId: string | null;
+};
+
+/** ค่าเติมจาก hash ของจอค้น (ตัดช่องว่าง/80 ตัว · หมวดรองรับ glutes → legs+glutes · duplicate=<id> · session=1) */
+export function readPrefill(hash: string): FormPrefill {
   const p = new URLSearchParams(hash.replace(/^#/, ""));
   const c = p.get("category");
-  return { name: clampName(p.get("name") ?? ""), category: c && isCategory(c) ? c : null, session: p.get("session") === "1" };
+  const eq = p.get("equipment");
+  const dup = p.get("duplicate")?.trim() || null;
+  const isGlutes = c === "glutes";
+  return {
+    name: clampName(p.get("name") ?? ""),
+    category: isGlutes ? "legs" : c && isCategory(c) ? c : null,
+    equipment: eq && isEquipment(eq) ? eq : null,
+    primaryMuscles: isGlutes ? ["glutes"] : [],
+    session: p.get("session") === "1",
+    duplicateId: dup,
+  };
 }
 
 type SaveError = "save" | "limit" | "delete" | null;
@@ -55,19 +90,58 @@ function useGoBack() {
   };
 }
 
-/** สร้างท่าของฉัน (จอ 73–74) — ชื่อ/หมวดเติมจากจอค้น */
+/** สร้างท่าของฉัน (จอ 73–74 + CR5 Duplicate) — ชื่อ/หมวด/อุปกรณ์ หรือ duplicate=<id> เติมจากจอค้น */
 export function NewExerciseForm() {
   const online = useOnline();
-  const { bootstrap } = useCatalogStore({ catalog: false, bootstrap: true }, online);
-  const [prefill, setPrefill] = useState<{ name: string; category: Category | null; session: boolean } | null>(null);
-  // ชื่อ/หมวดจากจอค้นมาใน hash (#name=&category=) — hash ไม่ถูกส่งไปเซิร์ฟเวอร์ ไม่เข้า log
+  const [prefill, setPrefill] = useState<FormPrefill | null>(null);
+  const [dupFromNav, setDupFromNav] = useState<ExerciseRow | null>(null);
+  // ชื่อ/หมวด/duplicate จากจอค้นมาใน hash (#name=&category=&duplicate=) — hash ไม่ถูกส่งไปเซิร์ฟเวอร์ ไม่เข้า log
   useEffect(() => {
-    // อ่านจาก URL ภายนอกครั้งเดียวตอนเปิดหน้า
+    const next = readPrefill(window.location.hash);
+    const navSrc = next.duplicateId ? consumeDuplicateExerciseSource(next.duplicateId) : null;
+    // อ่านจาก URL/sessionStorage ภายนอกครั้งเดียวตอนเปิดหน้า
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setPrefill(readPrefill(window.location.hash));
+    setPrefill(next);
+    if (navSrc) setDupFromNav(navSrc);
   }, []);
+
+  const needsCatalog = Boolean(prefill?.duplicateId && !dupFromNav);
+  const { catalog, bootstrap } = useCatalogStore({ catalog: needsCatalog, bootstrap: true }, online);
+
+  const duplicateRow = useMemo<ExerciseRow | null>(() => {
+    if (!prefill?.duplicateId) return null;
+    if (dupFromNav && dupFromNav.id === prefill.duplicateId) return dupFromNav;
+    const fromMine = bootstrap.data?.my_exercises.find((e) => e.id === prefill.duplicateId);
+    if (fromMine) return fromMine;
+    const fromLib = catalog.data?.exercises.find((e) => e.id === prefill.duplicateId);
+    return fromLib ? { ...fromLib, owner_user_id: null } : null;
+  }, [prefill, dupFromNav, bootstrap.data, catalog.data]);
+
   if (!prefill) return null;
-  return <FormBody key="new" base={null} initial={{ ...EMPTY_FORM, name: prefill.name, category: prefill.category }} mine={bootstrap.data?.my_exercises ?? []} addToSession={prefill.session} />;
+  if (prefill.duplicateId && !duplicateRow && (bootstrap.status === "loading" || catalog.status === "loading")) {
+    return <Skeleton rows={5} />;
+  }
+
+  const initial: FormValues = duplicateRow
+    ? duplicateValuesOf(duplicateRow)
+    : {
+        ...EMPTY_FORM,
+        name: prefill.name,
+        category: prefill.category,
+        equipment: prefill.equipment,
+        primaryMuscles: prefill.primaryMuscles,
+      };
+
+  return (
+    <FormBody
+      key={duplicateRow ? `dup-${duplicateRow.id}` : "new"}
+      base={null}
+      initial={initial}
+      mine={bootstrap.data?.my_exercises ?? []}
+      addToSession={prefill.session}
+      duplicated={Boolean(duplicateRow)}
+    />
+  );
 }
 
 /** หน้า `/me/exercises/edit`: อ่าน id ของท่าที่เลือกจากเครื่อง (ตั้งตอนแตะแถวในรายการ) */
@@ -82,7 +156,7 @@ export function EditExerciseFromDevice() {
   return <EditExerciseForm id={id} />;
 }
 
-/** แก้ท่าของฉัน (จอ 75–76) — id ของท่ามาจากเครื่อง (หน้านี้ path คงที่ `/me/exercises/edit` เปิดออฟไลน์ได้) */
+/** แก้ท่าของฉัน (จอ 75–76 · CR5 D7 Soft Delete) — id ของท่ามาจากเครื่อง (หน้านี้ path คงที่ `/me/exercises/edit` เปิดออฟไลน์ได้) */
 export function EditExerciseForm({ id }: { id: string | null }) {
   const t = useTranslations();
   const online = useOnline();
@@ -112,12 +186,12 @@ export function EditExerciseForm({ id }: { id: string | null }) {
     return <Skeleton rows={5} />;
   }
 
-  return <FormBody key={row.id} base={row} initial={valuesOf(row)} mine={bootstrap.data?.my_exercises ?? []} addToSession={false} />;
+  return <FormBody key={row.id} base={row} initial={valuesOf(row)} mine={bootstrap.data?.my_exercises ?? []} addToSession={false} duplicated={false} />;
 }
 
-type BodyProps = { base: WireMyExercise | null; initial: FormValues; mine: readonly WireMyExercise[]; addToSession: boolean };
+type BodyProps = { base: WireMyExercise | null; initial: FormValues; mine: readonly WireMyExercise[]; addToSession: boolean; duplicated: boolean };
 
-function FormBody({ base, initial, mine, addToSession }: BodyProps) {
+function FormBody({ base, initial, mine, addToSession, duplicated }: BodyProps) {
   useHideTabs();
   const t = useTranslations();
   const router = useRouter();
@@ -134,7 +208,7 @@ function FormBody({ base, initial, mine, addToSession }: BodyProps) {
   const noteId = useId();
 
   const isEdit = base !== null;
-  // มีประวัติ (D8): ล็อกชนิดการจด/ใช้น้ำหนักตัว และไม่มีปุ่มลบ · เช็คจาก bootstrap + เซ็ตที่ติ๊กในเครื่อง (รวมที่ค้างส่ง)
+  // มีประวัติ (D8 + CR5 D7): ล็อกชนิดการจด/ใช้น้ำหนักตัว แต่ลบแบบ Soft Delete ได้เสมอ (ประวัติเก่ายังอยู่ครบ)
   const locked = base !== null && exerciseHasHistory(base, view);
   const dirty = isDirty(values, initial);
   const valid = isFormValid(values);
@@ -173,15 +247,15 @@ function FormBody({ base, initial, mine, addToSession }: BodyProps) {
       router.replace("/log");
       return;
     }
-    queueFlash({ key: "saved" });
+    queueFlash({ key: duplicated ? "duplicated" : "saved" });
     goBack();
   }
 
-  async function onArchive(next: boolean) {
-    if (busy || !base) return;
-    const at = next ? new Date().toISOString() : null;
-    if (await write({ ...toPushData(valuesOf(base)), archived_at: at }, "save")) {
-      queueFlash(next ? { key: "archived", undo: { type: "unarchiveExercise", id: base.id } } : { key: "unarchived" });
+  /** กู้คืนแถวที่เคยเก็บเข้ากรุไว้เดิม (Legacy archived · CR5 D7) */
+  async function onUnarchive() {
+    if (busy || !base || !archived) return;
+    if (await write({ ...toPushData(valuesOf(base)), archived_at: null }, "save")) {
+      queueFlash({ key: "unarchived" });
       goBack();
     }
   }
@@ -244,7 +318,7 @@ function FormBody({ base, initial, mine, addToSession }: BodyProps) {
         />
         <p id={noteId} className="flex justify-between gap-3 text-caption text-ink-3">
           <span className={duplicate ? "text-ink-2" : undefined}>{duplicate ? t("exerciseForm.nameDuplicate") : t("exerciseForm.nameHint")}</span>
-          {nameLen >= 50 ? <span className="num flex-none text-ink-3">{t("exerciseForm.nameCount", { count: nameLen })}</span> : null}
+          {nameLen >= 70 ? <span className="num flex-none text-ink-3">{t("exerciseForm.nameCount", { count: nameLen })}</span> : null}
         </p>
       </div>
 
@@ -308,11 +382,11 @@ function FormBody({ base, initial, mine, addToSession }: BodyProps) {
         </button>
       ) : null}
 
-      {/* อุปกรณ์ (ไม่บังคับ · แตะซ้ำ = เลิกเลือก) */}
+      {/* อุปกรณ์ (ไม่บังคับ · แตะซ้ำ = เลิกเลือก · รวม smith_machine) */}
       <section className="flex flex-col gap-2">
         <h2 className="text-caption text-ink-3">{t("exerciseForm.equipment")}</h2>
         <div role="group" aria-label={t("exerciseForm.equipment")} className="flex flex-wrap gap-2">
-          {EQUIPMENT.map((e) => (
+          {FILTER_EQUIPMENT.map((e) => (
             <Chip key={e} pressed={values.equipment === e} onClick={() => set({ equipment: values.equipment === e ? null : e })}>
               {t(`exercise.equipment.${e}`)}
             </Chip>
@@ -320,29 +394,41 @@ function FormBody({ base, initial, mine, addToSession }: BodyProps) {
         </div>
       </section>
 
-      {isEdit ? (
-        <section className="flex flex-col gap-1 border-t border-line pt-4">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void onArchive(!archived)}
-            className="inline-flex min-h-11 w-fit cursor-pointer items-center text-body text-ink underline-hand disabled:cursor-not-allowed disabled:text-ink-3 disabled:no-underline"
+      {/* คัดลอกเป็นท่าใหม่ + Soft Delete มาตรฐานเดียว (CR5 D5 & D7) */}
+      {isEdit && base ? (
+        <section className="flex flex-col gap-3 border-t border-line pt-4">
+          <Link
+            href={`/me/exercises/new#duplicate=${base.id}`}
+            onClick={() => {
+              markInApp();
+              setDuplicateExerciseSource(base);
+            }}
+            className="inline-flex min-h-13 w-full items-center justify-center gap-2 rounded-hand border border-line bg-paper-2 px-5 text-body font-medium text-ink no-underline transition-[transform,opacity,background-color] duration-150 active:scale-[0.985] active:bg-surface-2"
           >
-            {archived ? t("exerciseForm.unarchive") : t("exerciseForm.archive")}
-          </button>
-          {!archived ? <p className="text-caption text-ink-3">{t("exerciseForm.archiveHint")}</p> : null}
-          {locked ? (
-            <p className="mt-2 text-caption text-ink-3">{t("exerciseForm.historyNoDelete")}</p>
-          ) : (
+            <Icon name="copy" size={18} />
+            {t("exercises.duplicate")}
+          </Link>
+
+          {/* Legacy archived เท่านั้นที่แสดงปุ่ม "เอาออกจากกรุ" */}
+          {archived ? (
             <button
               type="button"
               disabled={busy}
-              onClick={() => setDeleteOpen(true)}
-              className="mt-2 inline-flex min-h-11 w-fit cursor-pointer items-center text-body text-warn underline-hand disabled:cursor-not-allowed disabled:text-ink-3 disabled:no-underline"
+              onClick={() => void onUnarchive()}
+              className="inline-flex min-h-11 w-fit cursor-pointer items-center text-body text-ink underline-hand disabled:cursor-not-allowed disabled:text-ink-3 disabled:no-underline"
             >
-              {t("exerciseForm.delete")}
+              {t("exerciseForm.unarchive")}
             </button>
-          )}
+          ) : null}
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setDeleteOpen(true)}
+            className="inline-flex min-h-11 w-fit cursor-pointer items-center text-body text-warn underline-hand disabled:cursor-not-allowed disabled:text-ink-3 disabled:no-underline"
+          >
+            {t("exerciseForm.delete")}
+          </button>
         </section>
       ) : null}
 
@@ -378,8 +464,8 @@ function FormBody({ base, initial, mine, addToSession }: BodyProps) {
 
 function Switch({ on }: { on: boolean }) {
   return (
-    <span aria-hidden="true" className={cx("relative inline-flex h-8 w-14 flex-none items-center rounded-blob border-draw border-ink", on ? "bg-accent" : "bg-transparent")}>
-      <span className={cx("absolute grid size-5 place-items-center rounded-blob border-draw-thin border-ink bg-paper text-ink", on ? "right-1" : "left-1")}>
+    <span aria-hidden="true" className={cx("relative inline-flex h-8 w-14 flex-none items-center rounded-blob border border-ink transition-colors", on ? "bg-ink" : "bg-paper-2")}>
+      <span className={cx("absolute grid size-5 place-items-center rounded-blob bg-paper text-ink", on ? "right-1" : "left-1")}>
         <Icon name="check" size={12} strokeWidth={3.5} className={on ? "opacity-100" : "opacity-0"} />
       </span>
     </span>

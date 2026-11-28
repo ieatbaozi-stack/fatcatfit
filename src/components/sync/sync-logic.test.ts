@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_STATUS, type RejectedItem, type SyncStatus } from "@/lib/offline/types";
 import { groupRejected } from "@/lib/offline/rejected";
+import en from "../../../messages/en.json";
 import th from "../../../messages/th.json";
 import { copyText, describeRejected, type Translate } from "./rejected-format";
 import { barOf, STALE_MS } from "./sync-logic";
@@ -64,5 +65,23 @@ describe("แถวส่งไม่ผ่านและข้อความ�
     expect(text).toContain("Bench press");
     expect(text).toContain("(invalid)");
     expect(text).not.toContain("row-id-secret");
+  });
+  it("place_in_active_session แสดงเหตุผลชัดเจนทั้ง TH และ EN (CR5 D7)", () => {
+    const tEn: Translate = (key, values) => {
+      let cur: unknown = en;
+      for (const p of key.split(".")) cur = (cur as Record<string, unknown>)[p];
+      return String(cur).replace(/\{(\w+)\}/g, (_, k) => String(values?.[k] ?? ""));
+    };
+    const [g] = groupRejected([
+      item({
+        entity: "place",
+        action: "delete",
+        data: null,
+        code: "place_in_active_session",
+        display: { place_name: "Home Gym", intent: "delete" },
+      }),
+    ]);
+    expect(describeRejected(g, t, "th").reason).toBe("กำลังใช้ในเซสชันที่เล่นอยู่ ลบไม่ได้");
+    expect(describeRejected(g, tEn, "en").reason).toBe("Used by an active workout session");
   });
 });

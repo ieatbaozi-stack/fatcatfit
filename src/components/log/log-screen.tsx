@@ -5,20 +5,22 @@
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
+import type { ExerciseRow } from "@/components/catalog/exercise-logic";
 import { useFlash } from "@/components/catalog/flash";
+import { BottomBar } from "@/components/catalog/shared";
 import { useCatalogStore } from "@/components/catalog/store";
 import { Cat } from "@/components/doodle";
 import { useHideTabs } from "@/components/nav/tabs-visibility";
 import { sortActive } from "@/components/places/place-logic";
-import { BottomBar } from "@/components/catalog/shared";
 import { useLocalView } from "@/components/sync/use-offline";
 import { Button, TextButton } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Sheet } from "@/components/ui/sheet";
-import { useOnline } from "@/pwa/use-online";
+import type { SimilarExercise } from "@/lib/data/shared/exercise-similar";
 import { getLocalView } from "@/lib/offline/client";
-import { DEFAULT_REST_S, formatClock, requestWakeLock } from "@/lib/offline/timer";
 import { discardSession, type DraftExercise, type DraftSet, type SetValues } from "@/lib/offline/session";
+import { DEFAULT_REST_S, formatClock, requestWakeLock } from "@/lib/offline/timer";
+import { useOnline } from "@/pwa/use-online";
 import { ExerciseBlock } from "./exercise-block";
 import { ExercisePicker } from "./exercise-picker";
 import {
@@ -39,7 +41,19 @@ import { RestBar } from "./rest-bar";
 import { unlockAudio } from "./rest-alert";
 import { ResumeGate } from "./resume-gate";
 import { exNames } from "./session-ex-name";
-import { addExerciseChange, buildSummary, categoryLookup, changePlace, elapsedMs, finishChange, mutateSession, totalCompleted, type PickedExercise, type SummaryData } from "./session-logic";
+import {
+  addExerciseChange,
+  buildSummary,
+  categoryLookup,
+  changePlace,
+  elapsedMs,
+  finishChange,
+  mutateSession,
+  swapExerciseChange,
+  totalCompleted,
+  type PickedExercise,
+  type SummaryData,
+} from "./session-logic";
 import { useSessionTitle } from "./session-title";
 import { unitsFromProfile } from "./set-logic";
 import { StartButton } from "./start-button";
@@ -59,6 +73,7 @@ const PR_MS = 3000;
 export function LogScreen() {
   useHideTabs();
   const t = useTranslations("log");
+  const tc = useTranslations();
   const locale = useLocale();
   const router = useRouter();
   const online = useOnline();
@@ -70,16 +85,22 @@ export function LogScreen() {
   const summaries = useMemo(() => new Map((view.snapshot?.exercise_summaries ?? []).map((s) => [s.exercise_id, s])), [view.snapshot]);
   const restS = view.snapshot?.profile?.rest_seconds ?? DEFAULT_REST_S;
   const ctx = useMemo<ActionCtx>(() => ({ units, restS, summaries }), [units, restS, summaries]);
+  const allById = useMemo(() => {
+    const map = new Map<string, ExerciseRow>();
+    for (const e of catalog.data?.exercises ?? []) map.set(e.id, { ...e, owner_user_id: null });
+    for (const e of view.myExercises) map.set(e.id, e);
+    return map;
+  }, [catalog.data, view.myExercises]);
   const unilateral = useMemo(() => {
     const set = new Set<string>();
-    for (const e of catalog.data?.exercises ?? []) if (e.is_unilateral) set.add(e.id);
-    for (const e of view.myExercises) if (e.is_unilateral) set.add(e.id);
+    for (const e of allById.values()) if (e.is_unilateral) set.add(e.id);
     return set;
-  }, [catalog.data, view.myExercises]);
+  }, [allById]);
 
   // expanded: undefined = ท่าสุดท้าย · null = พับหมด
   const [expanded, setExpanded] = useState<string | null | undefined>(undefined);
   const [picker, setPicker] = useState<boolean | null>(null);
+  const [swapTarget, setSwapTarget] = useState<DraftExercise | null>(null);
   const [menu, setMenu] = useState<Menu>(null);
   const [summary, setSummary] = useState<SummaryData | null>(null);
   const [pr, setPr] = useState<{ key: number; name: string } | null>(null);
@@ -87,8 +108,19 @@ export function LogScreen() {
   const now = useNow(d !== null, 1000);
 
   // เลือกท่าเปิดเอง ตอนเซสชันยังไม่มีท่า (เริ่ม → เลือกท่า · 3 แตะ) — ปิดแล้วจะไม่เปิดซ้ำ
-  const showPicker = picker ?? (d !== null && d.exercises.length === 0);
+  const showPicker = swapTarget !== null || (picker ?? (d !== null && d.exercises.length === 0));
   const openId = expanded === undefined ? (d?.exercises.at(-1)?.id ?? null) : expanded;
+
+  const swapFor: SimilarExercise | null = useMemo(() => {
+    if (!swapTarget) return null;
+    const found = allById.get(swapTarget.exercise_id);
+    if (found) return found;
+    return {
+      id: swapTarget.exercise_id,
+      name: swapTarget.exercise_name,
+      category: categoryLookup(view)(swapTarget.exercise_id) ?? "other",
+    };
+  }, [swapTarget, allById, view]);
 
   // กันจอดับระหว่างอยู่หน้าจด (ของแถม · ไม่พึ่ง — ตัวจับเวลาถูกแม้จอดับ)
   useEffect(() => {
@@ -155,7 +187,7 @@ export function LogScreen() {
     if (removed) show({ key: "deleted", text: t("setDeleted"), undo: () => void restoreSet(ex.id, removed) });
   }
 
-  async function onPick(p: PickedExercise, alreadyIn: boolean) {
+  async function onPick(p: PickedExercise, alreadyIn: boolean, created = false) {
     setPicker(false);
     const cur = getLocalView().activeSession;
     const existing = cur?.exercises.find((e) => e.exercise_id === p.id);
@@ -167,8 +199,30 @@ export function LogScreen() {
       return made?.change ?? null;
     });
     if (r && !r.ok) return failed();
-    if (rowId) setExpanded(rowId);
-    else show({ key: "actionFailed", text: t("exerciseLimit") });
+    if (rowId) {
+      setExpanded(rowId);
+      if (created) show({ key: "added", text: tc("exercises.quickCreate.added") });
+    } else show({ key: "actionFailed", text: t("exerciseLimit") });
+  }
+
+  async function onSwap(p: PickedExercise) {
+    const target = swapTarget;
+    setSwapTarget(null);
+    setPicker(false);
+    if (!target) return;
+    let focusRowId: string | null = null;
+    let replacedInPlace = false;
+    const r = await mutateSession((dd, at) => {
+      const res = swapExerciseChange(dd, target.id, p, summaries.get(p.id), units, at);
+      if (!res) return null;
+      focusRowId = res.focusRowId;
+      replacedInPlace = res.replacedInPlace;
+      return res.change;
+    });
+    if (r && !r.ok) return failed();
+    if (!focusRowId) return show({ key: "actionFailed", text: t("exerciseLimit") });
+    setExpanded(focusRowId);
+    show({ key: "saved", text: replacedInPlace ? t("swap.replaced") : t("swap.appended") });
   }
 
   async function onFinish() {
@@ -210,8 +264,15 @@ export function LogScreen() {
           </button>
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-section">{title}</h1>
-            <p className="num truncate text-caption text-ink-3">
-              {d.session.place_name} · {formatClock(Math.round(elapsedMs(d, now) / 1000))}
+            <p className="num flex flex-wrap items-center gap-1.5 text-caption text-ink-3">
+              <span className="truncate">{d.session.place_name}</span>
+              {d.session.place_deleted ? (
+                <span className="inline-flex flex-none items-center rounded-box border border-line bg-surface-2 px-2 py-0.5 text-caption font-normal text-ink-3">
+                  {tc("places.deletedBadge")}
+                </span>
+              ) : null}
+              <span aria-hidden="true">·</span>
+              <span className="flex-none">{formatClock(Math.round(elapsedMs(d, now) / 1000))}</span>
             </p>
           </div>
           <button type="button" aria-haspopup="dialog" aria-label={t("sessionMenu")} onClick={() => setMenu({ kind: "session" })} className="grid size-11 flex-none cursor-pointer place-items-center rounded-hand text-ink">
@@ -274,12 +335,29 @@ export function LogScreen() {
       {showPicker ? (
         <ExercisePicker
           inSession={new Set(d.exercises.map((e) => e.exercise_id))}
-          onPick={(p, already) => void onPick(p, already)}
-          onClose={() => setPicker(false)}
+          swapFor={swapFor}
+          swapForLabel={swapTarget ? exNames(swapTarget, locale).primary : null}
+          onPick={(p, already, created) => void onPick(p, already, created)}
+          onSwap={(p) => void onSwap(p)}
+          onClose={() => {
+            setSwapTarget(null);
+            setPicker(false);
+          }}
         />
       ) : null}
 
-      {menu ? <Menus menu={menu} onClose={() => setMenu(null)} onDeleteSet={(e, s) => void onDeleteSet(e, s)} onKind={(e, s, k) => void setKind(e.id, s.id, k).then(() => setMenu(null))} /> : null}
+      {menu ? (
+        <Menus
+          menu={menu}
+          onClose={() => setMenu(null)}
+          onDeleteSet={(e, s) => void onDeleteSet(e, s)}
+          onKind={(e, s, k) => void setKind(e.id, s.id, k).then(() => setMenu(null))}
+          onSwapExercise={(ex) => {
+            setMenu(null);
+            setSwapTarget(ex);
+          }}
+        />
+      ) : null}
       <ResumeGate onLogPage />
       {flashNode}
     </div>
@@ -291,11 +369,13 @@ function Menus({
   onClose,
   onDeleteSet,
   onKind,
+  onSwapExercise,
 }: {
   menu: NonNullable<Menu>;
   onClose: () => void;
   onDeleteSet: (ex: DraftExercise, set: DraftSet) => void;
   onKind: (ex: DraftExercise, set: DraftSet, kind: "normal" | "warmup") => void;
+  onSwapExercise: (ex: DraftExercise) => void;
 }) {
   const t = useTranslations("log");
   const locale = useLocale();
@@ -332,9 +412,16 @@ function Menus({
         <h2 id={titleId} className="text-section break-words">
           {t("exerciseMenuTitle", { name: exNames(ex, locale).primary })}
         </h2>
-        {stage === "confirm" ? <p className="text-body text-ink-2">{t("removeExerciseBody")}</p> : null}
+        {stage === "confirm" ? (
+          <p className="text-body text-ink-2">{t("removeExerciseBody")}</p>
+        ) : (
+          <Button data-autofocus variant="tonal" onClick={() => onSwapExercise(ex)}>
+            <Icon name="swap" size={20} />
+            {t("swap.action")}
+          </Button>
+        )}
         <Button
-          data-autofocus
+          data-autofocus={stage === "confirm" ? true : undefined}
           className="border-warn! text-warn!"
           onClick={() => {
             if (hasSets && stage === "menu") return setStage("confirm");
@@ -404,8 +491,8 @@ function Menus({
 function SessionMenu({ titleId, onClose }: { titleId: string; onClose: () => void }) {
   const t = useTranslations("log");
   const [next, setNext] = useState<"place" | "discard" | null>(null);
-  if (next === "place") return <Menus menu={{ kind: "place" }} onClose={onClose} onDeleteSet={() => {}} onKind={() => {}} />;
-  if (next === "discard") return <Menus menu={{ kind: "discard" }} onClose={onClose} onDeleteSet={() => {}} onKind={() => {}} />;
+  if (next === "place") return <Menus menu={{ kind: "place" }} onClose={onClose} onDeleteSet={() => {}} onKind={() => {}} onSwapExercise={() => {}} />;
+  if (next === "discard") return <Menus menu={{ kind: "discard" }} onClose={onClose} onDeleteSet={() => {}} onKind={() => {}} onSwapExercise={() => {}} />;
   return (
     <Sheet titleId={titleId} onClose={onClose}>
       <h2 id={titleId} className="text-section">

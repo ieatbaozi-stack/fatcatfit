@@ -58,6 +58,23 @@ export async function placeHasSessions(tx: Tx, me: string, placeId: string): Pro
   return rows.length > 0;
 }
 
+/** สถานที่มีเซสชันที่กำลังเล่นอยู่ (ended_at IS NULL และยังไม่ถูกลบ) หรือไม่ (CR5 D7) */
+export async function placeHasActiveSession(tx: Tx, me: string, placeId: string): Promise<boolean> {
+  const rows = await tx
+    .select({ id: workoutSession.id })
+    .from(workoutSession)
+    .where(
+      and(
+        eq(workoutSession.userId, me),
+        eq(workoutSession.placeId, placeId),
+        isNull(workoutSession.endedAt),
+        isNull(workoutSession.deletedAt),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
 // ---------------- workout_session ----------------
 
 export async function applyWorkoutSession(tx: Tx, me: string, o: PushOp, ts: Date, now: Date): Promise<Outcome> {

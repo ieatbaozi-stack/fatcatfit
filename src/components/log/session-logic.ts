@@ -2,7 +2,18 @@
 // ทุกการเปลี่ยนร่างผ่าน `mutateSession` (ต่อคิว · อ่านร่างล่าสุดตอนทำจริง) → `applySessionChange` ของ pwa-offline
 
 import { applySessionChange, getLocalView, type LocalView, type WriteResult } from "@/lib/offline/client";
-import { addExercise, addSet, finishSession, newSessionDraft, type ActiveSessionDraft, type DraftExercise, type DraftSet, type SessionChange, type SetValues } from "@/lib/offline/session";
+import {
+  addExercise,
+  addSet,
+  finishSession,
+  newSessionDraft,
+  swapExerciseInSession,
+  type ActiveSessionDraft,
+  type DraftExercise,
+  type DraftSet,
+  type SessionChange,
+  type SetValues,
+} from "@/lib/offline/session";
 import { SET_RANGES, WORKOUT_LIMITS, type ExerciseSummary, type WireSet } from "@/lib/data/shared/workout";
 import type { WirePlace } from "@/lib/data/shared/sync";
 import { evaluateLive } from "./pr";
@@ -69,9 +80,46 @@ export function addExerciseChange(d: ActiveSessionDraft, ex: PickedExercise, sum
   return { change: withSuggestedRow(base, rowId, summary?.last_sets, units, now), rowId };
 }
 
+/**
+ * สลับท่าทดแทนระหว่างเล่น (CR5 D6):
+ * - ท่าเดิมยังไม่มีเซ็ตที่ติ๊ก ✓ → แทนที่ในตำแหน่งเดิมพร้อมแถวเซ็ตแนะนำของท่าใหม่
+ * - ท่าเดิมมีเซ็ตที่ติ๊ก ✓ แล้ว → คงท่าเดิมไว้และเพิ่มท่าใหม่ต่อท้าย (เต็มเพดานท่า = null)
+ */
+export function swapExerciseChange(
+  d: ActiveSessionDraft,
+  targetRowId: string,
+  picked: PickedExercise,
+  summary: Pick<ExerciseSummary, "last_sets"> | undefined,
+  units: DisplayUnits,
+  now: number,
+): { change: SessionChange; focusRowId: string; replacedInPlace: boolean } | null {
+  const firstSet: DraftSet = {
+    ...suggestNext({ sets: [], lastTime: summary?.last_sets, units }),
+    id: newId(),
+    position: 0,
+    set_kind: "normal",
+    completed_at: null,
+    queued: false,
+  };
+  return swapExerciseInSession(
+    d,
+    targetRowId,
+    {
+      id: picked.id,
+      name: picked.name,
+      name_th: picked.name_th,
+      track_type: picked.track_type as DraftExercise["track_type"],
+      load_mode: picked.load_mode as DraftExercise["load_mode"],
+    },
+    newId(),
+    firstSet,
+    now,
+  );
+}
+
 /** เปลี่ยนสถานที่ของเซสชัน (เมนู ⋯) — เข้าคิวด้วยถ้าเซสชันถูกส่งขึ้นไปแล้ว */
 export function changePlace(d: ActiveSessionDraft, place: Pick<WirePlace, "id" | "name">, now: number): SessionChange {
-  const nd: ActiveSessionDraft = { ...d, session: { ...d.session, place_id: place.id, place_name: place.name }, updated_at: now };
+  const nd: ActiveSessionDraft = { ...d, session: { ...d.session, place_id: place.id, place_name: place.name, place_deleted: false }, updated_at: now };
   if (!d.queued) return { draft: nd, writes: [] };
   return {
     draft: nd,
@@ -112,9 +160,10 @@ export function categoryLookup(view: Pick<LocalView, "catalog" | "myExercises">)
   return (id) => map.get(id);
 }
 
-export type SummaryExercise = { name: string; nameTh: string | null; sets: number; best: string; pr: boolean };
+export type SummaryExercise = { name: string; nameTh: string | null; exerciseDeleted?: boolean; sets: number; best: string; pr: boolean };
 export type SummaryData = {
   placeName: string;
+  placeDeleted?: boolean;
   durationMs: number;
   totalSets: number;
   prCount: number;
@@ -133,9 +182,24 @@ export function buildSummary(d: ActiveSessionDraft, now: number, summaries: Read
     const pr = [...ev.values()].some((x) => x.records.length > 0);
     if (pr) prCount += 1;
     const lastNormal = [...done].reverse().find((s) => s.set_kind === "normal") ?? done.at(-1)!;
-    exercises.push({ name: e.exercise_name, nameTh: e.exercise_name_th, sets: done.length, best: formatSetValues(e.track_type, e.load_mode, valuesOfDraft(lastNormal), locale), pr });
+    exercises.push({
+      name: e.exercise_name,
+      nameTh: e.exercise_name_th,
+      ...(e.exercise_deleted ? { exerciseDeleted: true } : {}),
+      sets: done.length,
+      best: formatSetValues(e.track_type, e.load_mode, valuesOfDraft(lastNormal), locale),
+      pr,
+    });
   }
-  return { placeName: d.session.place_name, durationMs: elapsedMs(d, now), totalSets: totalCompleted(d), prCount, exercises, categories: sessionCategories(d, categoryOf) };
+  return {
+    placeName: d.session.place_name,
+    ...(d.session.place_deleted ? { placeDeleted: true } : {}),
+    durationMs: elapsedMs(d, now),
+    totalSets: totalCompleted(d),
+    prCount,
+    exercises,
+    categories: sessionCategories(d, categoryOf),
+  };
 }
 
 /** จบเซสชัน ณ เวลานี้ */

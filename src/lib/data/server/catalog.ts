@@ -2,6 +2,7 @@ import "server-only";
 import { asc, count, isNull, max } from "drizzle-orm";
 import { exercise } from "@/db/schema";
 import type { AppDb } from "@/db/types";
+import { isDefaultUnit, isMovementPattern, isMuscle, parsePipeList } from "@/lib/data/shared/exercise-meta";
 import type { CatalogExercise, CatalogResponse } from "@/lib/data/shared/sync";
 
 // คลังท่ากลาง (owner_user_id IS NULL) — ข้อมูลสาธารณะ อ่านได้ทุกคนที่ล็อกอิน · เขียนได้เฉพาะสคริปต์ seed
@@ -31,11 +32,13 @@ export async function getCatalog(db: AppDb): Promise<CatalogResponse> {
     is_unilateral: r.isUnilateral,
     category: r.category,
     equipment: r.equipment,
+    movement_pattern: isMovementPattern(r.movementPattern) ? r.movementPattern : null,
+    primary_muscles: parsePipeList(r.primaryMuscles).filter(isMuscle),
+    secondary_muscles: parsePipeList(r.secondaryMuscles).filter(isMuscle),
+    popularity_rank: r.popularityRank,
+    default_unit: isDefaultUnit(r.defaultUnit) ? r.defaultUnit : null,
+    parent_exercise_id: r.parentExerciseId,
     source_dataset: r.sourceDataset,
-    source_ref: r.sourceRef,
-    license: r.license,
-    attribution: r.attribution,
-    met: r.met,
     archived_at: r.archivedAt ? r.archivedAt.toISOString() : null,
   }));
   // version คำนวณจากแถวชุดเดียวกับที่ส่ง (กันเวอร์ชันกับเนื้อหาเหลื่อมกันถ้า seed ทำงานระหว่างอ่าน)

@@ -66,7 +66,7 @@ PRD ข้อ 5/7: เก็บหน่วยมาตรฐาน (kg/เม�
 | `place` | R1 | `name` · `map_url` (CR3: ลิงก์ Google Maps 1–500 ตัว หรือ null · migration 0004) · `last_used_at` · `archived_at` | → `user` |
 | `body_entry` | R1 (น้ำหนัก) · R4 (ที่เหลือ) | `measured_at` · `local_date` · `weight_kg/_input/_unit` ● · R4: `body_fat_pct` · `muscle_kg/_input` (ใช้ `weight_unit` เดียวกัน) | → `user` · วันละหลายแถวได้ กราฟใช้แถวล่าสุดของวัน |
 | `body_measurement` | R4 | `body_entry_id` · `site` (`waist` `chest` `hip` `arm` `thigh` `neck` — เพิ่มได้ด้วย CHECK) · `value_m/_input/_unit` | composite → `body_entry` CASCADE |
-| `exercise` | R2 | `owner_user_id` (null = คลังกลาง · **ใช้แทน `user_id`**) · `name` · `name_th` · `search_terms` · `track_type` · `load_mode` · `is_unilateral` · `category` · `equipment` · `source_dataset` `source_ref` `license` `attribution` · `met` · `archived_at` — ชนิดและ CHECK ในข้อ 3.1 | ท่าเอง → `user` CASCADE · คลังกลางไม่มีเจ้าของ |
+| `exercise` | R2 · CR5 | `owner_user_id` (null = คลังกลาง · **ใช้แทน `user_id`**) · `name` · `name_th` · `search_terms` · `track_type` · `load_mode` · `is_unilateral` · `category` · `equipment` · `movement_pattern` · `primary_muscles` · `secondary_muscles` · `popularity_rank` · `default_unit` · `parent_exercise_id` (CR5) · `source_dataset` `source_ref` `license` `attribution` · `met` · `archived_at` — ชนิดและ CHECK ในข้อ 3.1 | ท่าเอง → `user` CASCADE · `parent_exercise_id` → `exercise` SET NULL · คลังกลางไม่มีเจ้าของ |
 | `workout_session` | R3 | `place_id` · `started_at` · `ended_at` (null = ยังเล่นอยู่) · `local_date` · `time_zone` · `template_id` (อ้างอิงเฉยๆ ไม่มี FK) — ชนิดและ CHECK ในข้อ 3.2 | `place_id` composite → `place` |
 | `session_exercise` | R3 | `session_id` · `exercise_id` (เปลี่ยนไม่ได้) · `position` · **สำเนา ณ ตอนบันทึก**: `exercise_name` `exercise_name_th` `track_type` `load_mode` — ข้อ 3.2 | composite → `workout_session` CASCADE · `exercise_id` → `exercise` (NO ACTION) |
 | `set_record` | R3 | `session_exercise_id` · `position` · `set_kind` · `completed_at` · `weight_kg/_input/_unit` · `reps` · `duration_s` · `distance_m/_input/_unit` · `speed_mps/_input/_unit` · `incline_pct` — ข้อ 3.2 | composite → `session_exercise` CASCADE |
@@ -75,29 +75,34 @@ PRD ข้อ 5/7: เก็บหน่วยมาตรฐาน (kg/เม�
 
 \* R0 สร้างตาราง Better Auth เป็น migration แรกเพื่อพิสูจน์ pipeline + spike (ADR 0001) ถ้า Lead อยากให้ R0 เล็กลงย้ายไป R1 ได้ · `body_entry` ต้องมีใน R1 เพราะแบบสอบถามบังคับน้ำหนัก (PROCESS เดิมวางไว้ R4)
 
-Index หลัก: `(user_id, updated_at)` ทุกตาราง sync · `session_exercise(user_id, exercise_id)` · `workout_session(user_id, local_date)` · `set_record(session_exercise_id, position)` · `exercise(owner_user_id, updated_at)` (ใช้ทั้งท่าของฉันและ `catalog_version` ของแถว `owner_user_id IS NULL`)
+Index หลัก: `(user_id, updated_at)` ทุกตาราง sync · `session_exercise(user_id, exercise_id)` · `workout_session(user_id, local_date)` · `set_record(session_exercise_id, position)` · `exercise(owner_user_id, updated_at)` (ใช้ทั้งท่าของฉันและ `catalog_version` ของแถว `owner_user_id IS NULL`) · `exercise(movement_pattern)` (CR5 · migration `0006`)
 
-### 3.1 ตาราง `exercise` (R2 · migration `0003` · การเลือกชุดข้อมูลและกติกาแมปอยู่ใน [ADR 0008](0008-exercise-catalog.md))
+### 3.1 ตาราง `exercise` (R2 · migration `0003` · CR5 ขยายใน migration `0006` · การเลือกชุดข้อมูลและกติกาแมปอยู่ใน [ADR 0008](0008-exercise-catalog.md))
 
 | คอลัมน์ | ชนิด / กติกา |
 |---|---|
-| `id` | uuid v4 PK · คลัง = คงที่จากไฟล์ `content/exercises/**` · ท่าของฉัน = จากไคลเอนต์ |
+| `id` | uuid PK · คลัง = UUID v5 คงที่จากไฟล์ `content/exercises/**` · ท่าของฉัน = UUID v4 จากไคลเอนต์ |
 | `owner_user_id` | uuid null · null = คลังกลาง · FK → `user.id` ON DELETE CASCADE · ไม่มี composite FK จากลูก (คลังไม่มีเจ้าของ) — R3 ตรวจ "`exercise_id` เป็นคลังหรือของ `:me`" ในโค้ด (ADR 0004 ข้อ 4) |
-| `name` | text NOT NULL ยาว 1–60 (CHECK) · คลัง = อังกฤษ ไม่ซ้ำในคลัง (สคริปต์ตรวจคลังบังคับ ไม่ใช่ฐานข้อมูล) · ท่าของฉัน = ที่ผู้ใช้พิมพ์ ซ้ำได้ |
-| `name_th` | text null · CHECK `owner_user_id IS NOT NULL OR name_th IS NOT NULL` · ท่าของฉัน = null |
+| `name` | text NOT NULL ยาว 1–80 (CHECK · ขยายจาก 60 ใน CR5 D3 · `place.name` ยัง 1–60) · คลัง = อังกฤษ ไม่ซ้ำในคลัง (สคริปต์ตรวจคลังบังคับ ไม่ใช่ฐานข้อมูล) · ท่าของฉัน = ที่ผู้ใช้พิมพ์ ซ้ำได้ |
+| `name_th` | text null ยาว 1–80 (CHECK · ขยายจาก 60 ใน CR5 D3) · CHECK `owner_user_id IS NOT NULL OR name_th IS NOT NULL` · ท่าของฉัน = null |
 | `search_terms` | text null คั่นด้วย `\|` (ไม่ใช่ JSON) · บนสายเป็น array |
 | `track_type` | text NOT NULL CHECK 6 ชนิดในข้อ 2 |
 | `load_mode` | text NOT NULL CHECK `external` `bodyweight_plus` `assisted` · CHECK `load_mode = 'external' OR track_type = 'weight_reps'` |
 | `is_unilateral` | boolean NOT NULL default false |
 | `category` | text NOT NULL CHECK `chest` `back` `shoulders` `arms` `legs` `core` `full_body` `cardio` `sport` `mobility` `other` |
-| `equipment` | text null (= ไม่ระบุ) CHECK `barbell` `dumbbell` `kettlebell` `machine` `cable` `band` `bodyweight` `other` |
+| `equipment` | text null (= ไม่ระบุ) CHECK 9 ค่า (CR5 D2 เพิ่ม `smith_machine`): `barbell` `dumbbell` `kettlebell` `machine` `cable` `smith_machine` `band` `bodyweight` `other` |
+| `movement_pattern` | text null (CR5 · migration `0006`) · CHECK 15 ค่า: `squat` `hip_hinge` `glute_bridge` `lunge_unilateral` `horizontal_push` `incline_push` `vertical_push` `horizontal_pull` `vertical_pull` `isolation_chest_fly` `isolation_shoulder` `isolation_arm_flexion` `isolation_arm_extension` `isolation_lower` `core_stability` |
+| `primary_muscles` `secondary_muscles` | text null คั่นด้วย `\|` (ไม่ใช่ JSON · บนสายเป็น array · CR5 · migration `0006`) · ชุดค่ามาตรฐาน 17 มัด: `chest` `lats` `upper_back` `lower_back` `traps` `shoulders` `biceps` `triceps` `forearms` `quadriceps` `hamstrings` `glutes` `calves` `abductors` `adductors` `abdominals` `neck` |
+| `popularity_rank` | integer NOT NULL default 50 · CHECK `BETWEEN 0 AND 100` (CR5 · migration `0006`) |
+| `default_unit` | text null · CHECK `IN ('kg', 'lb')` (CR5 D4 · migration `0006` · หน่วยแนะนำของคลัง ใช้คู่กับค่าตั้งต้นต่อผู้ใช้ใน CR6) |
+| `parent_exercise_id` | uuid null · self-FK `REFERENCES exercise(id) ON DELETE SET NULL` (CR5 · migration `0006` · ต้นแบบเมื่อคัดลอกท่า · สิทธิ์อ้างอิงตรวจในโค้ดตาม ADR 0004) |
 | `source_dataset` `source_ref` `license` `attribution` | text null · CHECK `owner_user_id IS NOT NULL OR (ทั้งสี่ช่อง IS NOT NULL)` · ท่าของฉัน = null ทั้งหมด (เซิร์ฟเวอร์ตั้ง ไม่รับจากไคลเอนต์) |
 | `met` | double precision null · R2 = null ทุกแถว (ADR 0008 ข้อ 1) |
-| `archived_at` | instant null |
+| `archived_at` | instant null (คลังใช้เมื่อเลิกใช้ท่า · ท่าของฉันคงไว้เฉพาะแถวเก่าที่เก็บเข้ากรุก่อน CR5 D7) |
 | คอลัมน์ร่วม | `created_at` `updated_at` `client_updated_at` (NOT NULL · แถวคลัง seed ตั้ง = `updated_at`) `deleted_at` · CHECK `owner_user_id IS NOT NULL OR deleted_at IS NULL` (คลังไม่ลบ) |
 
 - ค่าคงที่ของ CHECK อยู่ `src/lib/data/shared/exercise-meta.ts` + `track-types.ts` ที่เดียว · repository ของท่าของฉันกรอง `owner_user_id = :me AND deleted_at IS NULL` · คลังกรอง `owner_user_id IS NULL`
-- จำนวนสูงสุดต่อคน (นับเฉพาะแถวที่ใช้งาน: `deleted_at IS NULL AND archived_at IS NULL` · Lead ตัดสิน 2026-11-23 · แถวที่ลบแล้วนับในเพดานรวม 200): ท่าของฉัน 300 · `place` 30 → เกิน = `limit_reached` (ADR 0004 ข้อ 4)
+- จำนวนสูงสุดต่อคน (นับเฉพาะแถวที่ใช้งาน: `deleted_at IS NULL AND archived_at IS NULL` · Lead ตัดสิน 2026-11-23): ท่าของฉัน 300 · `place` 30 · แถวที่ Soft Delete/เก็บเข้ากรุยังนับในเพดานรวม (ท่าของฉัน 2,000 · `place` 200) → เกิน = `limit_reached` (ADR 0004 ข้อ 4)
 
 ### 3.2 ตาราง R3 `workout_session` `session_exercise` `set_record` (migration `0005` · R3 contract D4 D9 · ทุกตารางมีคอลัมน์ร่วม + `UNIQUE(id, user_id)`)
 
@@ -110,7 +115,7 @@ Index หลัก: `(user_id, updated_at)` ทุกตาราง sync · `se
 | `session_exercise.session_id` | composite FK → `workout_session` CASCADE · **เปลี่ยนไม่ได้หลัง insert** |
 | `.exercise_id` | uuid NOT NULL FK → `exercise(id)` NO ACTION · เปลี่ยนไม่ได้ · คลัง (v5) หรือของ `:me` (v4) ตรวจในโค้ด |
 | `.position` | int NOT NULL CHECK 0–1,000 · ซ้ำได้ (เรียง `position, created_at, id`) |
-| `.exercise_name` `.exercise_name_th` `.track_type` `.load_mode` | สำเนา NOT NULL (ยกเว้น `_th` null) · CHECK เดียวกับ `exercise` · **เซิร์ฟเวอร์คัดลอกจากแถว `exercise` ตอน insert ครั้งแรกเท่านั้น** upsert ครั้งหลังไม่เปลี่ยน · ไม่รับจากไคลเอนต์ |
+| `.exercise_name` `.exercise_name_th` `.track_type` `.load_mode` | สำเนา NOT NULL (ยกเว้น `_th` null) · CHECK เดียวกับ `exercise` (CR5 migration `0006` ขยาย `exercise_name`/`exercise_name_th` จาก 60 → 80 ตัวอักษร) · **เซิร์ฟเวอร์คัดลอกจากแถว `exercise` ตอน insert ครั้งแรกเท่านั้น** upsert ครั้งหลังไม่เปลี่ยน · ไม่รับจากไคลเอนต์ |
 | `set_record.session_exercise_id` | composite FK → `session_exercise` CASCADE · **เปลี่ยนไม่ได้หลัง insert** |
 | `.position` `.set_kind` `.completed_at` | int CHECK 0–1,000 · text CHECK `normal` `warmup` · instant NOT NULL (ส่งเฉพาะเซ็ตที่ติ๊ก) |
 | ค่าของเซ็ต | ช่องตาม `track_type`/`load_mode` ของ**สำเนา**ในข้อ 2 · ตรวจทั้ง zod และ CHECK ในฐานข้อมูล (CHECK อ้างสำเนาข้ามตารางไม่ได้ จึงตรวจแค่ช่วงค่าและความครบของคู่ `_input`/`_unit`/SI) · **ไคลเอนต์ส่ง `_input` + `_unit` เท่านั้น เซิร์ฟเวอร์คำนวณ SI ด้วย `units.ts`** |
@@ -134,7 +139,7 @@ Index หลัก: `(user_id, updated_at)` ทุกตาราง sync · `se
 
 Index เพิ่ม: `session_exercise(session_id)` · `set_record(user_id, completed_at)` (ค่าครั้งก่อน/สถิติ) · `workout_session(user_id) WHERE ended_at IS NULL AND deleted_at IS NULL` (เซสชันที่เล่นอยู่) — platform ปรับได้ถ้าวัดแล้วดีกว่า
 
-**กติกาการเปลี่ยนแปลง**: ท่าเอง/สถานที่/เทมเพลตลบ = tombstone · ท่าเองที่มีประวัติลบไม่ได้ → `archived_at` · ท่าในคลังไม่เคยลบ (เลิกใช้ = `archived_at`) · ลบเซสชัน = tombstone เซสชัน + ลูกทั้งหมดใน transaction เดียว · ลำดับซ้ำกันได้ (สองเครื่อง) เรียงด้วย `position, completed_at, id`
+**กติกาการเปลี่ยนแปลง (ปรับเป็น Soft Delete มาตรฐานเดียวใน CR5 D7)**: ท่าของฉัน/สถานที่/เทมเพลต ลบ = Soft Delete (tombstone `deleted_at` ไม่ลบแถวจริง) **ทำได้แม้มีประวัติแล้ว** เพื่อให้ประวัติเก่า (เซสชัน/เซ็ต/สถิติ) อยู่ครบและอ้าง FK เดิมได้ (หน้าจอแสดงป้าย `[ ลบท่านี้ไปแล้ว ]` / `[ ลบสถานที่นี้ไปแล้ว ]`) · เงื่อนไขป้องกัน: (1) สถานที่ต้องเหลือใช้งาน (`deleted_at IS NULL AND archived_at IS NULL`) ≥ 1 แห่ง (2) ห้ามลบสถานที่ของเซสชันที่กำลังเล่นอยู่ (`ended_at IS NULL AND deleted_at IS NULL`) (3) ท่าที่มีเซ็ตยังล็อกการแก้ `track_type`/`load_mode` เหมือนเดิม · แถวที่เคยเก็บเข้ากรุ (`archived_at`) ก่อน v0.7.0 คงไว้ให้กู้คืนหรือลบได้ · ท่าในคลังไม่เคยลบ (เลิกใช้ = `archived_at`) · ลบเซสชัน = tombstone เซสชัน + ลูกทั้งหมดใน transaction เดียว · ลำดับซ้ำกันได้ (สองเครื่อง) เรียงด้วย `position, completed_at, id`
 
 ### 4. สถิติ (PR) — คำนวณ ไม่เก็บ
 
@@ -189,3 +194,4 @@ RPE → `set_record.rpe` · drop set → เพิ่มค่าใน `set_kin
 | 2026-11-20 | ข้อ 3 แถว `invite_code` + ข้อ 5: ลบบัญชีล้าง `label` ของโค้ดที่บัญชีใช้สมัครเป็น `—` | security-privacy M1 · boss เลือกทาง ก. 2026-11-20 · ไม่มี migration (`label` ยัง NOT NULL) | ใช่ บางส่วน — เพิ่มขั้นในการลบบัญชี โครงตารางไม่เปลี่ยน |
 | 2026-11-23 | ข้อ 3: แถว `exercise` ชี้ไปข้อ 3.1 ใหม่ (ชนิด, CHECK หมวด 11 ค่า/อุปกรณ์ 8 ค่า, CHECK แถวคลัง, `client_updated_at` ของคลัง, คลังไม่ลบ) · index เป็น `(owner_user_id, updated_at)` · จำนวนสูงสุดต่อคน (ท่า 300 · สถานที่ 30) | R2 contract ที่ boss อนุมัติ 2026-11-23 (D7 D8 D9) · ADR 0008 | ไม่ — รายละเอียดของตารางที่วางไว้แล้ว กติกาข้อ 1–2 คงเดิม |
 | 2026-11-24 | ข้อ 3.2 ใหม่: ชนิด/CHECK ของ 3 ตาราง R3 · สำเนาท่าคัดลอกที่เซิร์ฟเวอร์ · SI คำนวณที่เซิร์ฟเวอร์ · `session_id`/`session_exercise_id` เปลี่ยนไม่ได้ · ช่วงค่า D4 (ตรวจที่ `_input` ตาม `_unit` · ระยะไม่รับ `m` ใน R3) · เซสชัน ≤ 24 ชม. · เพดาน D9 · ข้อ 4: กติกาสถิติ D3 (ฐานเทียบ, เซสชันแรก, ฉลอง ≤ 1, "≥ เดิม", เพซ ≥ 1 km, `bests` จากเซสชันที่จบ + frontier) | R3 contract ที่ boss อนุมัติ 2026-11-24 (D2 D3 D4 D9) | ไม่ — รายละเอียดของตารางที่วางไว้ในข้อ 3 · กติกาข้อ 1–2 คงเดิม · ข้อ 4 แทนค่าเริ่มที่ระบุว่า "ปรับใน R3 ได้" |
+| 2026-11-28 | ข้อ 3, 3.1, 3.2 (migration `0006`): เพิ่มคอลัมน์ใน `exercise` (`movement_pattern` 15 ค่า, `primary_muscles`/`secondary_muscles` คั่น `\|` 17 มัด, `popularity_rank` 0–100 default 50, `default_unit` `kg`/`lb`/null, `parent_exercise_id` self-FK SET NULL) · เพิ่ม `equipment = 'smith_machine'` · ขยาย `exercise.name`/`name_th` และ `session_exercise.exercise_name`/`exercise_name_th` จาก 60 → 80 ตัวอักษร · กติกาการลบเป็น Soft Delete มาตรฐานเดียว (ลบท่าของฉันและสถานที่ได้แม้มีประวัติ คงล็อกสถานที่ ≥ 1 แห่ง/ห้ามลบสถานที่ที่เล่นอยู่/ล็อกแก้ `track_type`/`load_mode`) | CR5 contract ที่ boss อนุมัติ 2026-11-28 (D2 D3 D4 D7) · ADR 0004, ADR 0008 | **ใช่ บางส่วน** — เปลี่ยนกติกาข้อ 3.2 จาก "ลบท่า/สถานที่ที่มีประวัติไม่ได้" เป็น Soft Delete มาตรฐานเดียวด้วย `deleted_at` · โครง tombstone และกติกาข้อ 1–2 คงเดิม |

@@ -14,6 +14,7 @@ import type { SummaryData } from "./session-logic";
 export function SummaryView({ data, onDone }: { data: SummaryData; onDone: () => void }) {
   const t = useTranslations("log");
   const tc = useTranslations("exercise.category");
+  const tp = useTranslations("places");
   const locale = useLocale();
   const online = useOnline();
   const title = titleOfCategories(data.categories, t, tc);
@@ -23,8 +24,15 @@ export function SummaryView({ data, onDone }: { data: SummaryData; onDone: () =>
     <div className="flex flex-1 flex-col items-center gap-3 pt-8 text-center">
       <Cat pose={data.prCount > 0 ? "new-record" : "thanks"} size={150} motion className="text-ink" />
       <h1 className="text-page">{t("summary.title")}</h1>
-      <p className="text-body text-ink-2">
-        {title} · {data.placeName}
+      <p className="flex flex-wrap items-center justify-center gap-1.5 text-body text-ink-2">
+        <span>
+          {title} · {data.placeName}
+        </span>
+        {data.placeDeleted ? (
+          <span className="inline-flex flex-none items-center rounded-box border border-line bg-surface-2 px-2 py-0.5 text-caption font-normal text-ink-3">
+            {tp("deletedBadge")}
+          </span>
+        ) : null}
       </p>
       <p className="num text-body text-ink-2">
         {t("summary.minutes", { count: minutes })} · {t("summary.sets", { count: data.totalSets })} · {t("summary.exercises", { count: data.exercises.length })}
@@ -41,7 +49,7 @@ export function SummaryView({ data, onDone }: { data: SummaryData; onDone: () =>
       <ul className="m-0 mt-2 flex w-full list-none flex-col p-0 text-left">
         {data.exercises.map((e, i) => (
           <li key={i} className="flex min-h-14 items-center gap-3 border-b border-line py-2 last:border-b-0">
-            <SessionExName ex={{ exercise_name: e.name, exercise_name_th: e.nameTh }} locale={locale} className="flex-1" />
+            <SessionExName ex={{ exercise_name: e.name, exercise_name_th: e.nameTh, exercise_deleted: e.exerciseDeleted }} locale={locale} className="flex-1" />
             <span className="num flex-none text-caption text-ink-2">
               {t("summary.sets", { count: e.sets })}
               {e.best ? ` · ${e.best}` : ""}

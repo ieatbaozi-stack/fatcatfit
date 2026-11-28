@@ -14,7 +14,7 @@ import {
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
-import { CATEGORIES, EQUIPMENT, LOAD_MODES, TRACK_TYPES, sqlList } from "../../lib/data/shared/exercise-meta";
+import { CATEGORIES, DEFAULT_UNITS, EQUIPMENT, LOAD_MODES, MOVEMENT_PATTERNS, TRACK_TYPES, sqlList } from "../../lib/data/shared/exercise-meta";
 import { user } from "./auth";
 
 // ตารางของแอปใน R1 (ADR 0003 ข้อ 3) — กติกา ADR 0001: id เป็น uuid สร้างในโค้ด · เวลาเป็น timestamptz(3) ·
@@ -158,6 +158,13 @@ export const exercise = pgTable(
     isUnilateral: boolean("is_unilateral").notNull(),
     category: text("category").notNull(),
     equipment: text("equipment"),
+    // CR5: รูปแบบการเคลื่อนไหว + กล้ามเนื้อหลัก/รอง (คั่นด้วย | ไม่ใช้ JSON) + ความนิยม + หน่วยแนะนำ + ท่าต้นแบบ (Duplicate/Variant)
+    movementPattern: text("movement_pattern"),
+    primaryMuscles: text("primary_muscles"),
+    secondaryMuscles: text("secondary_muscles"),
+    popularityRank: integer("popularity_rank").notNull().default(50),
+    defaultUnit: text("default_unit"),
+    parentExerciseId: uuid("parent_exercise_id"),
     sourceDataset: text("source_dataset"),
     sourceRef: text("source_ref"),
     license: text("license"),
@@ -170,14 +177,26 @@ export const exercise = pgTable(
     deletedAt: instant("deleted_at"),
   },
   (t) => [
+    foreignKey({
+      columns: [t.parentExerciseId],
+      foreignColumns: [t.id],
+      name: "exercise_parent_exercise_id_fk",
+    }).onDelete("set null"),
     index("exercise_owner_user_id_updated_at_idx").on(t.ownerUserId, t.updatedAt),
-    check("exercise_name_check", sql`char_length(${t.name}) BETWEEN 1 AND 60`),
-    check("exercise_name_th_check", sql`${t.nameTh} IS NULL OR char_length(${t.nameTh}) BETWEEN 1 AND 60`),
+    index("exercise_movement_pattern_idx").on(t.movementPattern),
+    check("exercise_name_check", sql`char_length(${t.name}) BETWEEN 1 AND 80`),
+    check("exercise_name_th_check", sql`${t.nameTh} IS NULL OR char_length(${t.nameTh}) BETWEEN 1 AND 80`),
     check("exercise_track_type_check", sql`${t.trackType} IN (${sql.raw(sqlList(TRACK_TYPES))})`),
     check("exercise_load_mode_check", sql`${t.loadMode} IN (${sql.raw(sqlList(LOAD_MODES))})`),
     check("exercise_load_mode_track_check", sql`${t.loadMode} = 'external' OR ${t.trackType} = 'weight_reps'`),
     check("exercise_category_check", sql`${t.category} IN (${sql.raw(sqlList(CATEGORIES))})`),
     check("exercise_equipment_check", sql`${t.equipment} IS NULL OR ${t.equipment} IN (${sql.raw(sqlList(EQUIPMENT))})`),
+    check(
+      "exercise_movement_pattern_check",
+      sql`${t.movementPattern} IS NULL OR ${t.movementPattern} IN (${sql.raw(sqlList(MOVEMENT_PATTERNS))})`,
+    ),
+    check("exercise_popularity_rank_check", sql`${t.popularityRank} BETWEEN 0 AND 100`),
+    check("exercise_default_unit_check", sql`${t.defaultUnit} IS NULL OR ${t.defaultUnit} IN (${sql.raw(sqlList(DEFAULT_UNITS))})`),
     // คลังกลางต้องมีชื่อไทยและเครดิตครบทุกแถว · ท่าของฉันห้ามมีช่องที่มา/MET (เซิร์ฟเวอร์ตั้งเอง = null) · คลังกลางไม่มี tombstone
     check(
       "exercise_catalog_fields_check",
@@ -265,7 +284,8 @@ export const sessionExercise = pgTable(
     index("session_exercise_user_id_exercise_id_idx").on(t.userId, t.exerciseId),
     index("session_exercise_session_id_idx").on(t.sessionId),
     check("session_exercise_position_check", sql`${t.position} BETWEEN 0 AND 1000`),
-    check("session_exercise_name_check", sql`char_length(${t.exerciseName}) BETWEEN 1 AND 60`),
+    check("session_exercise_name_check", sql`char_length(${t.exerciseName}) BETWEEN 1 AND 80`),
+    check("session_exercise_name_th_check", sql`${t.exerciseNameTh} IS NULL OR char_length(${t.exerciseNameTh}) BETWEEN 1 AND 80`),
     check("session_exercise_track_type_check", sql`${t.trackType} IN (${sql.raw(sqlList(TRACK_TYPES))})`),
     check("session_exercise_load_mode_check", sql`${t.loadMode} IN (${sql.raw(sqlList(LOAD_MODES))})`),
     check("session_exercise_load_mode_track_check", sql`${t.loadMode} = 'external' OR ${t.trackType} = 'weight_reps'`),

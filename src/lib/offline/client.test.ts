@@ -278,3 +278,104 @@ describe("401 / ออกจากระบบ (เกณฑ์ 11 ส่วน 
     release();
   });
 });
+
+describe("CR5 Soft Delete + activeSession draft + offline sync", () => {
+  it("deleteEntity('exercise', id) ตั้ง exercise_deleted: true บนร่างเซสชันที่เล่นอยู่และบันทึกถาวรใน store + ลบจาก myExercises ทันที", async () => {
+    const h = setup();
+    await initOffline(USER, h.deps);
+    await settle();
+    await writeEntity(
+      "exercise",
+      U(99),
+      { name: "My Custom Squat", track_type: "weight_reps", load_mode: "external", category: "legs", equipment: "machine", movement_pattern: "squat", primary_muscles: ["quadriceps", "glutes"] },
+      { create: true },
+    );
+    expect(getLocalView().myExercises[0]).toMatchObject({
+      id: U(99),
+      owner_user_id: USER,
+      movement_pattern: "squat",
+      primary_muscles: ["quadriceps", "glutes"],
+      popularity_rank: 50,
+    });
+    await syncNow();
+    await refreshSnapshot();
+
+    // เริ่มเซสชันที่มีทั้งท่าของฉัน U(99) และท่าอื่น U(98)
+    let d = newSessionDraft({ id: U(1), placeId: U(2), placeName: "ยิม", now: h.clock.t, timeZone: "UTC" });
+    d = addExercise(d, { id: U(10), exercise_id: U(99), exercise_name: "My Custom Squat", exercise_name_th: null, track_type: "weight_reps", load_mode: "external" }, h.clock.t).draft!;
+    d = addExercise(d, { id: U(11), exercise_id: U(98), exercise_name: "Other", exercise_name_th: null, track_type: "reps_only", load_mode: "external" }, h.clock.t).draft!;
+    await applySessionChange({ draft: d, writes: [] });
+
+    // ลบท่าขณะออฟไลน์
+    h.server.next("offline");
+    expect((await deleteEntity("exercise", U(99))).ok).toBe(true);
+    expect(getLocalView().myExercises).toEqual([]);
+    expect(getLocalView().activeSession?.exercises[0].exercise_deleted).toBe(true);
+    expect(getLocalView().activeSession?.exercises[1].exercise_deleted).toBeUndefined();
+
+    // ปิดและเปิดแอปใหม่ตอนออฟไลน์ → exercise_deleted ยังอยู่ครบจาก store
+    closeOffline();
+    await resumeOfflineFromDevice(h.deps);
+    await settle();
+    expect(getLocalView().activeSession?.exercises[0].exercise_deleted).toBe(true);
+    expect(getLocalView().activeSession?.exercises[1].exercise_deleted).toBeUndefined();
+  });
+
+  it("deleteEntity('place', id) ตั้ง place_deleted: true บนร่างเซสชันที่อ้างสถานที่นั้นและลบจาก places ทันที", async () => {
+    const h = setup();
+    await initOffline(USER, h.deps);
+    await settle();
+    await writeEntity("place", U(2), { name: "ยิมเดิม" }, { create: true });
+    await syncNow();
+    await refreshSnapshot();
+
+    const d = newSessionDraft({ id: U(1), placeId: U(2), placeName: "ยิมเดิม", now: h.clock.t, timeZone: "UTC" });
+    await applySessionChange({ draft: d, writes: [] });
+
+    h.server.next("offline");
+    expect((await deleteEntity("place", U(2))).ok).toBe(true);
+    expect(getLocalView().places).toEqual([]);
+    expect(getLocalView().activeSession?.session.place_deleted).toBe(true);
+
+    closeOffline();
+    await resumeOfflineFromDevice(h.deps);
+    await settle();
+    expect(getLocalView().activeSession?.session.place_deleted).toBe(true);
+  });
+
+  it("สร้างท่าใหม่ขณะออฟไลน์ → จดเซ็ต → Soft Delete ขณะออฟไลน์ → ออนไลน์: ส่ง upsert ก่อนลูกแล้วค่อย delete ไม่เสียเซ็ต", async () => {
+    const h = setup();
+    h.server.next("offline"); // bootstrap ตอนเริ่มออฟไลน์
+    await initOffline(USER, h.deps);
+    await settle();
+
+    h.server.next("offline"); // ยืนยันว่ายังออฟไลน์ระหว่างเขียน
+    await writeEntity("place", U(2), { name: "ยิม" }, { create: true });
+    await writeEntity("exercise", U(99), { name: "Quick Custom", track_type: "weight_reps", category: "legs" }, { create: true });
+    let d = newSessionDraft({ id: U(1), placeId: U(2), placeName: "ยิม", now: h.clock.t, timeZone: "UTC" });
+    d = addExercise(d, { id: U(10), exercise_id: U(99), exercise_name: "Quick Custom", exercise_name_th: null, track_type: "weight_reps", load_mode: "external" }, h.clock.t).draft!;
+    d = addSet(d, U(10), { id: U(20), values: { ...EMPTY_SET_VALUES, weight_input: 40, weight_unit: "kg", reps: 10 } }, h.clock.t).draft!;
+    await applySessionChange(checkSet(d, U(10), U(20), h.clock.t));
+
+    // ลบท่าขณะออฟไลน์ (ทั้งท่าและเซ็ตยังไม่เคยขึ้นเซิร์ฟเวอร์)
+    expect(await deleteEntity("exercise", U(99))).toEqual({ ok: true, result: "queued" });
+    expect(getLocalView().myExercises).toEqual([]);
+    expect(getLocalView().activeSession?.exercises[0].exercise_deleted).toBe(true);
+    await syncNow(); // ยังออฟไลน์ (ลองส่งครั้งแรกล้ม)
+    expect(getSyncStatus().phase).toBe("retry_wait");
+
+    // กลับมาออนไลน์ → ส่งตามลำดับครบ 0 rejected
+    await syncNow();
+    expect(getSyncStatus()).toMatchObject({ pending: 0, rejected: 0 });
+    expect(h.server.allOps().map((o) => `${o.entity}:${o.action}`)).toEqual([
+      "place:upsert",
+      "exercise:upsert",
+      "workout_session:upsert",
+      "session_exercise:upsert",
+      "set_record:upsert",
+      "exercise:delete",
+    ]);
+    expect(h.server.count("exercise")).toBe(0);
+    expect(h.server.count("set_record")).toBe(1);
+  });
+});

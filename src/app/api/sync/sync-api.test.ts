@@ -139,7 +139,13 @@ beforeAll(async () => {
   process.env.BETTER_AUTH_SECRET = TEST_SECRET;
   t = await createTestDb();
   await t.db.insert(exercise).values([
-    centralRow(CENTRAL, "Barbell Bench Press"),
+    centralRow(CENTRAL, "Barbell Bench Press", {
+      movementPattern: "horizontal_push",
+      primaryMuscles: "chest",
+      secondaryMuscles: "triceps|shoulders",
+      popularityRank: 98,
+      defaultUnit: "kg",
+    }),
     centralRow(CENTRAL_ARCHIVED, "Old Move", {
       archivedAt: new Date("2026-01-03T00:00:00Z"),
       updatedAt: new Date("2026-01-03T00:00:00Z"),
@@ -193,12 +199,17 @@ describe("GET /api/catalog", () => {
       id: CENTRAL,
       name_th: "ไทย",
       source_dataset: "test-dataset",
-      license: "Unlicense",
-      attribution: "tester",
-      met: null,
+      movement_pattern: "horizontal_push",
+      primary_muscles: ["chest"],
+      secondary_muscles: ["triceps", "shoulders"],
+      popularity_rank: 98,
+      default_unit: "kg",
+      parent_exercise_id: null,
     });
-    // ไม่มีช่องเจ้าของ/ช่อง sync ใน catalog
-    expect(body.exercises[0]).not.toHaveProperty("owner_user_id");
+    // ไม่มีช่องเจ้าของ/ช่อง sync และตัด source_ref/license/attribution/met ออกตาม CR5 / ADR 0008 ข้อ 5
+    for (const omitted of ["owner_user_id", "source_ref", "license", "attribution", "met"]) {
+      expect(body.exercises[0]).not.toHaveProperty(omitted);
+    }
     const etag = res.headers.get("etag");
     expect(etag).toBe(`"${body.catalog_version}"`);
 
@@ -284,8 +295,8 @@ describe("POST /api/sync/push — place", () => {
     expect(await one(c, op("place", placeId, "delete", null))).toMatchObject({ status: "rejected", code: "invalid" });
     expect((await t.db.select().from(place).where(eq(place.id, placeId)))[0].deletedAt).toBeNull();
     expect((await one(c, op("place", uuid(), "upsert", plData({ name: "   " })))).code).toBe("invalid");
-    expect((await one(c, op("place", uuid(), "upsert", plData({ name: "x".repeat(61) })))).code).toBe("invalid");
-    expect((await one(c, op("place", uuid(), "upsert", plData({ name: "x".repeat(60) })))).status).toBe("applied");
+    expect((await one(c, op("place", uuid(), "upsert", plData({ name: "x".repeat(81) })))).code).toBe("invalid");
+    expect((await one(c, op("place", uuid(), "upsert", plData({ name: "x".repeat(80) })))).status).toBe("applied");
   });
 
   it("map_url: ใส่/แก้/ล้าง · ไม่ส่ง = คงเดิม · ลิงก์ไม่ผ่าน = invalid แถวไม่เปลี่ยน · bootstrap ส่ง map_url", async () => {
@@ -465,7 +476,7 @@ describe("POST /api/sync/push — exercise", () => {
     expect(bs.my_exercises.some((e: { id: string }) => e.id === eid)).toBe(false);
   });
 
-  it("ข้อมูลผิด = invalid: load_mode ผิดชนิด · หมวด/ชนิด/อุปกรณ์นอกรายการ · ชื่อ 0 หรือ 61 · ขาดช่องบังคับ", async () => {
+  it("ข้อมูลผิด = invalid: load_mode ผิดชนิด · หมวด/ชนิด/อุปกรณ์นอกรายการ · ชื่อ 0 หรือ 81 · ขาดช่องบังคับ", async () => {
     const { c } = await readyUser("ex-invalid@example.com");
     const bad: Array<Record<string, unknown>> = [
       exData({ track_type: "duration", load_mode: "assisted" }),
@@ -474,19 +485,19 @@ describe("POST /api/sync/push — exercise", () => {
       exData({ track_type: "swim" }),
       exData({ equipment: "spoon" }),
       exData({ name: "" }),
-      exData({ name: "y".repeat(61) }),
+      exData({ name: "y".repeat(81) }),
       exData({ category: undefined }),
       exData({ track_type: undefined }),
       exData({ is_unilateral: "yes" }),
     ];
     for (const d of bad) expect(await one(c, op("exercise", uuid(), "upsert", d))).toMatchObject({ status: "rejected", code: "invalid" });
-    // ที่ใช้ได้
+    // ที่ใช้ได้ (รวม smith_machine และชื่อ 80 ตัวอักษรตาม CR5)
     const okAssisted = exData({ track_type: "weight_reps", load_mode: "assisted", name: "Assisted Pull-up" });
     expect((await one(c, op("exercise", uuid(), "upsert", okAssisted))).status).toBe("applied");
-    expect((await one(c, op("exercise", uuid(), "upsert", exData({ name: "z".repeat(60), equipment: null })))).status).toBe("applied");
+    expect((await one(c, op("exercise", uuid(), "upsert", exData({ name: "z".repeat(80), equipment: "smith_machine" })))).status).toBe("applied");
   });
 
-  it("ช่องที่ห้ามตั้ง (owner_user_id, source_*, license, attribution, met, name_th, search_terms) = invalid · ไม่เกิดแถว", async () => {
+  it("ช่องที่ห้ามตั้ง (owner_user_id, source_*, license, attribution, met, name_th, search_terms, popularity_rank) = invalid · ไม่เกิดแถว", async () => {
     const a = await readyUser("ex-forbid-a@example.com");
     const b = await readyUser("ex-forbid-b@example.com");
     for (const extra of [
@@ -499,11 +510,122 @@ describe("POST /api/sync/push — exercise", () => {
       { met: 9.5 },
       { name_th: "ไทย" },
       { search_terms: "a|b" },
+      { popularity_rank: 99 },
       { user_id: b.id },
     ]) {
       const eid = uuid();
       expect(await one(a.c, op("exercise", eid, "upsert", exData(extra)))).toMatchObject({ status: "rejected", code: "invalid" });
       expect(await t.db.select().from(exercise).where(eq(exercise.id, eid))).toHaveLength(0);
+    }
+  });
+
+  it("CR5 ฟิลด์ใหม่ + parent_exercise_id (คลัง v5 / ของตัวเอง v4 ผ่าน · ของคนอื่น = parent_missing · อ้างตัวเอง = invalid)", async () => {
+    const CAT_V5 = "22222222-2222-5222-8222-2222222222aa";
+    await t.db.insert(exercise).values(centralRow(CAT_V5, "Catalog V5 Parent", { updatedAt: new Date("2026-01-01T00:00:00Z") }));
+    try {
+      const a = await readyUser("cr5-parent-a@example.com");
+      const b = await readyUser("cr5-parent-b@example.com");
+      const ownParent = uuid();
+      const bPrivate = uuid();
+      expect((await one(a.c, op("exercise", ownParent, "upsert", exData({ name: "A Parent" }), ts(-9000)))).status).toBe("applied");
+      expect((await one(b.c, op("exercise", bPrivate, "upsert", exData({ name: "B Private" }), ts(-9000)))).status).toBe("applied");
+
+      // Duplicate จากท่าคลัง (v5) พร้อมฟิลด์ CR5 ครบ
+      const dupCat = uuid();
+      const resCat = await one(
+        a.c,
+        op(
+          "exercise",
+          dupCat,
+          "upsert",
+          exData({
+            name: "My V-Squat",
+            category: "legs",
+            equipment: "smith_machine",
+            movement_pattern: "squat",
+            primary_muscles: ["quadriceps", "glutes"],
+            secondary_muscles: ["hamstrings", "calves"],
+            default_unit: "lb",
+            parent_exercise_id: CAT_V5,
+          }),
+          ts(-8000),
+        ),
+      );
+      expect(resCat.status).toBe("applied");
+      const [saved] = await t.db.select().from(exercise).where(eq(exercise.id, dupCat));
+      expect(saved).toMatchObject({
+        movementPattern: "squat",
+        primaryMuscles: "quadriceps|glutes",
+        secondaryMuscles: "hamstrings|calves",
+        popularityRank: 50,
+        defaultUnit: "lb",
+        parentExerciseId: CAT_V5,
+      });
+
+      // bootstrap ส่งฟิลด์ CR5 กลับมาครบ
+      const bs = await (await bootstrapGet(req("GET", "/api/bootstrap", a.c))).json();
+      expect(bs.my_exercises.find((e: { id: string }) => e.id === dupCat)).toMatchObject({
+        movement_pattern: "squat",
+        primary_muscles: ["quadriceps", "glutes"],
+        secondary_muscles: ["hamstrings", "calves"],
+        popularity_rank: 50,
+        default_unit: "lb",
+        parent_exercise_id: CAT_V5,
+      });
+
+      // Duplicate จากท่าของตัวเอง (v4) ผ่าน
+      const dupOwn = uuid();
+      expect(
+        (await one(a.c, op("exercise", dupOwn, "upsert", exData({ name: "From Own", parent_exercise_id: ownParent }), ts(-7000)))).status,
+      ).toBe("applied");
+
+      // IDOR: อ้างท่าของ B = parent_missing (ไม่รั่วว่ามีอยู่จริง) · อ้าง id ไม่มีอยู่ = parent_missing · อ้างตัวเอง = invalid
+      expect(await one(a.c, op("exercise", uuid(), "upsert", exData({ parent_exercise_id: bPrivate })))).toMatchObject({
+        status: "rejected",
+        code: "parent_missing",
+      });
+      expect(await one(a.c, op("exercise", uuid(), "upsert", exData({ parent_exercise_id: uuid() })))).toMatchObject({
+        status: "rejected",
+        code: "parent_missing",
+      });
+      expect(
+        await one(a.c, op("exercise", uuid(), "upsert", exData({ parent_exercise_id: "33333333-3333-5333-8333-333333333333" }))),
+      ).toMatchObject({ status: "rejected", code: "parent_missing" });
+      const selfId = uuid();
+      expect(await one(a.c, op("exercise", selfId, "upsert", exData({ parent_exercise_id: selfId })))).toMatchObject({
+        status: "rejected",
+        code: "invalid",
+      });
+
+      // แก้ไขโดยไม่ส่งฟิลด์ CR5 → คงค่าเดิม · ส่ง null/[] → ล้างค่าได้
+      expect((await one(a.c, op("exercise", dupCat, "upsert", exData({ name: "My V-Squat 2", category: "legs" }), ts(-6000)))).status).toBe("applied");
+      expect((await t.db.select().from(exercise).where(eq(exercise.id, dupCat)))[0]).toMatchObject({
+        movementPattern: "squat",
+        primaryMuscles: "quadriceps|glutes",
+        parentExerciseId: CAT_V5,
+      });
+      expect(
+        (
+          await one(
+            a.c,
+            op(
+              "exercise",
+              dupCat,
+              "upsert",
+              exData({ name: "My V-Squat 3", category: "legs", movement_pattern: null, primary_muscles: [], default_unit: null, parent_exercise_id: null }),
+              ts(-5000),
+            ),
+          )
+        ).status,
+      ).toBe("applied");
+      expect((await t.db.select().from(exercise).where(eq(exercise.id, dupCat)))[0]).toMatchObject({
+        movementPattern: null,
+        primaryMuscles: null,
+        defaultUnit: null,
+        parentExerciseId: null,
+      });
+    } finally {
+      await t.db.delete(exercise).where(eq(exercise.id, CAT_V5));
     }
   });
 
@@ -769,10 +891,10 @@ describe("เพดานรวม · ชื่อ · last_used_at · id คล�
     expect((await one(c, op("place", pid, "upsert", plData({ name: dirty })))).status).toBe("applied");
     expect((await t.db.select().from(exercise).where(eq(exercise.id, eid)))[0].name).toBe("abcde");
     expect((await t.db.select().from(place).where(eq(place.id, pid)))[0].name).toBe("abcde");
-    // ชื่อที่เหลือว่างหลังตัด = invalid · ตัดก่อนนับ: 60 ตัวจริง + ตัวควบคุมอีก 20 ยังผ่าน
+    // ชื่อที่เหลือว่างหลังตัด = invalid · ตัดก่อนนับ: 80 ตัวจริง + ตัวควบคุมอีก 20 ยังผ่าน
     expect((await one(c, op("exercise", uuid(), "upsert", exData({ name: ch(0x202e) + ch(7) })))).code).toBe("invalid");
-    expect((await one(c, op("place", uuid(), "upsert", plData({ name: "x".repeat(60) + ch(0x202e).repeat(20) })))).status).toBe("applied");
-    expect((await one(c, op("place", uuid(), "upsert", plData({ name: "x".repeat(61) + ch(0) })))).code).toBe("invalid");
+    expect((await one(c, op("place", uuid(), "upsert", plData({ name: "x".repeat(80) + ch(0x202e).repeat(20) })))).status).toBe("applied");
+    expect((await one(c, op("place", uuid(), "upsert", plData({ name: "x".repeat(81) + ch(0) })))).code).toBe("invalid");
     // ภาษาไทยไม่โดนตัด
     const th = uuid();
     await one(c, op("exercise", th, "upsert", exData({ name: "วิดพื้น เบ็นช์" })));

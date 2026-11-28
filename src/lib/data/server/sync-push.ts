@@ -1,9 +1,9 @@
 import "server-only";
-import { applied, applySessionExercise, applySetRecord, applyWorkoutSession, exerciseHasHistory, placeHasSessions, reject, stale, type Outcome, type Tx } from "@/lib/data/server/sync-workout";
+import { applied, applySessionExercise, applySetRecord, applyWorkoutSession, exerciseHasHistory, placeHasActiveSession, reject, stale, type Outcome, type Tx } from "@/lib/data/server/sync-workout";
 import { and, count, eq, isNull, lte, ne } from "drizzle-orm";
 import { exercise, place, user } from "@/db/schema";
 import type { AppDb } from "@/db/types";
-import { EXERCISE_LIMITS } from "@/lib/data/shared/exercise-meta";
+import { EXERCISE_LIMITS, isCatalogId, packPipeList } from "@/lib/data/shared/exercise-meta";
 import { HttpError } from "@/lib/data/shared/http-error";
 import {
   PUSH_ENTITIES,
@@ -149,16 +149,17 @@ async function applyPlace(tx: Tx, me: string, o: PushOp, ts: Date, now: Date): P
 }
 
 /**
- * delete ของ place (CR3 D4 · ADR 0004 ข้อ 4): ของฉัน → tombstone · ของคนอื่น = id_conflict · ลบซ้ำ/ไม่มีอยู่ = applied
- * ลบแล้วทำให้ไม่เหลือสถานที่ที่ใช้งานอยู่ (ไม่ลบ ไม่เก็บกรุ) = invalid · แถวที่ลบยังนับในเพดานรวม (ไม่ลบจริง)
+ * delete ของ place (CR3 D4 · CR5 D7 Soft Delete มาตรฐานเดียว): ของฉัน → tombstone · ของคนอื่น = id_conflict · ลบซ้ำ/ไม่มีอยู่ = applied
+ * ลบได้แม้มีเซสชันที่จบแล้ว (ไม่ลบแถวจริง) · ห้ามลบสถานที่ของเซสชันที่กำลังเล่นอยู่ (`place_in_active_session`)
+ * และลบแล้วต้องเหลือสถานที่ที่ใช้งานอยู่ (ไม่ลบ ไม่เก็บกรุ) ≥ 1 แห่ง (`invalid`) · แถวที่ลบยังนับในเพดานรวม
  */
 async function deletePlace(tx: Tx, me: string, id: string, now: Date): Promise<Outcome> {
   const [ex] = await tx.select({ userId: place.userId, deletedAt: place.deletedAt }).from(place).where(eq(place.id, id));
   if (!ex) return applied;
   if (ex.userId !== me) return reject("id_conflict");
   if (ex.deletedAt) return applied;
-  // R3: มีเซสชันที่ไม่ถูกลบอ้างสถานที่นี้ = ห้ามลบ (ให้เก็บเข้ากรุแทน)
-  if (await placeHasSessions(tx, me, id)) return reject("place_has_history");
+  // CR5 D7: ห้ามลบสถานที่ที่มีเซสชันกำลังเล่นอยู่ (ended_at IS NULL)
+  if (await placeHasActiveSession(tx, me, id)) return reject("place_in_active_session");
   const [{ n }] = await tx
     .select({ n: count() })
     .from(place)
@@ -183,9 +184,8 @@ async function applyExercise(tx: Tx, me: string, o: PushOp, ts: Date, now: Date)
 
   if (o.action === "delete") {
     if (!ex) return applied; // ไม่มีอยู่ = ถือว่าลบแล้ว
-    // R3: ท่าที่มีเซ็ตแล้วลบไม่ได้ (เก็บเข้ากรุแทน)
+    // CR5 D7: Soft Delete มาตรฐานเดียว — ลบท่าของฉันได้เสมอแม้มีประวัติ (ไม่ลบแถวจริง · ประวัติเก่ายังอยู่ครบ)
     if (!ex.deletedAt) {
-      if (await exerciseHasHistory(tx, me, o.id)) return reject("exercise_has_history");
       await tx
         .update(exercise)
         .set({ deletedAt: now, updatedAt: now })
@@ -199,9 +199,20 @@ async function applyExercise(tx: Tx, me: string, o: PushOp, ts: Date, now: Date)
   const data = d.data;
 
   if (ex && (ex.deletedAt || ex.clientUpdatedAt.getTime() > ts.getTime())) return stale;
-  // R3: ท่าที่มีเซ็ตแล้ว เปลี่ยน track_type/load_mode ไม่ได้ (ชื่อ/หมวด/อุปกรณ์/ข้างละ/กรุ แก้ได้)
+  // R3/CR5: ท่าที่มีเซ็ตแล้ว เปลี่ยน track_type/load_mode ไม่ได้ (ชื่อ/หมวด/อุปกรณ์/ข้างละ/ฟิลด์ CR5/กรุ แก้ได้)
   if (ex && (ex.trackType !== data.track_type || ex.loadMode !== data.load_mode) && (await exerciseHasHistory(tx, me, o.id))) {
     return reject("exercise_has_history");
+  }
+
+  // CR5: ตรวจ parent_exercise_id — ห้ามอ้างตัวเอง · ต้องเป็นท่าคลังกลาง (v5) หรือท่าของ me (v4) เท่านั้น (ป้องกัน IDOR)
+  if (data.parent_exercise_id) {
+    if (data.parent_exercise_id === o.id) return reject("invalid");
+    const [parent] = await tx
+      .select({ owner: exercise.ownerUserId })
+      .from(exercise)
+      .where(eq(exercise.id, data.parent_exercise_id));
+    const okParent = parent && (isCatalogId(data.parent_exercise_id) ? parent.owner === null : parent.owner === me);
+    if (!okParent) return reject("parent_missing");
   }
 
   // เพดานรวมทุกแถวที่เป็นเจ้าของ (รวมเก็บกรุ/tombstone) กันสแปมแถว
@@ -231,6 +242,11 @@ async function applyExercise(tx: Tx, me: string, o: PushOp, ts: Date, now: Date)
       isUnilateral: data.is_unilateral,
       category: data.category,
       equipment: data.equipment ?? null,
+      movementPattern: data.movement_pattern ?? null,
+      primaryMuscles: packPipeList(data.primary_muscles),
+      secondaryMuscles: packPipeList(data.secondary_muscles),
+      defaultUnit: data.default_unit ?? null,
+      parentExerciseId: data.parent_exercise_id ?? null,
       archivedAt: toDate(data.archived_at),
       createdAt: now,
       updatedAt: now,
@@ -245,6 +261,11 @@ async function applyExercise(tx: Tx, me: string, o: PushOp, ts: Date, now: Date)
         isUnilateral: data.is_unilateral,
         category: data.category,
         ...(data.equipment !== undefined ? { equipment: data.equipment } : {}),
+        ...(data.movement_pattern !== undefined ? { movementPattern: data.movement_pattern } : {}),
+        ...(data.primary_muscles !== undefined ? { primaryMuscles: packPipeList(data.primary_muscles) } : {}),
+        ...(data.secondary_muscles !== undefined ? { secondaryMuscles: packPipeList(data.secondary_muscles) } : {}),
+        ...(data.default_unit !== undefined ? { defaultUnit: data.default_unit } : {}),
+        ...(data.parent_exercise_id !== undefined ? { parentExerciseId: data.parent_exercise_id } : {}),
         ...(data.archived_at !== undefined ? { archivedAt: toDate(data.archived_at) } : {}),
         updatedAt: now,
         clientUpdatedAt: ts,

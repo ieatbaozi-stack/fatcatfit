@@ -110,6 +110,33 @@ describe("planEnqueue — สร้างแล้วลบก่อนส่ง
     expect(plan.result).toBe("merged");
     expect(plan.put[0].action).toBe("delete");
   });
+
+  it("CR5 Soft Delete: ท่า/สถานที่ใหม่ที่ถูกอ้างถึงในคิวไม่ถูกยกเลิก — คง upsert ก่อนลูกแล้วต่อท้าย delete", async () => {
+    const s = await run([
+      up("exercise", "ex1", { name: "Custom" }, true),
+      up("workout_session", "s1", { place_id: "p1" }, true),
+      up("session_exercise", "se1", { session_id: "s1", exercise_id: "ex1" }, true),
+      del("exercise", "ex1"),
+      del("exercise", "ex1"), // ลบซ้ำรวมเข้า delete ตัวท้าย
+    ]);
+    expect((await s.outboxAll()).map((o) => `${o.entity}:${o.id}:${o.action}`)).toEqual([
+      "exercise:ex1:upsert",
+      "workout_session:s1:upsert",
+      "session_exercise:se1:upsert",
+      "exercise:ex1:delete",
+    ]);
+
+    const s2 = await run([
+      up("place", "p1", { name: "Temp Gym" }, true),
+      up("workout_session", "s1", { place_id: "p1" }, true),
+      del("place", "p1"),
+    ]);
+    expect((await s2.outboxAll()).map((o) => `${o.entity}:${o.id}:${o.action}`)).toEqual([
+      "place:p1:upsert",
+      "workout_session:s1:upsert",
+      "place:p1:delete",
+    ]);
+  });
 });
 
 describe("selectBatch / backoff", () => {
@@ -158,5 +185,22 @@ describe("selectBatch / backoff", () => {
   it("descendantOps หาลูกหลานจาก data", () => {
     const ops = [mk(1, { entity: "session_exercise", id: "e", data: { session_id: "s" } }), mk(2, { entity: "set_record", id: "r", data: { session_exercise_id: "e" } })];
     expect(descendantOps(ops, "workout_session", "s").map((o) => o.id)).toEqual(["e", "r"]);
+  });
+
+  it("M1: สร้างท่า E1 ออฟไลน์ → คัดลอกเป็น E2 (parent_exercise_id = E1) → ลบ E1 ต้องคง upsert ของ E1 ไว้ก่อนแล้วต่อท้าย delete", () => {
+    const ops = [
+      mk(1, { entity: "exercise", id: "e1", action: "upsert", created: true, data: { name: "E1" } }),
+      mk(2, { entity: "exercise", id: "e2", action: "upsert", created: true, data: { name: "E2", parent_exercise_id: "e1" } }),
+    ];
+    const p = planEnqueue(
+      ops,
+      { entity: "exercise", id: "e1", action: "delete", data: null, client_updated_at: "2026-01-01T00:02:00.000Z" },
+      { opId: "op-del-e1", now: 2000, knownToServer: () => false },
+    );
+    expect(p.result).toBe("queued");
+    expect(p.remove).toEqual([]);
+    expect(p.put).toEqual([]);
+    expect(p.add).toHaveLength(1);
+    expect(p.add[0]).toMatchObject({ entity: "exercise", id: "e1", action: "delete" });
   });
 });

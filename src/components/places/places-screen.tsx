@@ -110,7 +110,7 @@ export function PlacesScreen() {
                   onClick={() => setShowArchived((v) => !v)}
                   className="min-h-11 cursor-pointer text-left text-section font-medium text-ink"
                 >
-                  {t("archivedSection", { count: archived.length })}
+                  {t("legacyArchived", { count: archived.length })}
                 </button>
               </h2>
               {showArchived ? (

@@ -1,3 +1,5 @@
+import type { ExerciseRow } from "./exercise-logic";
+
 // จำว่าผู้ใช้เข้าฟอร์มจากในแอป (จอค้นตั้งค่านี้ตอน mount) — ฟอร์มกลับด้วย history ได้เฉพาะกรณีนี้
 // เปิดฟอร์มตรงๆ/มาจากเว็บอื่น history.back() จะพาออกนอกแอป → ใช้ replace ไปจอค้นแทน
 let inApp = false;
@@ -29,4 +31,37 @@ export function getEditExerciseId(): string | null {
   } catch {
     return editId;
   }
+}
+
+// คัดลอกเป็นท่าใหม่ (CR5 D5): เก็บท่าต้นแบบไว้ส่งต่อให้ NewExerciseForm (ใช้คู่ #duplicate=<id> เพื่อทน StrictMode และรีโหลด)
+const DUPLICATE_KEY = "fcf:duplicate-exercise";
+let duplicateSource: ExerciseRow | null = null;
+
+export function setDuplicateExerciseSource(ex: ExerciseRow): void {
+  duplicateSource = ex;
+  try {
+    sessionStorage.setItem(DUPLICATE_KEY, JSON.stringify(ex));
+  } catch {
+    // ใช้ตัวแปรในหน่วยความจำ
+  }
+}
+
+export function consumeDuplicateExerciseSource(expectedId?: string | null): ExerciseRow | null {
+  let src = duplicateSource;
+  if (!src) {
+    try {
+      const raw = sessionStorage.getItem(DUPLICATE_KEY);
+      if (raw) src = JSON.parse(raw) as ExerciseRow;
+    } catch {
+      src = null;
+    }
+  }
+  if (expectedId && src && src.id !== expectedId) return null;
+  duplicateSource = null;
+  try {
+    sessionStorage.removeItem(DUPLICATE_KEY);
+  } catch {
+    // ข้าม
+  }
+  return src;
 }

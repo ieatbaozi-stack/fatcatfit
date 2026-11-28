@@ -176,8 +176,8 @@ describe("เกณฑ์ 2: migration 0005 บนฐานที่มีข้
     const journal = JSON.parse(fs.readFileSync(path.join(root, "meta/_journal.json"), "utf8")) as { entries: { tag: string }[] };
     const old = fs.mkdtempSync(path.join(os.tmpdir(), "fcf-mig-"));
     fs.mkdirSync(path.join(old, "meta"));
-    const before = { ...journal, entries: journal.entries.filter((e) => !e.tag.startsWith("0005")) };
-    expect(before.entries.length).toBe(journal.entries.length - 1);
+    const before = { ...journal, entries: journal.entries.filter((e) => Number(e.tag.slice(0, 4)) < 5) };
+    expect(before.entries.length).toBe(5);
     fs.writeFileSync(path.join(old, "meta/_journal.json"), JSON.stringify(before));
     for (const e of before.entries) fs.copyFileSync(path.join(root, `${e.tag}.sql`), path.join(old, `${e.tag}.sql`));
 
@@ -189,7 +189,12 @@ describe("เกณฑ์ 2: migration 0005 บนฐานที่มีข้
     const now = new Date();
     await db.insert(user).values({ id: uid, name: "M", email: "mig@example.com", createdAt: now, updatedAt: now });
     await db.insert(place).values({ id: pid, userId: uid, name: "เดิม", createdAt: now, updatedAt: now, clientUpdatedAt: now });
-    await db.insert(exercise).values(centralRow(CENTRAL, "Old"));
+    // ก่อน migration 0006 ตาราง exercise ยังไม่มีคอลัมน์ CR5 → แทรกด้วยคอลัมน์ยุค R2 ตรงๆ
+    await client.query(
+      `INSERT INTO "exercise" (id, owner_user_id, name, name_th, search_terms, track_type, load_mode, is_unilateral, category, equipment, source_dataset, source_ref, license, attribution, created_at, updated_at, client_updated_at)
+       VALUES ($1, NULL, 'Old', 'ไทย', 'a|b', 'weight_reps', 'external', false, 'chest', 'barbell', 'test-dataset', 'ref', 'Unlicense', 'tester', $2, $2, $2)`,
+      [CENTRAL, now.toISOString()],
+    );
 
     await migrate(db, { migrationsFolder: root }); // ใช้ 0005 ทับ
     expect(await db.select().from(user)).toHaveLength(1);
@@ -466,45 +471,88 @@ describe("เกณฑ์ 3/5: ช่องตาม track_type · การช�
   });
 });
 
-describe("เกณฑ์ 6: ล็อกท่าและสถานที่", () => {
-  it("ท่าที่มีเซ็ต: เปลี่ยน track_type/load_mode/ลบ = exercise_has_history · เปลี่ยนชื่อได้ · ลบเซ็ตหมดแล้วเปลี่ยนได้", async () => {
+describe("เกณฑ์ 6 + CR5 D7: ล็อกท่า · Soft Delete มาตรฐานเดียว (ท่าของฉัน + สถานที่)", () => {
+  it("ท่าที่มีเซ็ต: เปลี่ยน track_type/load_mode ยังถูกปฏิเสธ exercise_has_history · เปลี่ยนชื่อได้ · ลบเซ็ตหมดแล้วเปลี่ยนชนิดได้", async () => {
     const ex1 = await myExercise(A, { name: "Lock" });
     const m = await mkSession(A, ex1, 2);
     let n = 0;
     const edit = (over: Record<string, unknown>) => op("exercise", ex1, "upsert", exData({ name: "Lock", ...over }), ts(-900 + ++n * 10));
     expect((await one(A.c, edit({ track_type: "reps_only", category: "chest" }))).code).toBe("exercise_has_history");
     expect((await one(A.c, edit({ load_mode: "assisted" }))).code).toBe("exercise_has_history");
-    expect((await one(A.c, op("exercise", ex1, "delete", undefined))).code).toBe("exercise_has_history");
     expect((await one(A.c, edit({ name: "Lock 2", category: "back", equipment: null, is_unilateral: true, archived_at: ts(-5) }))).status).toBe("applied");
     expect((await one(A.c, edit({ name: "Lock 2", archived_at: null }))).status).toBe("applied");
     expect((await boot(A.c)).my_exercises.find((e) => e.id === ex1)?.has_history).toBe(true);
-    // ลบเซ็ตทั้งหมด
+    // ลบเซ็ตทั้งหมด → เปลี่ยน track_type ได้
     for (const id of m.setIds) await one(A.c, op("set_record", id, "delete", undefined));
     expect((await boot(A.c)).my_exercises.find((e) => e.id === ex1)?.has_history).toBe(false);
     expect((await one(A.c, edit({ track_type: "reps_only", category: "core" }))).status).toBe("applied");
     expect((await one(A.c, op("exercise", ex1, "delete", undefined))).status).toBe("applied");
   });
 
-  it("ท่าที่มีเซ็ตแต่เซสชันถูกลบ (tombstone ลูก) = ไม่มีประวัติแล้ว", async () => {
-    const ex1 = await myExercise(A, { name: "Lock3" });
-    const m = await mkSession(A, ex1, 1);
-    await one(A.c, op("workout_session", m.sid, "delete", undefined));
-    expect((await one(A.c, op("exercise", ex1, "delete", undefined))).status).toBe("applied");
+  it("CR5 Soft Delete ท่าที่มีประวัติ: ลบได้ (deleted_at) · แถวยังอยู่ใน DB · ประวัติและสถิติยังอยู่ครบพร้อม exercise_deleted=true", async () => {
+    const u = await readyUser("cr5-soft-ex@example.com");
+    const ex1 = await myExercise(u, { name: "Custom Hack Squat" });
+    const m = await mkSession(u, ex1, 2, { ended_at: "2026-11-24T17:40:00.000Z" });
+    // ก่อนลบ: exercise_deleted = false
+    const before = await boot(u.c);
+    expect(before.recent_sessions.find((s) => s.id === m.sid)?.exercises[0].exercise_deleted).toBe(false);
+    expect(before.recent_sessions.find((s) => s.id === m.sid)?.place_deleted).toBe(false);
+
+    // Soft Delete ท่าที่มีเซ็ตแล้ว → สำเร็จ!
+    expect((await one(u.c, op("exercise", ex1, "delete", undefined))).status).toBe("applied");
+    const [dbRow] = await t.db.select().from(exercise).where(eq(exercise.id, ex1));
+    expect(dbRow).toBeTruthy();
+    expect(dbRow.deletedAt).not.toBeNull();
+
+    // หายจาก my_exercises · ประวัติยังแสดงชื่อเดิมครบพร้อม exercise_deleted: true · สถิติยังอยู่ครบ
+    const after = await boot(u.c);
+    expect(after.my_exercises.some((e) => e.id === ex1)).toBe(false);
+    const ses = after.recent_sessions.find((s) => s.id === m.sid)!;
+    expect(ses.exercises[0].exercise_name).toBe("Custom Hack Squat");
+    expect(ses.exercises[0].exercise_deleted).toBe(true);
+    expect(ses.exercises[0].sets).toHaveLength(2);
+    const sum = after.exercise_summaries.find((x) => x.exercise_id === ex1)!;
+    expect(sum.bests.max_weight_kg).toBe(20);
+    expect(sum.last_sets).toHaveLength(2);
+    // ท่าคลัง (UUID v5 = invalid ที่ schema) และท่าของคนอื่น (id_conflict) ยังลบไม่ได้
+    expect((await one(u.c, op("exercise", CENTRAL, "delete", undefined))).code).toBe("invalid");
+    expect((await one(B.c, op("exercise", ex1, "delete", undefined))).code).toBe("id_conflict");
   });
 
-  it("สถานที่ที่มีเซสชัน: delete = place_has_history · เก็บเข้ากรุได้ · ลบเซสชันแล้วลบได้", async () => {
+  it("CR5 Soft Delete สถานที่: มีเซสชันกำลังเล่น = place_in_active_session · จบเซสชันแล้วลบได้พร้อม place_deleted=true · แห่งสุดท้าย = invalid", async () => {
+    const u = await readyUser("cr5-soft-pl@example.com");
     const p2 = uuid();
-    await one(A.c, op("place", p2, "upsert", { name: "สถานที่ 2" }));
-    const ex1 = await myExercise(A);
+    expect((await one(u.c, op("place", p2, "upsert", { name: "ฟิตเนสเก่า" }))).status).toBe("applied");
     const sid = uuid();
-    await one(A.c, op("workout_session", sid, "upsert", sesData(p2)));
-    expect((await one(A.c, op("place", p2, "delete", undefined))).code).toBe("place_has_history");
-    expect((await boot(A.c)).places.find((p) => p.id === p2)?.has_sessions).toBe(true);
-    expect((await one(A.c, op("place", p2, "upsert", { name: "สถานที่ 2", archived_at: ts(-100) }, ts(-200)))).status).toBe("applied");
-    expect((await one(A.c, op("workout_session", sid, "delete", undefined))).status).toBe("applied");
-    expect((await boot(A.c)).places.find((p) => p.id === p2)?.has_sessions).toBe(false);
-    expect((await one(A.c, op("place", p2, "delete", undefined))).status).toBe("applied");
-    void ex1;
+    // เซสชันกำลังเล่นอยู่ (ended_at = null) → ห้ามลบสถานที่!
+    expect((await one(u.c, op("workout_session", sid, "upsert", sesData(p2), ts(-5000)))).status).toBe("applied");
+    expect(await one(u.c, op("place", p2, "delete", undefined))).toMatchObject({
+      status: "rejected",
+      code: "place_in_active_session",
+    });
+    expect((await t.db.select().from(place).where(eq(place.id, p2)))[0].deletedAt).toBeNull();
+
+    // จบเซสชันแล้ว → ลบสถานที่ได้ (Soft Delete แม้มีเซสชันประวัติอยู่)
+    expect(
+      (await one(u.c, op("workout_session", sid, "upsert", sesData(p2, { ended_at: "2026-11-24T17:40:00.000Z" }), ts(-4000)))).status,
+    ).toBe("applied");
+    expect((await one(u.c, op("place", p2, "delete", undefined))).status).toBe("applied");
+    const [plRow] = await t.db.select().from(place).where(eq(place.id, p2));
+    expect(plRow).toBeTruthy();
+    expect(plRow.deletedAt).not.toBeNull();
+
+    // หายจาก places[] · recent_sessions ยังแสดงชื่อสถานที่เดิมพร้อม place_deleted: true
+    const bs = await boot(u.c);
+    expect(bs.places.map((p) => p.id)).toEqual([u.placeId]);
+    const recent = bs.recent_sessions.find((s) => s.id === sid)!;
+    expect(recent.place_name).toBe("ฟิตเนสเก่า");
+    expect(recent.place_deleted).toBe(true);
+
+    // สถานที่แห่งสุดท้ายที่ใช้งานอยู่ → ยังลบไม่ได้ (invalid)
+    expect(await one(u.c, op("place", u.placeId, "delete", undefined))).toMatchObject({
+      status: "rejected",
+      code: "invalid",
+    });
   });
 });
 

@@ -6,7 +6,7 @@ import { newSessionDraft } from "@/lib/offline/session";
 import { renderWithIntl } from "../test-utils";
 import { closeTestOffline, myExerciseRow, openTestOffline } from "../test-offline";
 import { EditExerciseForm, NewExerciseForm, readPrefill } from "./exercise-form";
-import { markInApp, resetInApp } from "./in-app-nav";
+import { markInApp, resetInApp, setDuplicateExerciseSource } from "./in-app-nav";
 import { takeFlash } from "./flash";
 
 const online = vi.hoisted(() => ({ value: true }));
@@ -119,14 +119,14 @@ describe("NewExerciseForm", () => {
     expect(within(group).getAllByRole("radio")[1].getAttribute("aria-checked")).toBe("true");
   });
 
-  it("ชื่อซ้ำกับท่าของฉัน = เตือน ไม่บล็อก · นับตัวอักษรเมื่อถึง 50", async () => {
+  it("ชื่อซ้ำกับท่าของฉัน = เตือน ไม่บล็อก · นับตัวอักษรเมื่อถึง 70 (CR5 D3 · 80 ตัว)", async () => {
     renderNew("", null);
     await screen.findByLabelText("ชื่อ");
     fireEvent.change(screen.getByLabelText("ชื่อ"), { target: { value: "curl" } });
     expect(await screen.findByText(/มีท่าของฉันชื่อนี้แล้ว/)).toBeTruthy();
-    expect(screen.queryByText("4/60")).toBeNull();
-    fireEvent.change(screen.getByLabelText("ชื่อ"), { target: { value: "ก".repeat(52) } });
-    expect(screen.getByText("52/60")).toBeTruthy();
+    expect(screen.queryByText("4/80")).toBeNull();
+    fireEvent.change(screen.getByLabelText("ชื่อ"), { target: { value: "ก".repeat(72) } });
+    expect(screen.getByText("72/80")).toBeTruthy();
   });
 
   it("ครบ 300 ท่า = ข้อความเฉพาะ ปุ่มปิด", async () => {
@@ -160,15 +160,76 @@ describe("NewExerciseForm", () => {
     fireEvent.keyDown(screen.getByLabelText("ชื่อ"), { key: "Enter" });
     expect(ops()).toHaveLength(0);
   });
+  it("Duplicate (คัดลอกเป็นท่าใหม่): pre-fill ค่าครบ + ตั้ง parent_exercise_id + flash duplicated", async () => {
+    const SRC_ID = "55555555-5555-5555-8555-555555555555";
+    setDuplicateExerciseSource({
+      id: SRC_ID,
+      owner_user_id: null,
+      name: "Squat (V-Squat Machine)",
+      name_th: "วีสควอท",
+      search_terms: null,
+      track_type: "weight_reps",
+      load_mode: "external",
+      is_unilateral: false,
+      category: "legs",
+      equipment: "machine",
+      movement_pattern: "squat",
+      primary_muscles: ["quadriceps", "glutes"],
+      secondary_muscles: ["hamstrings"],
+      default_unit: "lb",
+      source_dataset: "fatcatfit",
+      archived_at: null,
+    });
+    window.history.replaceState(null, "", `/me/exercises/new#duplicate=${SRC_ID}`);
+    renderWithIntl(<NewExerciseForm />);
+    expect(((await screen.findByLabelText("ชื่อ")) as HTMLInputElement).value).toBe("Squat (V-Squat Machine)");
+    expect(screen.getByRole("radio", { name: "ขา/ก้น" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("button", { name: "เครื่อง" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.change(screen.getByLabelText("ชื่อ"), { target: { value: "My V-Squat" } });
+    fireEvent.click(saveBtn());
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith("/me/exercises"));
+    expect(ops()[0]).toMatchObject({
+      entity: "exercise",
+      action: "upsert",
+      created: true,
+      data: {
+        name: "My V-Squat",
+        category: "legs",
+        equipment: "machine",
+        movement_pattern: "squat",
+        primary_muscles: ["quadriceps", "glutes"],
+        secondary_muscles: ["hamstrings"],
+        default_unit: "lb",
+        parent_exercise_id: SRC_ID,
+      },
+    });
+    expect(takeFlash()?.key).toBe("duplicated");
+  });
 });
 
 describe("เติมค่าและทางกลับ", () => {
-  it("readPrefill: ตัดช่องว่าง 60 ตัว · หมวดนอกรายการ = ไม่เลือก · session=1", () => {
-    expect(readPrefill("#name=%20bench%20&category=chest")).toEqual({ name: "bench", category: "chest", session: false });
-    expect(readPrefill("#category=nope")).toEqual({ name: "", category: null, session: false });
-    expect(Array.from(readPrefill(`#name=${"z".repeat(80)}`).name)).toHaveLength(60);
-    expect(readPrefill("")).toEqual({ name: "", category: null, session: false });
+  it("readPrefill: ตัดช่องว่าง 80 ตัว · glutes → legs+glutes · equipment · duplicate · session=1", () => {
+    expect(readPrefill("#name=%20bench%20&category=chest&equipment=smith_machine")).toEqual({
+      name: "bench",
+      category: "chest",
+      equipment: "smith_machine",
+      primaryMuscles: [],
+      session: false,
+      duplicateId: null,
+    });
+    expect(readPrefill("#category=glutes")).toMatchObject({ category: "legs", primaryMuscles: ["glutes"] });
+    expect(readPrefill("#category=nope&equipment=nope")).toEqual({
+      name: "",
+      category: null,
+      equipment: null,
+      primaryMuscles: [],
+      session: false,
+      duplicateId: null,
+    });
+    expect(Array.from(readPrefill(`#name=${"z".repeat(100)}`).name)).toHaveLength(80);
+    expect(readPrefill("")).toEqual({ name: "", category: null, equipment: null, primaryMuscles: [], session: false, duplicateId: null });
     expect(readPrefill("#name=a&session=1").session).toBe(true);
+    expect(readPrefill("#duplicate=55555555-5555-5555-8555-555555555555").duplicateId).toBe("55555555-5555-5555-8555-555555555555");
   });
 
   it("มาจากในแอป = router.back · เปิดตรงๆ = replace ไปจอค้น (ไม่ออกนอกแอป)", async () => {
@@ -218,33 +279,34 @@ describe("EditExerciseForm", () => {
     expect(ops()[0]).toMatchObject({ id: MINE_ID, action: "upsert", data: { name: "Hammer curl", track_type: "weight_reps", equipment: "dumbbell", archived_at: null } });
   });
 
-  it("เก็บเข้ากรุทำทันที เข้าคิว archived_at + ข้อความมีเลิกทำ (เป็นข้อมูล เก็บข้ามหน้าได้) · ไม่มีท่า = ไม่เจอท่านี้", async () => {
+  it("ท่าใช้งานอยู่ไม่มีปุ่มเก็บเข้ากรุ · มีปุ่มคัดลอกเป็นท่าใหม่และลบท่านี้ · ไม่มีท่า = ไม่เจอท่านี้", async () => {
     renderWithIntl(<EditExerciseForm id={MINE_ID} />);
-    fireEvent.click(await screen.findByRole("button", { name: "เก็บเข้ากรุ" }));
-    await waitFor(() => expect(nav.replace).toHaveBeenCalled());
-    expect(String(ops()[0].data?.archived_at)).toMatch(/^\d{4}-/);
-    const flash = takeFlash();
-    expect(flash).toMatchObject({ key: "archived", undo: { type: "unarchiveExercise", id: MINE_ID } });
+    await screen.findByDisplayValue("Curl");
+    expect(screen.queryByRole("button", { name: "เก็บเข้ากรุ" })).toBeNull();
+    expect(screen.getByRole("link", { name: "คัดลอกเป็นท่าใหม่" }).getAttribute("href")).toBe(`/me/exercises/new#duplicate=${MINE_ID}`);
+    expect(screen.getByRole("button", { name: "ลบท่านี้" })).toBeTruthy();
     cleanup();
     renderWithIntl(<EditExerciseForm id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" />);
     expect(await screen.findByText(/ไม่เจอท่านี้/)).toBeTruthy();
   });
 
-  it("ท่าในกรุ = ปุ่มเอาออกจากกรุ ส่ง archived_at เป็น null", async () => {
+  it("ท่าในกรุเดิม (legacy archived) = มีปุ่มเอาออกจากกรุ (ส่ง archived_at: null) คู่กับปุ่มลบท่านี้", async () => {
     cleanup();
     closeTestOffline();
     await openTestOffline({ snapshot: { my_exercises: [myExerciseRow({ archived_at: "2026-02-01T00:00:00.000Z" })] } });
     renderWithIntl(<EditExerciseForm id={MINE_ID} />);
-    fireEvent.click(await screen.findByRole("button", { name: "เอาออกจากกรุ" }));
+    expect(await screen.findByRole("button", { name: "ลบท่านี้" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "เอาออกจากกรุ" }));
     await waitFor(() => expect(nav.replace).toHaveBeenCalled());
     expect(ops()[0].data?.archived_at).toBeNull();
     expect(takeFlash()?.key).toBe("unarchived");
   });
 
-  it("ลบ: แผ่นยืนยัน focus ที่ยกเลิก · ยืนยันแล้วเข้าคิว delete + ท่าหายจากจอทันที", async () => {
+  it("ลบ (CR5 D7 Soft Delete): แผ่นยืนยัน focus ที่ยกเลิก + บอกประวัติเก่ายังอยู่ · ยืนยันแล้วเข้าคิว delete + ท่าหายจากจอทันที", async () => {
     renderWithIntl(<EditExerciseForm id={MINE_ID} />);
     fireEvent.click(await screen.findByRole("button", { name: "ลบท่านี้" }));
     const dialog = screen.getByRole("dialog", { name: 'ลบ "Curl" ไหม' });
+    expect(within(dialog).getByText(/ประวัติการฝึกเก่าที่เคยบันทึกไว้จะยังคงอยู่/)).toBeTruthy();
     expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "ยกเลิก" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "ลบ" }));
     await waitFor(() => expect(nav.replace).toHaveBeenCalled());
@@ -253,7 +315,7 @@ describe("EditExerciseForm", () => {
     expect(takeFlash()?.key).toBe("deleted");
   });
 
-  it("มีประวัติ (has_history): ชนิดการจดเป็นข้อความอ่านอย่างเดียว · ไม่มีปุ่มลบ · เก็บเข้ากรุได้ · แก้ชื่อได้", async () => {
+  it("มีประวัติ (has_history): ล็อกชนิดการจดเป็นข้อความอ่านอย่างเดียว · ยังกดลบท่าได้ (CR5 D7) · แก้ชื่อได้", async () => {
     cleanup();
     closeTestOffline();
     await openTestOffline({ snapshot: { my_exercises: [myExerciseRow({ has_history: true, load_mode: "bodyweight_plus" })] } });
@@ -262,16 +324,15 @@ describe("EditExerciseForm", () => {
     expect(screen.getByText("ท่านี้มีประวัติแล้ว เปลี่ยนชนิดการจดไม่ได้")).toBeTruthy();
     expect(screen.getByText(/น้ำหนัก × ครั้ง · /)).toBeTruthy();
     expect(screen.queryByRole("radiogroup", { name: "จดอะไร" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "ลบท่านี้" })).toBeNull();
-    expect(screen.getByText(/ท่าที่มีประวัติลบไม่ได้/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "เก็บเข้ากรุ" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "เก็บเข้ากรุ" })).toBeNull();
+    expect(screen.getByRole("button", { name: "ลบท่านี้" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("ชื่อ"), { target: { value: "Curl 2" } });
     fireEvent.click(saveBtn());
     await waitFor(() => expect(nav.replace).toHaveBeenCalled());
     expect(ops()[0].data).toMatchObject({ name: "Curl 2", track_type: "weight_reps", load_mode: "bodyweight_plus" });
   });
 
-  it("เซ็ตที่ติ๊กแล้วในเครื่อง (ยังค้างส่ง) = มีประวัติ แม้ bootstrap ยังบอก false · ลบเซ็ตหมดแล้วกลับมาแก้ได้", async () => {
+  it("เซ็ตที่ติ๊กแล้วในเครื่อง (ยังค้างส่ง) = ล็อกชนิดการจด แต่ยังลบท่าแบบ Soft Delete ได้ (CR5 D7)", async () => {
     const { addExercise, addSet, checkSet, EMPTY_SET_VALUES } = await import("@/lib/offline/session");
     let d = newSessionDraft({ id: "22222222-2222-4222-8222-222222222222", placeId: PLACE_ID, placeName: "Gym", now: Date.now() });
     d = addExercise(d, { id: "33333333-3333-4333-8333-333333333333", exercise_id: MINE_ID, exercise_name: "Curl", exercise_name_th: null, track_type: "weight_reps", load_mode: "external" }, Date.now()).draft!;
@@ -280,7 +341,11 @@ describe("EditExerciseForm", () => {
     await act(async () => void (await applySessionChange(ch)));
     renderWithIntl(<EditExerciseForm id={MINE_ID} />);
     await screen.findByDisplayValue("Curl");
-    expect(screen.queryByRole("button", { name: "ลบท่านี้" })).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: "จดอะไร" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "ลบท่านี้" }));
+    const dialog = screen.getByRole("dialog", { name: 'ลบ "Curl" ไหม' });
+    fireEvent.click(within(dialog).getByRole("button", { name: "ลบ" }));
+    await waitFor(() => expect(nav.replace).toHaveBeenCalled());
+    expect(ops()[0]).toMatchObject({ id: MINE_ID, action: "delete", data: null });
   });
 });

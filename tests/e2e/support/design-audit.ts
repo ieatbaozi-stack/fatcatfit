@@ -63,7 +63,19 @@ export async function audit(page: Page) {
     const orange: string[] = [];
     for (const el of Array.from(root.querySelectorAll<Element>("*"))) {
       if (el.closest("svg[data-pose]")) continue;
+      if (el.closest('svg[data-variant="detail"]') && el.tagName.toLowerCase() !== "svg") continue;
       if (!visible(el) && el.tagName.toLowerCase() !== "path") continue;
+      if (el instanceof SVGSVGElement && el.getAttribute("data-variant") === "detail") {
+        const hasOrange = Array.from(el.querySelectorAll("*")).some((child) => {
+          const ccs = getComputedStyle(child);
+          return (
+            (child.getAttribute("fill") !== "none" && ccs.fill === accent) ||
+            (child.getAttribute("stroke") !== "none" && ccs.stroke === accent)
+          );
+        });
+        if (hasOrange) orange.push(`svg.muscle-map-detail`);
+        continue;
+      }
       const cs = getComputedStyle(el);
       for (const prop of ["color", "backgroundColor", "borderTopColor", "fill", "stroke", "outlineColor"] as const) {
         if (cs[prop] !== accent) continue;

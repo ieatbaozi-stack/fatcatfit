@@ -465,6 +465,131 @@ describe("DELETE /api/me", () => {
     expect(untouched.label).toBe("เพื่อนอีกคน");
   });
 
+  it("CR5 M2: ลบบัญชีที่มีท่า custom ต่อทอด parent_exercise_id (E2 -> E1) + session_exercise อ้าง E1 + ท่า/สถานที่ที่ Soft Delete → 0 แถวทุกตาราง ไม่แตะท่าคลัง", async () => {
+    const c = await signUp("cr5-cascade@example.com");
+    await consent(c);
+    const ob = goodOnboarding();
+    await onboardingPost(req("POST", "/api/onboarding", c, ob));
+    const [u] = await t.db.select().from(user).where(eq(user.email, "cr5-cascade@example.com"));
+    const now = new Date();
+    const catId = "11111111-1111-5111-8111-111111111111";
+    const e1Id = uuid();
+    const e2Id = uuid();
+    const sesId = uuid();
+    const seId = uuid();
+    const setId = uuid();
+
+    // ท่าคลังกลาง (owner null) ต้องไม่ถูกลบเมื่อลบบัญชีผู้ใช้
+    await t.db.insert(schema.exercise).values({
+      id: catId,
+      ownerUserId: null,
+      name: "Catalog Keep Squat",
+      nameTh: "สควอทคลัง",
+      trackType: "weight_reps",
+      loadMode: "external",
+      isUnilateral: false,
+      category: "legs",
+      sourceDataset: "fatcatfit",
+      sourceRef: "catalog-keep-squat",
+      license: "original",
+      attribution: "Fat Cat Fit",
+      popularityRank: 90,
+      createdAt: now,
+      updatedAt: now,
+      clientUpdatedAt: now,
+    });
+    // E1 (custom + soft-deleted) และ E2 (custom คัดลอกจาก E1 ผ่าน parent_exercise_id)
+    await t.db.insert(schema.exercise).values([
+      {
+        id: e1Id,
+        ownerUserId: u.id,
+        name: "My Parent Exercise",
+        trackType: "weight_reps",
+        loadMode: "external",
+        isUnilateral: false,
+        category: "legs",
+        primaryMuscles: "glutes",
+        popularityRank: 50,
+        parentExerciseId: catId,
+        deletedAt: now,
+        createdAt: now,
+        updatedAt: now,
+        clientUpdatedAt: now,
+      },
+      {
+        id: e2Id,
+        ownerUserId: u.id,
+        name: "My Duplicated Exercise",
+        trackType: "weight_reps",
+        loadMode: "external",
+        isUnilateral: false,
+        category: "legs",
+        primaryMuscles: "glutes",
+        popularityRank: 50,
+        parentExerciseId: e1Id,
+        createdAt: now,
+        updatedAt: now,
+        clientUpdatedAt: now,
+      },
+    ]);
+    // เซสชัน + session_exercise (FK NO ACTION → E1) + set_record
+    await t.db.insert(schema.workoutSession).values({
+      id: sesId,
+      userId: u.id,
+      placeId: ob.place.id,
+      startedAt: now,
+      endedAt: now,
+      localDate: "2026-11-28",
+      timeZone: "Asia/Bangkok",
+      createdAt: now,
+      updatedAt: now,
+      clientUpdatedAt: now,
+    });
+    await t.db.insert(schema.sessionExercise).values({
+      id: seId,
+      userId: u.id,
+      sessionId: sesId,
+      exerciseId: e1Id,
+      position: 0,
+      exerciseName: "My Parent Exercise",
+      trackType: "weight_reps",
+      loadMode: "external",
+      createdAt: now,
+      updatedAt: now,
+      clientUpdatedAt: now,
+    });
+    await t.db.insert(schema.setRecord).values({
+      id: setId,
+      userId: u.id,
+      sessionExerciseId: seId,
+      position: 0,
+      setKind: "normal",
+      completedAt: now,
+      weightKg: 40,
+      weightInput: 40,
+      weightUnit: "kg",
+      reps: 10,
+      createdAt: now,
+      updatedAt: now,
+      clientUpdatedAt: now,
+    });
+
+    const delRes = await meDelete(req("DELETE", "/api/me", c));
+    expect(delRes.status).toBe(200);
+
+    // ทุกตารางของผู้ใช้เหลือ 0 แถว
+    const tables = Object.values(schema).filter((x) => is(x, PgTable)) as unknown as PgTable[];
+    for (const table of tables) {
+      const cfg = getTableConfig(table);
+      const col = cfg.columns.find((cl) => cl.name === "user_id" || cl.name === "owner_user_id");
+      if (!col) continue;
+      const [{ n }] = await t.db.select({ n: sql<number>`count(*)::int` }).from(table as unknown as typeof user).where(eq(col as unknown as typeof user.id, u.id));
+      expect(n, cfg.name).toBe(0);
+    }
+    // ท่าคลังกลางยังคงอยู่ครบ
+    expect(await t.db.select().from(schema.exercise).where(eq(schema.exercise.id, catId))).toHaveLength(1);
+  });
+
   it("ไม่ใช้ LIKE: อีเมลที่มี _ ไม่ลบแถวของอีเมลอื่นที่ตรง wildcard", async () => {
     const c = await signUp("del_us@example.com"); // `_` จะจับ "delXus" ถ้าใช้ LIKE
     const now = new Date();

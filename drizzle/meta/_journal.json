@@ -43,6 +43,13 @@
       "when": 1795502792777,
       "tag": "0005_r3a_logging",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795875975880,
+      "tag": "0006_cr5_catalog_upgrade",
+      "breakpoints": true
     }
   ]
 }
