@@ -186,4 +186,21 @@ describe("selectBatch / backoff", () => {
     const ops = [mk(1, { entity: "session_exercise", id: "e", data: { session_id: "s" } }), mk(2, { entity: "set_record", id: "r", data: { session_exercise_id: "e" } })];
     expect(descendantOps(ops, "workout_session", "s").map((o) => o.id)).toEqual(["e", "r"]);
   });
+
+  it("M1: สร้างท่า E1 ออฟไลน์ → คัดลอกเป็น E2 (parent_exercise_id = E1) → ลบ E1 ต้องคง upsert ของ E1 ไว้ก่อนแล้วต่อท้าย delete", () => {
+    const ops = [
+      mk(1, { entity: "exercise", id: "e1", action: "upsert", created: true, data: { name: "E1" } }),
+      mk(2, { entity: "exercise", id: "e2", action: "upsert", created: true, data: { name: "E2", parent_exercise_id: "e1" } }),
+    ];
+    const p = planEnqueue(
+      ops,
+      { entity: "exercise", id: "e1", action: "delete", data: null, client_updated_at: "2026-01-01T00:02:00.000Z" },
+      { opId: "op-del-e1", now: 2000, knownToServer: () => false },
+    );
+    expect(p.result).toBe("queued");
+    expect(p.remove).toEqual([]);
+    expect(p.put).toEqual([]);
+    expect(p.add).toHaveLength(1);
+    expect(p.add[0]).toMatchObject({ entity: "exercise", id: "e1", action: "delete" });
+  });
 });

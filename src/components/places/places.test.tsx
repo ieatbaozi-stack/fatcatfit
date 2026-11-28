@@ -244,6 +244,35 @@ describe("CR5 D7 · Soft Delete สถานที่ที่มีเซสช
     expect((within(dialog).getByRole("button", { name: "ลบสถานที่นี้" }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(dialog).getByText("กำลังเล่นที่นี่อยู่ · จบเซสชันก่อน")).toBeTruthy();
   });
+
+  it("CR5 L2: สถานที่ที่มีเซสชันกำลังเล่นอยู่บนอีกเครื่อง (snapshot.active_sessions) = ปุ่มลบปิดเช่นกัน", async () => {
+    await openTestOffline({
+      snapshot: {
+        places: [HOME(), GYM()],
+        active_sessions: [
+          {
+            id: "33333333-3333-4333-8333-333333333333",
+            place_id: ID_B,
+            place_name: "Office gym",
+            started_at: "2026-11-28T10:00:00.000Z",
+            ended_at: null,
+            local_date: "2026-11-28",
+            time_zone: "Asia/Bangkok",
+            template_id: null,
+            created_at: "2026-11-28T10:00:00.000Z",
+            updated_at: "2026-11-28T10:00:00.000Z",
+            client_updated_at: "2026-11-28T10:00:00.000Z",
+            exercises: [],
+          },
+        ],
+      },
+    });
+    renderWithIntl(<PlacesScreen />);
+    fireEvent.click(await screen.findByText("Office gym"));
+    const dialog = screen.getByRole("dialog", { name: "แก้สถานที่" });
+    expect((within(dialog).getByRole("button", { name: "ลบสถานที่นี้" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(dialog).getByText("กำลังเล่นที่นี่อยู่ · จบเซสชันก่อน")).toBeTruthy();
+  });
 });
 
 const MAPS = "https://maps.app.goo.gl/abc123";

@@ -945,8 +945,8 @@
       "typeChanged": "This exercise was changed on another device",
       "parentMissing": "Its exercise or session is gone",
       "idConflict": "The server didn't accept this",
-      "exerciseHasHistory": "This exercise has history, so its log type can't change and it can't be deleted",
-      "placeHasHistory": "This place has sessions, so it can't be deleted. Archive it instead.",
+      "exerciseHasHistory": "This exercise has history, so its log type can't change",
+      "placeHasHistory": "This place is referenced by workout sessions",
       "placeInActiveSession": "Used by an active workout session",
       "badClock": "Your phone's clock is off by more than a day. Fix it and log again.",
       "limitReached": "Limit reached"

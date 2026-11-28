@@ -55,7 +55,13 @@ export function descendantOps(ops: OutboxOp[], entity: OutboxEntity, id: string)
 
 /** แถวใหม่ (exercise/place) ที่ยังไม่ขึ้นเซิร์ฟเวอร์ถูกอ้างถึงโดย op ลูกในคิว (CR5 Soft Delete ต้องส่ง upsert ก่อนแล้วค่อย delete เพื่อไม่ให้ลูกติด parent_missing) */
 function hasPendingReference(ops: OutboxOp[], entity: OutboxEntity, id: string): boolean {
-  if (entity === "exercise") return ops.some((op) => op.entity === "session_exercise" && op.action === "upsert" && op.data?.exercise_id === id);
+  if (entity === "exercise") {
+    return ops.some(
+      (op) =>
+        (op.entity === "session_exercise" && op.action === "upsert" && op.data?.exercise_id === id) ||
+        (op.entity === "exercise" && op.id !== id && op.action === "upsert" && op.data?.parent_exercise_id === id),
+    );
+  }
   if (entity === "place") return ops.some((op) => op.entity === "workout_session" && op.action === "upsert" && op.data?.place_id === id);
   return false;
 }

@@ -57,5 +57,6 @@ export function placeHasSessions(place: Pick<WirePlace, "id" | "has_sessions">, 
   return view.ops.some((op) => op.entity === "workout_session" && op.action === "upsert" && op.data?.place_id === place.id);
 }
 
-/** สถานที่ของเซสชันที่เล่นอยู่ — ลบ/เก็บเข้ากรุไม่ได้ (UX 13.6) */
-export const isActivePlace = (place: Pick<WirePlace, "id">, view: Pick<LocalView, "activeSession">): boolean => view.activeSession?.session.place_id === place.id;
+/** สถานที่ของเซสชันที่เล่นอยู่ (ทั้งเครื่องนี้และเซสชันที่ยังไม่จบจากเครื่องอื่นใน snapshot) — ลบไม่ได้ (UX 13.6 · CR5 L2) */
+export const isActivePlace = (place: Pick<WirePlace, "id">, view: Pick<LocalView, "activeSession" | "snapshot">): boolean =>
+  view.activeSession?.session.place_id === place.id || Boolean(view.snapshot?.active_sessions?.some((s) => s.place_id === place.id));

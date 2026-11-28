@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import { exercise, place, profile, sessionExercise, setRecord, workoutSession } from "@/db/schema";
 import type { AppDb } from "@/db/types";
 import { getCatalogVersion } from "@/lib/data/server/catalog";
@@ -173,7 +173,7 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
     const extra = await db
       .select({ id: exercise.id, trackType: exercise.trackType, loadMode: exercise.loadMode, deletedAt: exercise.deletedAt })
       .from(exercise)
-      .where(inArray(exercise.id, missingExIds));
+      .where(and(inArray(exercise.id, missingExIds), or(isNull(exercise.ownerUserId), eq(exercise.ownerUserId, userId))));
     for (const c of extra) {
       curExBy.set(c.id, { trackType: c.trackType, loadMode: c.loadMode });
       if (c.deletedAt !== null) deletedExIds.add(c.id);
