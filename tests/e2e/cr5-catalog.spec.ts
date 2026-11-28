@@ -103,11 +103,13 @@ async function installOffline(page: Page, userId: string) {
 
 const tick = (page: Page, l: L, n: string | number) => page.getByRole("button", { name: msg(l, "log.tick").replace("{n}", String(n)), exact: true });
 
+/** CR6: พิมพ์ลงช่องในแถวโดยตรง (Inline matrix · เซฟทุก onChange) → ⌄ ซ่อนแป้นพิมพ์ */
 async function enter(page: Page, l: L, field: string, value: string) {
   const head = msg(l, `log.field.${field}`);
-  await page.getByRole("button", { name: new RegExp(`^${head.replace(/[+−]/g, "\\$&")} `) }).last().click();
-  await page.getByRole("textbox", { name: new RegExp(`^${head.replace(/[+−]/g, "\\$&")}`) }).fill(value);
-  await page.getByRole("button", { name: msg(l, "log.done"), exact: true }).click();
+  const input = page.getByRole("textbox", { name: new RegExp(`^${head.replace(/[+−%]/g, "\\$&")}`) }).last();
+  await input.click();
+  await input.fill(value);
+  await page.getByRole("button", { name: msg(l, "log.kb.hide"), exact: true }).click();
 }
 
 async function expectDesignCR5(page: Page, l: L, theme: Theme, where: string, opts: { allowOneOrange?: boolean } = {}) {
@@ -278,8 +280,9 @@ test.describe("CR5 เกณฑ์ 5 · Quick-Create 3 ช่อง (ออน�
 
     // ทิ้งเซสชันให้สะอาดก่อนไปทดสอบ Duplicate บน /me/exercises
     await page.getByRole("button", { name: msg(l, "log.sessionMenu") }).click();
-    await page.getByRole("button", { name: msg(l, "log.discard") }).click();
-    await page.getByRole("button", { name: msg(l, "log.discardConfirm") }).click();
+    // CR6: "ยกเลิกการฝึก" มีทั้งท้ายรายการและในแผ่น → กดในแผ่น (dialog)
+    await page.getByRole("dialog").getByRole("button", { name: msg(l, "log.discard") }).click();
+    await page.getByRole("dialog").getByRole("button", { name: msg(l, "log.discardConfirm") }).click();
     await expect(page).toHaveURL(/\/$/);
 
     // 3) Duplicate บน /me/exercises: เปิด DetailSheet → เห็น MuscleMap + ท่าทดแทน → กด "คัดลอกเป็นท่าใหม่"
@@ -322,7 +325,9 @@ test.describe("CR5 เกณฑ์ 6 · Auto-Swap ท่าทดแทน (อ�
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
     // Case A: 0 completed sets → เมนู ⋮ → สลับท่าทดแทน → เห็น "ท่าทดแทนที่คล้ายกัน" → เลือก Hack Squat (Machine) → แทนที่ในตำแหน่งเดิม
-    await page.getByRole("button", { name: msg(l, "log.exerciseMenu").replace("{name}", "Squat (V-Squat Machine)") }).click();
+    // CR6: ป้ายเมนูใช้ชื่อตามภาษาของจอ (ไทยถ้ามี)
+    const menuOf = (re: string) => page.getByRole("button", { name: new RegExp(`^${msg(l, "log.exerciseMenu").replace("{name}", "")}(${re})`) });
+    await menuOf("Squat \\(V-Squat Machine\\)|วีสควอท").click();
     await page.getByRole("button", { name: msg(l, "log.swap.action") }).click();
     const swapPicker = page.getByRole("dialog", { name: msg(l, "log.swap.title") });
     const simSection = swapPicker.getByRole("region", { name: msg(l, "exercises.similar.title") }).or(swapPicker.locator("section[aria-labelledby=similar-heading]"));
@@ -343,21 +348,26 @@ test.describe("CR5 เกณฑ์ 6 · Auto-Swap ท่าทดแทน (อ�
     await tick(page, l, 1).click();
     await expect(page.getByRole("button", { name: msg(l, "log.tick").replace("{n}", "1"), pressed: true })).toBeVisible();
 
-    await page.getByRole("button", { name: msg(l, "log.exerciseMenu").replace("{name}", "Hack Squat (Machine)") }).click();
+    await menuOf("Hack Squat \\(Machine\\)|แฮคสควอท \\(เครื่อง\\)").click();
     await page.getByRole("button", { name: msg(l, "log.swap.action") }).click();
     const swapPicker2 = page.getByRole("dialog", { name: msg(l, "log.swap.title") });
     const simSection2 = swapPicker2.locator("section[aria-labelledby=similar-heading]");
     await simSection2.getByRole("button", { name: /Leg Press|เลกเพรส|Hack Squat \(Reverse\)|รีเวิร์สแฮคสควอท/ }).first().click();
 
     await expect(page.getByRole("status").filter({ hasText: msg(l, "log.swap.appended") })).toBeVisible();
-    // ท่าเดิมยังอยู่ (พับเป็น 1 เซ็ต) และท่าใหม่ต่อท้ายเปิดอยู่
-    await expect(page.getByRole("button", { name: /Hack Squat \(Machine\)|แฮคสควอท \(เครื่อง\)/ })).toBeVisible();
-    await expect(page.getByText(/1 เซ็ต/)).toBeVisible();
+    // ท่าเดิมยังอยู่พร้อมเซ็ตที่ติ๊ก 1 เซ็ต และท่าใหม่ต่อท้าย (CR6: ทุกท่ากางพร้อมกัน · D1)
+    const kept = page.getByRole("region", { name: /^(Hack Squat \(Machine\)|แฮคสควอท \(เครื่อง\))$/ });
+    await expect(kept).toBeVisible();
+    await expect(kept.getByRole("button", { name: msg(l, "log.tick").replace("{n}", "1"), pressed: true })).toHaveCount(1);
+    await expect(page.locator('[id^="ex-"]')).toHaveCount(2);
+    await expect(page.locator('[id^="ex-"]').first().getByRole("region")).toHaveAccessibleName(/^(Hack Squat \(Machine\)|แฮคสควอท \(เครื่อง\))$/);
 
     // กลับมาออนไลน์ → sync ครบ 1 ท่าที่เล่น + 1 เซ็ต (ไม่ส่งท่าที่ถูกแทนที่)
     await context.setOffline(false);
     await expect(page.getByText(msg(l, "sync.bar.done"))).toBeVisible({ timeout: 25_000 });
     await page.getByRole("button", { name: msg(l, "log.finish"), exact: true }).click();
+    // ท่าทดแทนมีแถวที่ยังไม่ติ๊ก → dialog ถามตัดออก (CR6 Auto-Discard)
+    await page.getByRole("button", { name: msg(l, "log.finishDlg.dropAndFinish"), exact: true }).click();
     await expect(page.getByText(msg(l, "log.summary.title"))).toBeVisible();
     await u.api.dispose();
   });
