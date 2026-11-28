@@ -1,8 +1,14 @@
 # AGENTS.md
 
-This file is for AI tools other than Claude Code (for example Antigravity or Codex). The full team rules are in [CLAUDE.md](CLAUDE.md). **Read CLAUDE.md, [TEAM.md](TEAM.md) and [PROCESS.md](PROCESS.md) before you start**, then **[docs/HANDOFF.md](docs/HANDOFF.md)** (what is happening right now and what you may work on), the latest round's `*_CONTRACT.md` and the latest report in `docs/reports/`.
+This file is for AI tools other than Claude Code (for example Antigravity or Codex). The full team rules are in @[Project Rules](CLAUDE.md). **Read CLAUDE.md, [TEAM.md](TEAM.md) and [PROCESS.md](PROCESS.md) before you start**, then **[docs/HANDOFF.md](docs/HANDOFF.md)** (what is happening right now and what you may work on), the latest round's `*_CONTRACT.md` and the latest report in `docs/reports/`.
 
 Communicate with the project owner (boss) in Thai.
+
+## Antigravity Subagents & Model Routing
+
+- Thin wrappers for all 11 team roles live in `.agents/agents/*.md` and point to `.claude/agents/*.md` as the **Single Source of Truth** (never modify `.claude/` or duplicate prompt bodies into `.agents/`).
+- See [.agents/MODEL_ROUTING.md](.agents/MODEL_ROUTING.md) for the Gemini 4 tier & `/effort` routing table (`inherit` → Neon for coding/architecture, `flash` → Hydrogen for QA/docs/research, `pro` → Carbon Read-Only for `security-privacy`).
+
 
 ## Non-negotiable rules (summary; CLAUDE.md wins on any conflict)
 

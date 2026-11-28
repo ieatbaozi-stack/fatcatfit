@@ -59,6 +59,11 @@ playwright/.cache/
 .claude/settings.local.json
 .claude/worktrees/
 
+# ตั้งค่าเฉพาะเครื่องของ Antigravity (thin wrapper ใน .agents/agents/ และ MODEL_ROUTING.md ขึ้น git)
+.agents/*.local.*
+.agents/settings.local.json
+.agents/local/
+
 # ไฟล์ของระบบและ editor
 .DS_Store
 Thumbs.db
