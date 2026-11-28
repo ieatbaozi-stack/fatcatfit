@@ -3,20 +3,33 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
+import { MuscleMap } from "@/components/doodle";
 import { Button, TextButton } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/icon";
 import { Sheet } from "@/components/ui/sheet";
-import { useAfter } from "@/components/ui/use-keyboard-inset";
-import { CATEGORIES, isCategory, type Category } from "@/lib/data/shared/exercise-meta";
-import { normalizeQuery, searchExercises } from "@/lib/data/shared/exercise-search";
-import { useOnline } from "@/pwa/use-online";
 import { ButtonLink } from "@/components/ui/status-screen";
-import { clampName, compareByDisplay, isMine, PAGE_SIZE, sortForBrowse, type ExerciseRow, type Locale } from "./exercise-logic";
+import { useAfter } from "@/components/ui/use-keyboard-inset";
+import { isEquipment, isMuscle, type Category, type Equipment, type Muscle } from "@/lib/data/shared/exercise-meta";
+import { normalizeQuery, searchExercises } from "@/lib/data/shared/exercise-search";
+import { findSimilarExercises } from "@/lib/data/shared/exercise-similar";
+import { useOnline } from "@/pwa/use-online";
+import {
+  FILTER_CATEGORIES,
+  FILTER_EQUIPMENT,
+  PAGE_SIZE,
+  clampName,
+  compareByDisplay,
+  isFilterCategory,
+  isMine,
+  type ExerciseRow,
+  type FilterCategory,
+  type Locale,
+} from "./exercise-logic";
 import { ExerciseName } from "./exercise-name";
 import { useFlash } from "./flash";
-import { EXERCISE_EDIT_HREF, markInApp, setEditExerciseId } from "./in-app-nav";
+import { EXERCISE_EDIT_HREF, markInApp, setDuplicateExerciseSource, setEditExerciseId } from "./in-app-nav";
 import { BottomBar, CatState, PrimaryLink, Skeleton, SubPageHeader } from "./shared";
 import { useCatalogStore } from "./store";
 
@@ -25,24 +38,30 @@ const VERY_SLOW_MS = 2000;
 
 const ROW = "flex min-h-14 w-full cursor-pointer items-center gap-3 border-b border-line py-2 text-left no-underline";
 
-/** อ่านคำค้น/หมวดจาก URL ของจอนี้ (เก็บไว้ใน URL ให้กลับจากฟอร์มแล้วอยู่ที่เดิม) */
-function readUrl(): { q: string; category: Category | null } {
+/** อ่านคำค้น/หมวด/อุปกรณ์จาก URL ของจอนี้ (เก็บไว้ใน URL ให้กลับจากฟอร์มแล้วอยู่ที่เดิม) */
+function readUrl(): { q: string; category: FilterCategory | null; equipment: Equipment | null } {
   const p = new URLSearchParams(window.location.search);
   const c = p.get("category");
-  return { q: p.get("q") ?? "", category: c && isCategory(c) ? c : null };
+  const eq = p.get("equipment");
+  return {
+    q: p.get("q") ?? "",
+    category: c && isFilterCategory(c) ? c : null,
+    equipment: eq && isEquipment(eq) ? eq : null,
+  };
 }
 
-function writeUrl(q: string, category: Category | null): void {
+function writeUrl(q: string, category: FilterCategory | null, equipment: Equipment | null): void {
   const p = new URLSearchParams();
   if (q) p.set("q", q);
   if (category) p.set("category", category);
+  if (equipment) p.set("equipment", equipment);
   const qs = p.toString();
   window.history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname);
 }
 
 /**
- * ฉัน › ท่าออกกำลังกาย (R2 · UX 12.4): ค้นคลัง + ท่าของฉัน · ชิปหมวด · สร้าง/แก้
- * คลังอยู่ในเครื่อง (R3a) ค้นด้วย exercise-search.ts · สร้าง/แก้ได้ตอนออฟไลน์ (เข้าคิว)
+ * ฉัน › ท่าออกกำลังกาย (R2 + CR5 · UX 14): ค้นคลัง + ท่าของฉัน · Filter 2 แถว (กล้ามเนื้อ + อุปกรณ์) · MuscleMap · Duplicate · Auto-Swap
+ * คลังอยู่ในเครื่อง ค้นด้วย exercise-search.ts ออฟไลน์ 100% · สร้าง/แก้/ลบได้ตอนออฟไลน์ (เข้าคิว)
  */
 export function ExercisesScreen() {
   const t = useTranslations();
@@ -52,7 +71,8 @@ export function ExercisesScreen() {
   const [flashNode] = useFlash(true);
 
   const [q, setQ] = useState("");
-  const [category, setCategory] = useState<Category | null>(null);
+  const [category, setCategory] = useState<FilterCategory | null>(null);
+  const [equipment, setEquipment] = useState<Equipment | null>(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [showArchived, setShowArchived] = useState(false);
   const [detail, setDetail] = useState<ExerciseRow | null>(null);
@@ -66,14 +86,16 @@ export function ExercisesScreen() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setQ(u.q);
     setCategory(u.category);
+    setEquipment(u.equipment);
     if (window.matchMedia?.("(hover: hover) and (pointer: fine)").matches) searchRef.current?.focus();
   }, []);
 
-  function update(nextQ: string, nextCategory: Category | null) {
+  function update(nextQ: string, nextCategory: FilterCategory | null, nextEquipment: Equipment | null) {
     setQ(nextQ);
     setCategory(nextCategory);
+    setEquipment(nextEquipment);
     setLimit(PAGE_SIZE);
-    writeUrl(nextQ, nextCategory);
+    writeUrl(nextQ, nextCategory, nextEquipment);
   }
 
   const catalogReady = catalog.status === "ready" && catalog.data !== null;
@@ -87,16 +109,13 @@ export function ExercisesScreen() {
   const all = useMemo(() => [...mine, ...library], [mine, library]);
 
   const hasQuery = normalizeQuery(q) !== "";
-  const browsing = !hasQuery && category === null;
+  const hasFilters = category !== null || equipment !== null;
+  const browsing = !hasQuery && !hasFilters;
 
   const results = useMemo(() => {
     if (!ready || browsing) return [];
-    if (hasQuery) return searchExercises(all, q, { category });
-    return sortForBrowse(
-      all.filter((e) => !e.archived_at && e.category === category),
-      locale,
-    );
-  }, [ready, browsing, hasQuery, all, q, category, locale]);
+    return searchExercises(all, hasQuery ? q : "", { category, equipment });
+  }, [ready, browsing, hasQuery, all, q, category, equipment]);
 
   const myActive = useMemo(() => mine.filter((e) => !e.archived_at).sort((a, b) => compareByDisplay(a, b, locale)), [mine, locale]);
   const myArchived = useMemo(() => mine.filter((e) => e.archived_at).sort((a, b) => compareByDisplay(a, b, locale)), [mine, locale]);
@@ -110,10 +129,13 @@ export function ExercisesScreen() {
     const name = clampName(q);
     if (name) p.set("name", name);
     if (category) p.set("category", category);
+    if (equipment) p.set("equipment", equipment);
     const s = p.toString();
     return s ? `#${s}` : "";
   })()}`;
-  const catLabel = (c: Category) => t(`exercise.category.${c}`);
+  const catLabel = (c: FilterCategory) => t(`exercise.category.${c}`);
+  const eqLabel = (e: Equipment) => t(`exercise.equipment.${e}`);
+  const filterTitle = [category ? catLabel(category) : null, equipment ? eqLabel(equipment) : null].filter(Boolean).join(" · ");
 
   // ---- สถานะทั้งจอ ----
   if (!ready && !online) {
@@ -144,12 +166,19 @@ export function ExercisesScreen() {
     <div className="flex flex-col gap-4 pb-32">
       <SubPageHeader title={t("exercises.title")} />
 
-      <SearchField inputRef={searchRef} value={q} onChange={(v) => update(v, category)} />
+      <SearchField inputRef={searchRef} value={q} onChange={(v) => update(v, category, equipment)} />
 
-      {/* ชิปหมวด: มีคำค้นแต่ยังไม่เลือกชิป = ซ่อน (ผลเต็มจอ) · เลือกแล้วแสดงต่อ */}
-      {!(hasQuery && category === null) ? (
-        <CategoryChips selected={category} onSelect={(c) => update(q, c)} label={t("exercises.categories")} labelOf={catLabel} />
-      ) : null}
+      {/* Filter Chips 2 แถว (CR5 D2): แถว 1 หมวด/กล้ามเนื้อ (รวม ก้น) · แถว 2 อุปกรณ์ (รวม สมิธ) — คงอยู่ขณะค้นหาให้กรองร่วมกันได้ด้วยมือเดียว */}
+      <div className="flex flex-col gap-1.5">
+        <CategoryChips selected={category} onSelect={(c) => update(q, c, equipment)} label={t("exercises.categories")} labelOf={catLabel} />
+        <EquipmentChips
+          selected={equipment}
+          onSelect={(e) => update(q, category, e)}
+          label={t("exercises.equipmentFilter")}
+          allLabel={t("exercise.equipment.all")}
+          labelOf={eqLabel}
+        />
+      </div>
 
       {pending ? (
         <div>
@@ -171,6 +200,7 @@ export function ExercisesScreen() {
                 {myActive.map((e) => (
                   <li key={e.id}>
                     <Link href={EXERCISE_EDIT_HREF} onClick={() => setEditExerciseId(e.id)} className={ROW}>
+                      <MuscleMap primary={e.primary_muscles} secondary={e.secondary_muscles} category={e.category} variant="list" size={40} className="flex-none" />
                       <ExerciseName exercise={e} className="flex-1" />
                     </Link>
                   </li>
@@ -178,6 +208,7 @@ export function ExercisesScreen() {
               </ul>
             )}
           </section>
+          {/* Legacy archived (CR5 D7): แสดงเฉพาะเมื่อมีแถวที่เคยเก็บเข้ากรุไว้เดิม */}
           {myArchived.length > 0 ? (
             <section className="flex flex-col">
               <button
@@ -186,7 +217,7 @@ export function ExercisesScreen() {
                 onClick={() => setShowArchived((v) => !v)}
                 className="flex min-h-14 w-full cursor-pointer items-center justify-between border-b border-line py-2 text-left text-body text-ink-3"
               >
-                {t("exercises.archived", { count: myArchived.length })}
+                {t("exercises.legacyArchived", { count: myArchived.length })}
                 <Icon name="down" size={20} className={showArchived ? "rotate-180" : ""} />
               </button>
               {showArchived ? (
@@ -194,6 +225,7 @@ export function ExercisesScreen() {
                   {myArchived.map((e) => (
                     <li key={e.id}>
                       <Link href={EXERCISE_EDIT_HREF} onClick={() => setEditExerciseId(e.id)} className={ROW}>
+                        <MuscleMap primary={e.primary_muscles} secondary={e.secondary_muscles} category={e.category} variant="list" size={40} className="flex-none" />
                         <ExerciseName exercise={e} muted className="flex-1" />
                       </Link>
                     </li>
@@ -207,16 +239,18 @@ export function ExercisesScreen() {
 
       {ready && !browsing && results.length > 0 ? (
         <section className="flex flex-col" aria-label={hasQuery ? t("exercises.title") : undefined}>
-          {category && !hasQuery ? <h2 className="text-section">{t("exercises.categoryCount", { category: catLabel(category), count: results.length })}</h2> : null}
+          {hasFilters && !hasQuery ? <h2 className="text-section">{t("exercises.categoryCount", { category: filterTitle, count: results.length })}</h2> : null}
           <ul className="m-0 flex list-none flex-col p-0">
             {shown.map((e) => (
               <li key={e.id}>
                 {isMine(e) ? (
                   <Link href={EXERCISE_EDIT_HREF} onClick={() => setEditExerciseId(e.id)} className={ROW}>
+                    <MuscleMap primary={e.primary_muscles} secondary={e.secondary_muscles} category={e.category} variant="list" size={40} className="flex-none" />
                     <ExerciseName exercise={e} className="flex-1" />
                   </Link>
                 ) : (
                   <button type="button" className={ROW} onClick={() => setDetail(e)}>
+                    <MuscleMap primary={e.primary_muscles} secondary={e.secondary_muscles} category={e.category} variant="list" size={40} className="flex-none" />
                     <ExerciseName exercise={e} className="flex-1" />
                   </button>
                 )}
@@ -248,12 +282,14 @@ export function ExercisesScreen() {
       {noResults ? (
         <section className="flex flex-col items-center gap-2 pt-6 text-center">
           <p role="status" className="max-w-full break-words text-section text-ink">
-            {category && hasQuery ? t("exercises.noMatchIn", { q: clampName(q), category: catLabel(category) }) : hasQuery ? t("exercises.noMatch", { q: clampName(q) }) : t("exercises.noMatch", { q: "" })}
+            {hasQuery && hasFilters
+              ? t("exercises.noMatchIn", { q: clampName(q), category: filterTitle })
+              : hasQuery
+                ? t("exercises.noMatch", { q: clampName(q) })
+                : t("exercises.noFilterMatch")}
           </p>
           {hasQuery ? <p className="text-body text-ink-2">{t("exercises.noMatchHint")}</p> : null}
-          {category ? (
-            <TextButton onClick={() => update(q, null)}>{t("exercises.searchAll")}</TextButton>
-          ) : null}
+          {hasFilters ? <TextButton onClick={() => update(q, null, null)}>{t("exercises.clearFilters")}</TextButton> : null}
         </section>
       ) : null}
 
@@ -276,7 +312,7 @@ export function ExercisesScreen() {
         </BottomBar>
       ) : null}
 
-      {detail ? <DetailSheet exercise={detail} onClose={() => setDetail(null)} /> : null}
+      {detail ? <DetailSheet key={detail.id} exercise={detail} all={all} onSelect={setDetail} onClose={() => setDetail(null)} /> : null}
       {flashNode}
     </div>
   );
@@ -322,15 +358,25 @@ export function SearchField({ value, onChange, inputRef }: { value: string; onCh
   );
 }
 
-export function CategoryChips({ selected, onSelect, label, labelOf }: { selected: Category | null; onSelect: (c: Category | null) => void; label: string; labelOf: (c: Category) => string }) {
+export function CategoryChips({
+  selected,
+  onSelect,
+  label,
+  labelOf,
+}: {
+  selected: FilterCategory | null;
+  onSelect: (c: FilterCategory | null) => void;
+  label: string;
+  labelOf: (c: FilterCategory) => string;
+}) {
   const box = useRef<HTMLDivElement>(null);
   // ชิปที่เลือกต้องเลื่อนให้เห็นเสมอ
   useEffect(() => {
-    box.current?.querySelector<HTMLElement>("[aria-pressed='true']")?.scrollIntoView?.({ inline: "center", block: "nearest" });
+    if (selected) box.current?.querySelector<HTMLElement>("[aria-pressed='true']")?.scrollIntoView?.({ inline: "center", block: "nearest" });
   }, [selected]);
   return (
-    <div ref={box} role="group" aria-label={label} className="-mx-5 flex gap-2 overflow-x-auto px-5 py-1">
-      {CATEGORIES.map((c) => (
+    <div ref={box} role="group" aria-label={label} className="-mx-5 flex gap-2 overflow-x-auto px-5 py-0.5">
+      {FILTER_CATEGORIES.map((c) => (
         <Chip key={c} pressed={selected === c} onClick={() => onSelect(selected === c ? null : c)}>
           {labelOf(c)}
         </Chip>
@@ -339,24 +385,123 @@ export function CategoryChips({ selected, onSelect, label, labelOf }: { selected
   );
 }
 
-/** แผ่นรายละเอียดท่าคลัง — อ่านอย่างเดียว ไม่มีรูป/วิธีทำท่า (D1) · ใช้ได้ตอนออฟไลน์ */
-function DetailSheet({ exercise, onClose }: { exercise: ExerciseRow; onClose: () => void }) {
+/** แถวชิปอุปกรณ์ (CR5 D2): ทั้งหมด + 9 อุปกรณ์เรียงตามความถี่ยิมพาณิชย์ · แตะซ้ำหรือแตะ ทั้งหมด = ล้างตัวกรอง */
+export function EquipmentChips({
+  selected,
+  onSelect,
+  label,
+  allLabel,
+  labelOf,
+}: {
+  selected: Equipment | null;
+  onSelect: (e: Equipment | null) => void;
+  label: string;
+  allLabel: string;
+  labelOf: (e: Equipment) => string;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (selected) box.current?.querySelector<HTMLElement>("[aria-pressed='true']")?.scrollIntoView?.({ inline: "center", block: "nearest" });
+  }, [selected]);
+  return (
+    <div ref={box} role="group" aria-label={label} className="-mx-5 flex gap-2 overflow-x-auto px-5 py-0.5">
+      <Chip pressed={selected === null} onClick={() => onSelect(null)}>
+        {allLabel}
+      </Chip>
+      {FILTER_EQUIPMENT.map((e) => (
+        <Chip key={e} pressed={selected === e} onClick={() => onSelect(selected === e ? null : e)}>
+          {labelOf(e)}
+        </Chip>
+      ))}
+    </div>
+  );
+}
+
+/** แผ่นรายละเอียดท่า (CR5 D6/D8): MuscleMap detail + กล้ามเนื้อ/อุปกรณ์ + คัดลอกเป็นท่าใหม่ + ท่าทดแทนที่คล้ายกัน (ออฟไลน์ 100%) */
+function DetailSheet({ exercise, all, onSelect, onClose }: { exercise: ExerciseRow; all: readonly ExerciseRow[]; onSelect: (next: ExerciseRow) => void; onClose: () => void }) {
   const t = useTranslations();
   const titleId = useId();
   const parts = [t(`exercise.track.${exercise.track_type}`)];
   if (exercise.load_mode !== "external") parts.push(t(`exercise.load.${exercise.load_mode as "bodyweight_plus" | "assisted"}`));
   if (exercise.is_unilateral) parts.push(t("exercise.unilateral"));
+
+  const primaryList = (exercise.primary_muscles ?? []).filter((m): m is Muscle => isMuscle(m));
+  const secondaryList = (exercise.secondary_muscles ?? []).filter((m): m is Muscle => isMuscle(m));
+  const primaryLabels = primaryList.map((m) => t(`exercise.muscle.${m}`));
+  const secondaryLabels = secondaryList.map((m) => t(`exercise.muscle.${m}`));
+  const muscleMapSummary = primaryLabels.length > 0 ? primaryLabels.join(", ") : t(`exercise.category.${exercise.category as Category}`);
+  const similar = useMemo(() => findSimilarExercises(all, exercise, 6), [all, exercise]);
+
   return (
     <Sheet titleId={titleId} onClose={onClose}>
       <h2 id={titleId} className="text-section">
         <ExerciseName exercise={exercise} />
       </h2>
+
+      {/* MuscleMap detail (จุดส้มเดียวของแผ่น · คู่ป้ายข้อความไม่สื่อด้วยสีอย่างเดียว) */}
+      <div className="flex flex-col items-center gap-2 rounded-card border border-line bg-paper-2 p-4">
+        <MuscleMap
+          primary={primaryList}
+          secondary={secondaryList}
+          category={exercise.category}
+          variant="detail"
+          size={156}
+          label={t("exercises.muscleMapLabel", { muscles: muscleMapSummary })}
+        />
+        {primaryLabels.length > 0 || secondaryLabels.length > 0 ? (
+          <div className="flex w-full flex-col gap-0.5 text-center">
+            {primaryLabels.length > 0 ? (
+              <p className="text-caption font-medium text-ink">
+                {t("exercises.primaryMuscles")}: {primaryLabels.join(", ")}
+              </p>
+            ) : null}
+            {secondaryLabels.length > 0 ? (
+              <p className="text-caption text-ink-3">
+                {t("exercises.secondaryMuscles")}: {secondaryLabels.join(", ")}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
       <dl className="m-0 flex flex-col">
         <Fact label={t("exercises.detail.category")} value={t(`exercise.category.${exercise.category as Category}`)} />
-        <Fact label={t("exercises.detail.equipment")} value={exercise.equipment ? t(`exercise.equipment.${exercise.equipment as "barbell"}`) : t("exercise.equipment.none")} />
+        <Fact label={t("exercises.detail.equipment")} value={exercise.equipment && isEquipment(exercise.equipment) ? t(`exercise.equipment.${exercise.equipment}`) : t("exercise.equipment.none")} />
         <Fact label={t("exercises.detail.track")} value={parts.join(" · ")} />
       </dl>
-      <p className="text-caption text-ink-3">{t("exercises.detail.source")}</p>
+
+      {/* คัดลอกเป็นท่าใหม่ (Duplicate · CR5 D5) */}
+      <Link
+        href={`/me/exercises/new#duplicate=${exercise.id}`}
+        onClick={() => {
+          markInApp();
+          setDuplicateExerciseSource(exercise);
+        }}
+        className="inline-flex min-h-13 w-full items-center justify-center gap-2 rounded-hand border border-line bg-paper-2 px-5 text-body font-medium text-ink no-underline transition-[transform,opacity,background-color] duration-150 active:scale-[0.985] active:bg-surface-2"
+      >
+        <Icon name="copy" size={18} />
+        {t("exercises.duplicate")}
+      </Link>
+
+      {/* ท่าทดแทนที่คล้ายกัน (Auto-Swap · CR5 D6 · แถวรายการใช้ variant="list" ห้ามใช้สีส้ม) */}
+      {similar.length > 0 ? (
+        <section className="flex flex-col gap-1 pt-1" aria-label={t("exercises.similar.title")}>
+          <h3 className="text-caption font-medium text-ink-3">{t("exercises.similar.title")}</h3>
+          <ul className="m-0 flex list-none flex-col p-0">
+            {similar.map((s) => (
+              <li key={s.id}>
+                <button type="button" className={ROW} onClick={() => onSelect(s)}>
+                  <MuscleMap primary={s.primary_muscles} secondary={s.secondary_muscles} category={s.category} variant="list" size={40} className="flex-none" />
+                  <ExerciseName exercise={s} className="flex-1" />
+                  {s.equipment && isEquipment(s.equipment) ? <span className="flex-none text-caption text-ink-3">{t(`exercise.equipment.${s.equipment}`)}</span> : null}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {!isMine(exercise) ? <p className="text-caption text-ink-3">{t("exercises.detail.source")}</p> : null}
       <Button data-autofocus onClick={onClose}>
         {t("exercises.detail.close")}
       </Button>

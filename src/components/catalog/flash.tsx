@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { getLocalView, writeEntity } from "@/lib/offline/client";
 
-export type FlashKey = "saved" | "archived" | "unarchived" | "deleted" | "added" | "actionFailed";
+export type FlashKey = "saved" | "duplicated" | "archived" | "unarchived" | "deleted" | "added" | "actionFailed";
 /** undo ที่ข้ามหน้าได้ต้องเก็บเป็นข้อมูล (ออฟไลน์แตะแท็บ = โหลดทั้งหน้า · ADR 0005 กติกา 6) — ชนิดที่รู้จักอยู่ใน runUndo */
 export type UndoAction = { type: "unarchiveExercise"; id: string };
 /** undo รับ show ของหน้าที่แสดงข้อความอยู่ (ฟอร์มปิดไปแล้ว) ไว้แจ้งผลตอนเลิกทำไม่สำเร็จ */

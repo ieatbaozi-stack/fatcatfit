@@ -54,11 +54,11 @@ describe("กฎสถานที่ (D7)", () => {
     expect(isDuplicatePlace("home gym", list, "a")).toBe(false);
     expect(isDuplicatePlace("  ", list, null)).toBe(false);
   });
-  it("ชื่อ 1–60 ตัว", () => {
+  it("ชื่อ 1–80 ตัว (CR5 D3)", () => {
     expect(placeNameValid("")).toBe(false);
     expect(placeNameValid("a")).toBe(true);
-    expect(placeNameValid("ก".repeat(60))).toBe(true);
-    expect(placeNameValid("ก".repeat(61))).toBe(false);
+    expect(placeNameValid("ก".repeat(80))).toBe(true);
+    expect(placeNameValid("ก".repeat(81))).toBe(false);
   });
   it("archivedPlaces เรียงตามชื่อ", () => {
     expect(archivedPlaces([p("b", { archived_at: ARCHIVED }), p("a", { archived_at: ARCHIVED }), p("c")]).map((x) => x.id)).toEqual(["a", "b"]);

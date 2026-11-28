@@ -126,13 +126,13 @@ describe("PlaceChip (หน้าหลัก)", () => {
 });
 
 describe("PlacesScreen", () => {
-  it("รายการที่ไม่อยู่ในกรุ + ใช้ล่าสุดที่แถวปัจจุบัน + ในกรุพับไว้ · เอาออกจากกรุเข้าคิวทั้งแถว", async () => {
+  it("รายการที่ไม่อยู่ในกรุ + ใช้ล่าสุดที่แถวปัจจุบัน + ที่เก็บเข้ากรุไว้เดิมพับไว้ · เอาออกจากกรุเข้าคิวทั้งแถว", async () => {
     await open([HOME(), GYM(), place(ID_C, "Old gym", { archived_at: "2026-02-02T00:00:00.000Z" })]);
     renderWithIntl(<PlacesScreen />);
     expect(await screen.findByText("Home")).toBeTruthy();
     expect(screen.getByText("ใช้ล่าสุด")).toBeTruthy();
     expect(screen.queryByText("Old gym")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "ในกรุ · 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "ที่เก็บเข้ากรุไว้เดิม · 1" }));
     expect(screen.getByText("Old gym")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "เอาออกจากกรุ" }));
     await waitFor(() => expect(ops()).toHaveLength(1));
@@ -144,7 +144,7 @@ describe("PlacesScreen", () => {
     const full = Array.from({ length: 30 }, (_, i) => place(`00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, `P${i}`));
     await open([...full, place(ID_C, "Old gym", { archived_at: "2026-02-02T00:00:00.000Z" })]);
     renderWithIntl(<PlacesScreen />);
-    fireEvent.click(await screen.findByRole("button", { name: "ในกรุ · 1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "ที่เก็บเข้ากรุไว้เดิม · 1" }));
     fireEvent.click(screen.getByRole("button", { name: "เอาออกจากกรุ" }));
     expect(await screen.findAllByText("ครบ 30 แห่งแล้ว")).not.toHaveLength(0);
     expect(ops()).toHaveLength(0);
@@ -167,17 +167,13 @@ describe("PlacesScreen", () => {
     expect(screen.getByText("Gym 2")).toBeTruthy();
   });
 
-  it("เก็บเข้ากรุทำทันที · เหลือแห่งเดียว = ปิด + ข้อความ ", async () => {
-    await open();
+  it("CR5 D7: สถานที่ใช้งานอยู่ไม่มีปุ่มเก็บเข้ากรุ · เหลือแห่งเดียวปุ่มลบปิด + ข้อความ", async () => {
+    await open([HOME()]);
     renderWithIntl(<PlacesScreen />);
-    fireEvent.click(await screen.findByText("Office gym"));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "เก็บเข้ากรุ" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(String(ops()[0].data?.archived_at)).toMatch(/^\d{4}-/);
-    expect(await screen.findByText("เก็บเข้ากรุแล้ว")).toBeTruthy();
-    fireEvent.click(screen.getByText("Home"));
+    fireEvent.click(await screen.findByText("Home"));
     const dialog = screen.getByRole("dialog", { name: "แก้สถานที่" });
-    expect((within(dialog).getByRole("button", { name: "เก็บเข้ากรุ" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(dialog).queryByRole("button", { name: "เก็บเข้ากรุ" })).toBeNull();
+    expect((within(dialog).getByRole("button", { name: "ลบสถานที่นี้" }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(dialog).getByText("ต้องมีสถานที่อย่างน้อย 1 แห่ง")).toBeTruthy();
   });
 
@@ -222,25 +218,30 @@ describe("PlacesScreen", () => {
   });
 });
 
-describe("D8 · สถานที่ที่มีเซสชัน", () => {
-  it("has_sessions จากเซิร์ฟเวอร์ = ไม่มีปุ่มลบ มีบรรทัดอธิบาย · เก็บเข้ากรุยังได้", async () => {
+describe("CR5 D7 · Soft Delete สถานที่ที่มีเซสชัน", () => {
+  it("has_sessions จากเซิร์ฟเวอร์ = กดลบได้ (Soft Delete) ไม่มีปุ่มเก็บเข้ากรุ", async () => {
     await open([HOME(), place(ID_B, "Office gym", { has_sessions: true })]);
     renderWithIntl(<PlacesScreen />);
     fireEvent.click(await screen.findByText("Office gym"));
     const dialog = screen.getByRole("dialog", { name: "แก้สถานที่" });
-    expect(within(dialog).queryByRole("button", { name: "ลบสถานที่นี้" })).toBeNull();
-    expect(within(dialog).getByText("สถานที่นี้มีเซสชันแล้ว ลบไม่ได้ · เก็บเข้ากรุแทนได้")).toBeTruthy();
-    expect((within(dialog).getByRole("button", { name: "เก็บเข้ากรุ" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(within(dialog).queryByRole("button", { name: "เก็บเข้ากรุ" })).toBeNull();
+    const delBtn = within(dialog).getByRole("button", { name: "ลบสถานที่นี้" }) as HTMLButtonElement;
+    expect(delBtn.disabled).toBe(false);
+    fireEvent.click(delBtn);
+    const confirm = screen.getByRole("dialog", { name: 'ลบ "Office gym"?' });
+    expect(within(confirm).getByText(/ประวัติการฝึกเก่าที่เคยบันทึกไว้จะยังคงอยู่/)).toBeTruthy();
+    fireEvent.click(within(confirm).getByRole("button", { name: "ลบ" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(ops()[0]).toMatchObject({ entity: "place", id: ID_B, action: "delete", data: null });
   });
 
-  it("สถานที่ของเซสชันที่เล่นอยู่ = ไม่มีปุ่มลบ · เก็บเข้ากรุปิด + 'กำลังเล่นที่นี่อยู่'", async () => {
+  it("สถานที่ของเซสชันที่เล่นอยู่ = ปุ่มลบปิด + 'กำลังเล่นที่นี่อยู่ · จบเซสชันก่อน'", async () => {
     await open();
     await applySessionChange({ draft: newSessionDraft({ id: "22222222-2222-4222-8222-222222222222", placeId: ID_B, placeName: "Office gym", now: Date.now() }), writes: [] });
     renderWithIntl(<PlacesScreen />);
     fireEvent.click(await screen.findByText("Office gym"));
     const dialog = screen.getByRole("dialog", { name: "แก้สถานที่" });
-    expect(within(dialog).queryByRole("button", { name: "ลบสถานที่นี้" })).toBeNull();
-    expect((within(dialog).getByRole("button", { name: "เก็บเข้ากรุ" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(dialog).getByRole("button", { name: "ลบสถานที่นี้" }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(dialog).getByText("กำลังเล่นที่นี่อยู่ · จบเซสชันก่อน")).toBeTruthy();
   });
 });
@@ -339,7 +340,7 @@ describe("CR3 · ลบสถานที่", () => {
     fireEvent.click(await screen.findByText("Office gym"));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "ลบสถานที่นี้" }));
     const confirm = screen.getByRole("dialog", { name: 'ลบ "Office gym"?' });
-    expect(within(confirm).getByText(/ลบแล้วกู้คืนไม่ได้/)).toBeTruthy();
+    expect(within(confirm).getByText(/ประวัติการฝึกเก่าที่เคยบันทึกไว้จะยังคงอยู่/)).toBeTruthy();
     expect(document.activeElement).toBe(within(confirm).getByRole("button", { name: "ยกเลิก" }));
     expect(ops()).toHaveLength(0);
     fireEvent.click(within(confirm).getByRole("button", { name: "ลบ" }));

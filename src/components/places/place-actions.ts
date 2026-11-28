@@ -33,7 +33,7 @@ export async function writePlace(id: string, base: WirePlace | null, patch: Patc
 export const addPlace = (id: string, name: string, opts: { select: boolean; mapUrl?: string | null }): Promise<PlaceResult> =>
   writePlace(id, null, { name, ...(opts.select ? { lastUsedAt: new Date().toISOString() } : {}), ...(opts.mapUrl ? { mapUrl: opts.mapUrl } : {}) }, opts.select ? "select" : "create");
 
-/** ลบสถานที่ — ผู้เรียกไม่เสนอปุ่มถ้ามีเซสชันแล้ว (เซิร์ฟเวอร์ปฏิเสธ `place_has_history` ด้วย) · แห่งสุดท้าย = เซิร์ฟเวอร์ปฏิเสธ */
+/** ลบสถานที่ (CR5 D7 Soft Delete มาตรฐานเดียว): ลบได้แม้มีเซสชันเก่า · ห้ามลบแห่งสุดท้าย (`invalid`) หรือที่ของเซสชันที่กำลังเล่นอยู่ (`place_in_active_session`) */
 export async function deletePlace(place: WirePlace): Promise<PlaceResult> {
   const r = await deleteEntity("place", place.id, { display: { place_name: place.name, intent: "delete" } });
   return r.ok ? { ok: true } : { ok: false, reason: "failed" };

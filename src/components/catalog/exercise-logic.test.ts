@@ -2,16 +2,22 @@ import { describe, expect, it } from "vitest";
 import { exerciseDataSchema } from "@/lib/data/shared/sync";
 import {
   EMPTY_FORM,
+  FILTER_CATEGORIES,
+  FILTER_EQUIPMENT,
   clampName,
   displayNames,
+  duplicateValuesOf,
   exerciseHasHistory,
   hasDuplicateName,
+  inferQuickCreateDefaults,
   isDirty,
+  isFilterCategory,
   isFormValid,
   showsLoadMode,
   showsUnilateral,
   sortForBrowse,
   toPushData,
+  valuesOf,
   withTrack,
   type ExerciseRow,
 } from "./exercise-logic";
@@ -66,9 +72,99 @@ describe("sortForBrowse", () => {
 });
 
 describe("clampName", () => {
-  it("ตัดช่องว่างหัวท้าย และไม่เกิน 60 ตัว", () => {
+  it("ตัดช่องว่างหัวท้าย และไม่เกิน 80 ตัว (CR5 D3)", () => {
     expect(clampName("  bench  ")).toBe("bench");
-    expect(Array.from(clampName("ก".repeat(80))).length).toBe(60);
+    expect(Array.from(clampName("ก".repeat(100))).length).toBe(80);
+  });
+});
+
+describe("Filter 2 แถว (CR5 D2)", () => {
+  it("FILTER_CATEGORIES มี 12 หมวด โดยแทรก glutes หลัง legs และ FILTER_EQUIPMENT มี 9 อุปกรณ์รวม smith_machine", () => {
+    expect(FILTER_CATEGORIES).toHaveLength(12);
+    expect(FILTER_CATEGORIES.indexOf("glutes")).toBe(FILTER_CATEGORIES.indexOf("legs") + 1);
+    expect(isFilterCategory("glutes")).toBe(true);
+    expect(isFilterCategory("chest")).toBe(true);
+    expect(isFilterCategory("nope")).toBe(false);
+    expect(FILTER_EQUIPMENT).toHaveLength(9);
+    expect(FILTER_EQUIPMENT).toContain("smith_machine");
+    expect(FILTER_EQUIPMENT[0]).toBe("machine");
+  });
+});
+
+describe("inferQuickCreateDefaults (CR5 D5)", () => {
+  it("glutes แมปเป็น category legs + primary_muscles [glutes] ผ่าน DB CHECK", () => {
+    const d = inferQuickCreateDefaults("Hip Thrust", "smith_machine", "glutes");
+    expect(d).toEqual({
+      category: "legs",
+      primary_muscles: ["glutes"],
+      track_type: "weight_reps",
+      load_mode: "external",
+      default_unit: "kg",
+    });
+  });
+
+  it("bodyweight + pull-up / chin-up / dip → weight_reps / bodyweight_plus · ท่า bodyweight อื่น → reps_only", () => {
+    expect(inferQuickCreateDefaults("Weighted Pull-Up", "bodyweight", "back")).toMatchObject({
+      track_type: "weight_reps",
+      load_mode: "bodyweight_plus",
+      default_unit: null,
+    });
+    expect(inferQuickCreateDefaults("Chin up", "bodyweight", "back")).toMatchObject({
+      track_type: "weight_reps",
+      load_mode: "bodyweight_plus",
+    });
+    expect(inferQuickCreateDefaults("Ring Dip", "bodyweight", "chest")).toMatchObject({
+      track_type: "weight_reps",
+      load_mode: "bodyweight_plus",
+    });
+    expect(inferQuickCreateDefaults("ดึงข้อ", "bodyweight", "back")).toMatchObject({
+      track_type: "weight_reps",
+      load_mode: "bodyweight_plus",
+    });
+    expect(inferQuickCreateDefaults("Push-Up", "bodyweight", "chest")).toMatchObject({
+      track_type: "reps_only",
+      load_mode: "external",
+      default_unit: null,
+    });
+  });
+
+  it("cardio / sport / mobility → duration · อุปกรณ์อื่น → weight_reps + default_unit ตามอุปกรณ์", () => {
+    for (const cat of ["cardio", "sport", "mobility"] as const) {
+      expect(inferQuickCreateDefaults("Test", "machine", cat)).toMatchObject({
+        category: cat,
+        track_type: "duration",
+        load_mode: "external",
+        default_unit: null,
+      });
+    }
+    expect(inferQuickCreateDefaults("DB Curl", "dumbbell", "arms").default_unit).toBe("lb");
+    expect(inferQuickCreateDefaults("V-Squat", "machine", "legs").default_unit).toBe("lb");
+    expect(inferQuickCreateDefaults("Bayesian Curl", "cable", "arms").default_unit).toBe("lb");
+    expect(inferQuickCreateDefaults("Back Squat", "barbell", "legs").default_unit).toBe("kg");
+    expect(inferQuickCreateDefaults("Smith Bench", "smith_machine", "chest").default_unit).toBe("kg");
+    expect(inferQuickCreateDefaults("KB Swing", "kettlebell", "legs").default_unit).toBeNull();
+    expect(inferQuickCreateDefaults("Band Pull", "band", "back").default_unit).toBeNull();
+  });
+
+  it("ผลจาก Quick-Create ผ่าน exerciseDataSchema ฝั่งเซิร์ฟเวอร์", () => {
+    const d = inferQuickCreateDefaults("Glute Bridge Machine", "machine", "glutes");
+    const push = toPushData({
+      ...EMPTY_FORM,
+      name: "Glute Bridge Machine",
+      category: d.category,
+      track: d.track_type,
+      loadMode: d.load_mode,
+      equipment: "machine",
+      primaryMuscles: d.primary_muscles,
+      defaultUnit: d.default_unit,
+    });
+    expect(exerciseDataSchema.safeParse(push).success).toBe(true);
+    expect(push).toMatchObject({
+      category: "legs",
+      primary_muscles: ["glutes"],
+      default_unit: "lb",
+      equipment: "machine",
+    });
   });
 });
 
@@ -88,12 +184,51 @@ describe("ฟอร์ม", () => {
     expect(showsLoadMode("weight_reps")).toBe(true);
     expect(showsLoadMode("duration")).toBe(false);
   });
-  it("บันทึกได้เมื่อมีชื่อ + หมวด + ชนิดการจด", () => {
+  it("บันทึกได้เมื่อมีชื่อ (1–80 ตัว) + หมวด + ชนิดการจด", () => {
     expect(isFormValid(EMPTY_FORM)).toBe(false);
     expect(isFormValid({ ...EMPTY_FORM, name: "x", category: "arms" })).toBe(false);
     expect(isFormValid({ ...EMPTY_FORM, name: "  ", category: "arms", track: "duration" })).toBe(false);
     expect(isFormValid({ ...EMPTY_FORM, name: "x", category: "arms", track: "duration" })).toBe(true);
-    expect(isFormValid({ ...EMPTY_FORM, name: "ก".repeat(61), category: "arms", track: "duration" })).toBe(false);
+    expect(isFormValid({ ...EMPTY_FORM, name: "ก".repeat(80), category: "arms", track: "duration" })).toBe(true);
+    expect(isFormValid({ ...EMPTY_FORM, name: "ก".repeat(81), category: "arms", track: "duration" })).toBe(false);
+  });
+  it("duplicateValuesOf คัดลอกค่า CR5 ครบและตั้ง parentExerciseId · toPushData ผ่าน zod", () => {
+    const src = lib({
+      id: "55555555-5555-5555-8555-555555555555",
+      name: "Squat (V-Squat Machine)",
+      category: "legs",
+      equipment: "machine",
+      movement_pattern: "squat",
+      primary_muscles: ["quadriceps", "glutes"],
+      secondary_muscles: ["hamstrings"],
+      default_unit: "lb",
+    });
+    const dup = duplicateValuesOf(src);
+    expect(dup).toMatchObject({
+      name: "Squat (V-Squat Machine)",
+      category: "legs",
+      equipment: "machine",
+      movementPattern: "squat",
+      primaryMuscles: ["quadriceps", "glutes"],
+      secondaryMuscles: ["hamstrings"],
+      defaultUnit: "lb",
+      parentExerciseId: "55555555-5555-5555-8555-555555555555",
+    });
+    const pushed = toPushData(dup);
+    expect(exerciseDataSchema.safeParse(pushed).success).toBe(true);
+    expect(pushed).toMatchObject({
+      movement_pattern: "squat",
+      primary_muscles: ["quadriceps", "glutes"],
+      secondary_muscles: ["hamstrings"],
+      default_unit: "lb",
+      parent_exercise_id: "55555555-5555-5555-8555-555555555555",
+    });
+    // valuesOf คงฟิลด์ CR5 เดิมตอนแก้ไขด้วย
+    expect(valuesOf({ ...src, parent_exercise_id: src.id })).toMatchObject({
+      movementPattern: "squat",
+      primaryMuscles: ["quadriceps", "glutes"],
+      parentExerciseId: src.id,
+    });
   });
   it("data ของ push ผ่าน zod ของเซิร์ฟเวอร์ และไม่มีช่องต้องห้าม", () => {
     for (const track of ["weight_reps", "reps_only", "duration", "distance_duration", "weight_duration", "incline_speed_duration"] as const) {

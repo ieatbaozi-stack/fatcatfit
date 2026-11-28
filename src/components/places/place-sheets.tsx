@@ -20,10 +20,23 @@ type Where = "save" | "archive" | "delete";
 const mapValueOf = (input: string): string | null => (input.trim() === "" ? null : normalizeMapUrl(input));
 
 /**
- * แผ่นแก้สถานที่ (จอ 78): ชื่อ · ลิงก์แผนที่ · บันทึก · เก็บเข้ากรุ/เอาออกจากกรุ · ลบ (CR3)
- * R3a: เขียนผ่านคิวในเครื่อง ใช้ได้ตอนออฟไลน์ · มีเซสชันแล้ว = ไม่มีปุ่มลบ (D8) · ที่ของเซสชันที่เล่นอยู่ = เก็บเข้ากรุไม่ได้ (UX 13.6)
+ * แผ่นแก้สถานที่ (จอ 78 · CR5 D7 Soft Delete มาตรฐานเดียว): ชื่อ · ลิงก์แผนที่ · บันทึก · ลบ (ลบได้แม้มีเซสชันเก่า)
+ * กติกาป้องกัน: ห้ามลบสถานที่ใช้งานแห่งสุดท้าย และห้ามลบสถานที่ของเซสชันที่กำลังเล่นอยู่ · แถวที่เคยเก็บเข้ากรุไว้เดิมกู้คืนได้
  */
-export function PlaceEditSheet({ place, places, hasSessions, isActive, onClose, onDone }: { place: WirePlace; places: readonly WirePlace[]; hasSessions: boolean; isActive: boolean; onClose: () => void; onDone: (key: FlashKey) => void }) {
+export function PlaceEditSheet({
+  place,
+  places,
+  isActive,
+  onClose,
+  onDone,
+}: {
+  place: WirePlace;
+  places: readonly WirePlace[];
+  hasSessions?: boolean;
+  isActive: boolean;
+  onClose: () => void;
+  onDone: (key: FlashKey) => void;
+}) {
   const t = useTranslations("places");
   const titleId = useId();
   const [name, setName] = useState(place.name);
@@ -36,16 +49,17 @@ export function PlaceEditSheet({ place, places, hasSessions, isActive, onClose, 
   const nameChanged = name.trim() !== place.name.trim();
   const mapChanged = mapUrl.trim() !== (place.map_url ?? "");
   const canSave = placeNameValid(name) && mapUrlOk(mapUrl) && (nameChanged || mapChanged) && !busy;
-  // เก็บเข้ากรุ/ลบที่ใช้งานแห่งสุดท้ายไม่ได้ (กติกาเดียวกัน) · ที่อยู่ในกรุลบได้เสมอ (ไม่กระทบจำนวนที่ใช้งาน)
+  // ลบที่ใช้งานแห่งสุดท้ายไม่ได้ · ที่อยู่ในกรุเดิมลบได้เสมอ (ไม่กระทบจำนวนที่ใช้งาน)
   const lastOne = !archived && !canArchive(places, place.id);
-  const archiveLocked = !archived && isActive;
+  const deleteBlocked = lastOne || isActive;
+  const full = atPlaceLimit(places);
   const duplicate = isDuplicatePlace(name, places, place.id);
 
   async function run(patch: { name?: string; archivedAt?: string | null; mapUrl?: string | null }, done: FlashKey, at: Where) {
     setBusy(true);
     setFailure(null);
     setWhere(at);
-    const r = await writePlace(place.id, place, patch);
+    const r = await writePlace(place.id, place, patch, at === "archive" ? "unarchive" : "edit");
     setBusy(false);
     if (r.ok) {
       onDone(done);
@@ -136,30 +150,32 @@ export function PlaceEditSheet({ place, places, hasSessions, isActive, onClose, 
             {t("saveFailed")}
           </p>
         ) : null}
+        {/* Legacy archived เท่านั้นที่แสดงปุ่ม "เอาออกจากกรุ" */}
+        {archived ? (
+          <>
+            <button
+              type="button"
+              disabled={busy || full}
+              onClick={() => void run({ archivedAt: null }, "unarchived", "archive")}
+              className="inline-flex min-h-11 w-fit cursor-pointer items-center text-body text-ink underline-hand disabled:cursor-not-allowed disabled:text-ink-3 disabled:no-underline"
+            >
+              {t("unarchive")}
+            </button>
+            {full ? <p className="text-caption text-ink-3">{t("limit")}</p> : null}
+          </>
+        ) : null}
         <button
           type="button"
-          disabled={busy || lastOne || archiveLocked}
-          onClick={() => void run({ archivedAt: archived ? null : new Date().toISOString() }, archived ? "unarchived" : "archived", "archive")}
-          className="inline-flex min-h-11 w-fit cursor-pointer items-center text-body text-ink underline-hand disabled:cursor-not-allowed disabled:text-ink-3 disabled:no-underline"
+          disabled={busy || deleteBlocked}
+          onClick={() => {
+            setFailure(null);
+            setConfirmDelete(true);
+          }}
+          className="inline-flex min-h-11 w-fit cursor-pointer items-center text-body text-warn underline-hand disabled:cursor-not-allowed disabled:text-ink-3 disabled:no-underline"
         >
-          {archived ? t("unarchive") : t("archive")}
+          {t("delete")}
         </button>
-        {archiveLocked ? <p className="text-caption text-ink-3">{t("activeLocked")}</p> : lastOne || !archived ? <p className="text-caption text-ink-3">{lastOne ? t("lastOne") : t("archiveHint")}</p> : null}
-        {hasSessions || isActive ? (
-          <p className="mt-2 text-caption text-ink-3">{t("historyNoDelete")}</p>
-        ) : (
-          <button
-            type="button"
-            disabled={busy || lastOne}
-            onClick={() => {
-              setFailure(null);
-              setConfirmDelete(true);
-            }}
-            className="mt-2 inline-flex min-h-11 w-fit cursor-pointer items-center text-body text-warn underline-hand disabled:cursor-not-allowed disabled:text-ink-3 disabled:no-underline"
-          >
-            {t("delete")}
-          </button>
-        )}
+        {isActive || lastOne ? <p className="text-caption text-ink-3">{t(isActive ? "activeLocked" : "lastOne")}</p> : null}
       </div>
     </Sheet>
   );
