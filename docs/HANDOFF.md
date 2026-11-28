@@ -4,21 +4,23 @@
 
 ## สถานะตอนนี้ (Lead อัปเดตเมื่อสถานะเปลี่ยน)
 
-- รุ่นล่าสุดบน production: **v0.5.2** (CR4/CR4.1 Studio Minimal + โหมดมืด Soft Charcoal · PR #22/#23 merged)
-- **รอ merge: R3a จดการออกกำลังกาย (`v0.6.0`)** บน branch `r3a-logging` (contract: [R3_LOGGING_CONTRACT.md](../R3_LOGGING_CONTRACT.md) · Antigravity รับช่วงปิดรอบแทน Claude Code ที่ติด usage limit · ตรวจผ่านครบและเปิด PR แล้ว)
-- ถัดไป: R3b (`v0.7.0` ประวัติ แก้ย้อนหลัง ตั้งหน่วย/เวลาพัก) → R4 เทมเพลต/ร่างกาย (`v0.8.0`) → R5 ความคืบหน้า (`v0.9.0`) → R6 พร้อมเปิดใช้
+- รุ่นล่าสุดบน production: **v0.6.0** (R3a จดการออกกำลังกาย + ออฟไลน์ + Studio Minimal / Soft Charcoal · PR #24 merged 2026-11-25 · CI + Release เขียวครบ)
+- **กำลังเตรียมเริ่ม CR5 (`v0.7.0`) คลังท่าอัปเกรด + Soft Delete มาตรฐาน** (ร่าง contract: [CR5_CATALOG_UPGRADE_CONTRACT.md](../CR5_CATALOG_UPGRADE_CONTRACT.md) · รอ boss อนุมัติ D0–D8)
+- ถัดไป: **CR6 (`v0.8.0`)** ปรับโฉมหน้าจด Active Workout (Strong/Hevy UX) + หน่วย `kg`/`lb` รายท่า → **R3b (`v0.9.0`)** แท็บประวัติ + แก้ย้อนหลัง + ตั้งค่าหน่วย/เวลาพัก → **R4 (`v0.10.0`)** เทมเพลต + ร่างกาย → **R5 (`v0.11.0`)** ความคืบหน้า → **R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
+- Thin wrappers ของ Antigravity subagents อยู่ที่ `.agents/agents/*.md` และตาราง routing อยู่ที่ [.agents/MODEL_ROUTING.md](../.agents/MODEL_ROUTING.md)
 
 ## งานที่ทำใน Antigravity ได้
 
-- แก้บั๊กเล็กที่ทำซ้ำได้ชัด ในหน้าจอที่ **merge เข้า main แล้ว** (welcome/สมัคร/OTP, หน้าฉัน, ออกโค้ดเชิญ, คลังท่า, สถานที่, เครดิต)
+- แก้บั๊กเล็กที่ทำซ้ำได้ชัด ในหน้าจอที่ **merge เข้า main แล้ว** (welcome/สมัคร/OTP, หน้าฉัน, ออกโค้ดเชิญ, คลังท่า, สถานที่, เครดิต, หน้าจด `/log`)
 - ปรับ UI เล็ก: ระยะห่าง สี ขนาดตัวอักษร การจัดวาง คำในปุ่ม/ข้อความ TH/EN — **ต้องตรง [DESIGN.md](design/DESIGN.md)** (ส้ม `#F9A03A` ใช้ไม่เกิน 1 จุดต่อจอ · ปุ่มแตะ ≥ 44px · คอนทราสต์ ≥ 4.5:1 · ฟอนต์ Noto Sans Thai / Gaegu เฉพาะอังกฤษ · ข้อความต้องมีทั้ง `messages/th.json` และ `messages/en.json`)
 - แก้คำผิด/ชื่อไทยของท่าใน `content/exercises/*.json` (ช่อง `name_th`, `search_terms` เท่านั้น · รัน `npm run catalog:check` ด้วย)
 - เอกสาร: แก้คำ อธิบายโค้ด ตอบคำถาม
+- *(หมายเหตุ: เมื่อ boss มอบหมายให้ Antigravity ทำหน้าที่ Lead ของรอบแทน Claude Code ให้ทำงานใน worktree แยก, ยึดกติกา contract + subagent ตรวจอิสระ + รันเกตครบก่อนเปิด PR)*
 
-## ห้ามแตะ (ส่งกลับให้ Claude Code)
+## ห้ามแตะ (ส่งกลับให้ Lead / ต้องมี contract ที่อนุมัติแล้ว)
 
 - ฟีเจอร์ใหม่ทุกชนิด (ต้องมี contract ที่ boss อนุมัติก่อน)
-- **ระหว่าง R3a ยังไม่ merge:** `src/lib/offline/**` · `src/pwa/**` · `src/lib/stats/**` · `src/lib/data/**` · `src/app/(app)/log/**` · `src/components/{log,sync,catalog,places}/**` · `src/app/(app)/me/exercises/**` · `drizzle/**` · `src/db/**` — งานในพื้นที่นี้จะชนกับ R3a
+- **ระหว่างกำลังเตรียม/ทำ CR5:** `content/exercises/**` · `scripts/seed*.ts` · `src/lib/data/shared/exercise-*.ts` · `src/components/{catalog,places}/**` · `src/components/log/exercise-picker.tsx` · `drizzle/**` · `src/db/**` — รอเริ่มบน branch ของ CR5 หลัง boss อนุมัติ contract
 - บัญชี การเข้าสู่ระบบ ข้อมูลสุขภาพ สิทธิ์ข้อมูล (`src/lib/auth/**`, API ทั้งหมดใน `src/app/api/**`) — ต้องผ่าน security-privacy
 - schema/migration · dependency ใหม่ (`package.json`) · CI (`.github/**`) · ค่าตั้ง service worker
 - `CLAUDE.md` `TEAM.md` `PROCESS.md` contract ADR (เป็นของ Lead/architect)
