@@ -1,6 +1,6 @@
 # ARCHITECTURE — แมวอ้วนจะผอม (Fat Cat Fit) v1
 
-> ร่าง 1 · 2026-11-15 · ผู้เขียน: architect · สถานะ: **อนุมัติโดย boss 2026-11-16** พร้อม ADR 0001–0004 · **ร่าง 2 · 2026-11-17**: ปรับให้ตรงกับโค้ดจริงหลัง R0 · **ร่าง 3 · 2026-11-18**: ตาม ADR 0006 และ ADR 0002 ที่แก้ 2026-11-18 (ดูบันทึกการแก้ไขท้ายไฟล์) · **ร่าง 4 · 2026-11-20**: หน้าแอดมินออกโค้ดเชิญ (R1.5 · ADR 0007) · **ร่าง 5 · 2026-11-23**: คลังท่า สถานที่ และ API เขียนชุดแรก (R2 · ADR 0008) · **ร่าง 6 · 2026-11-24**: การจด เซสชัน คิวออฟไลน์เต็มรูป (R3a กำลังทำ · R3b ตามมา — สิ่งที่ระบุ "R3a"/"R3b" ยังไม่อยู่ใน `main`)
+> ร่าง 1 · 2026-11-15 · ผู้เขียน: architect · สถานะ: **อนุมัติโดย boss 2026-11-16** พร้อม ADR 0001–0004 · **ร่าง 2 · 2026-11-17**: ปรับให้ตรงกับโค้ดจริงหลัง R0 · **ร่าง 3 · 2026-11-18**: ตาม ADR 0006 และ ADR 0002 ที่แก้ 2026-11-18 (ดูบันทึกการแก้ไขท้ายไฟล์) · **ร่าง 4 · 2026-11-20**: หน้าแอดมินออกโค้ดเชิญ (R1.5 · ADR 0007) · **ร่าง 5 · 2026-11-23**: คลังท่า สถานที่ และ API เขียนชุดแรก (R2 · ADR 0008) · **ร่าง 6 · 2026-11-24**: การจด เซสชัน คิวออฟไลน์เต็มรูป (R3a ปิดแล้ว `v0.6.0` · R3b ตามหลัง CR6) · **ร่าง 7 · 2026-11-28**: อัปเกรดคลังท่า + ค้นหา/สลับท่าออฟไลน์ + Soft Delete มาตรฐานเดียว (CR5 `v0.7.0` กำลังทำ)
 > เอกสารนี้เป็นภาพรวมหน้าเดียว รายละเอียดและเหตุผลอยู่ใน ADR: [0001 ฐานข้อมูล/โฮสต์](../adr/0001-database-and-hosting.md) · [0002 auth](../adr/0002-auth.md) · [0003 โมเดลข้อมูล](../adr/0003-data-model.md) · [0004 ออฟไลน์/sync](../adr/0004-offline-sync.md) · [0005 service worker](../adr/0005-service-worker-tool.md) · [0006 การพาไปจอตามสถานะบัญชี + ยินดีต้อนรับออฟไลน์](../adr/0006-auth-routing-offline.md) · [0007 สิทธิ์แอดมินและหน้าออกโค้ดเชิญ](../adr/0007-admin-invites.md) · [0008 คลังท่ากลาง](../adr/0008-exercise-catalog.md)
 > boss เลือก Neon (Singapore) ตาม ADR 0001 · Vercel function ต้องตั้งภูมิภาค `sin1`
 
@@ -54,7 +54,7 @@ flowchart LR
 - ไคลเอนต์ `AuthGate` (`src/components/auth/**`) รับ `kind` จาก layout เรียก `GET /api/me` แล้วพาไป `/welcome` · `/consent` · `/onboarding` · `/` ตามตาราง `decideRoute` ของ ADR 0006 ข้อ 3 · ออฟไลน์ไม่เปลี่ยนหน้า: hint `fcf:auth = ready` → แสดงหน้า · ไม่มี → จอยินดีต้อนรับแบบออฟไลน์ในที่เดิม (hint อ่าน/เขียนผ่าน `src/pwa/auth-hint.ts`)
 - ออกจากระบบ/ลบบัญชี: เรียกเซิร์ฟเวอร์สำเร็จ → `resetDeviceAfterSignOut()` (`src/pwa`) → `location.replace("/welcome")`
 
-### 1.2 ตารางในฐานข้อมูล (migration `0000`–`0004` · R3a `0005` · ตารางของรอบถัดไปและคอลัมน์เต็มอยู่ใน ADR 0003 ข้อ 3, 3.1, 3.2)
+### 1.2 ตารางในฐานข้อมูล (migration `0000`–`0005` · CR5 `0006` · ตารางของรอบถัดไปและคอลัมน์เต็มอยู่ใน ADR 0003 ข้อ 3, 3.1, 3.2)
 
 ```mermaid
 erDiagram
@@ -66,6 +66,7 @@ erDiagram
   user ||--o{ body_entry : "CASCADE"
   user ||--o| app_admin : "CASCADE (PK user_id) R1.5"
   user |o--o{ exercise : "owner_user_id CASCADE · null = คลังกลาง R2"
+  exercise |o--o{ exercise : "parent_exercise_id SET NULL CR5"
   invite_code |o--o{ user : "user.invite_code_id SET NULL"
   user ||--o{ workout_session : "CASCADE R3a"
   place ||--o{ workout_session : "composite (place_id, user_id)"
@@ -74,9 +75,9 @@ erDiagram
   session_exercise ||--o{ set_record : "composite CASCADE"
 ```
 
-`exercise` (R2): ตารางเดียวเก็บทั้งคลังกลาง (`owner_user_id` null · seed จาก `content/exercises/**` · ไม่ลบ เลิกใช้ = `archived_at`) และท่าของฉัน (เขียนผ่าน push) · เพดานต่อคน: ท่าของฉัน 300 · สถานที่ 30 (ADR 0003 ข้อ 3.1) · `place.map_url` (CR3 · migration `0004`)
+`exercise` (R2 `0003` · CR5 `0006`): ตารางเดียวเก็บทั้งคลังกลาง (`owner_user_id` null · seed จาก `content/exercises/{free-exercise-db,fatcatfit,modern-gym}.json` · ไม่ลบ เลิกใช้ = `archived_at`) และท่าของฉัน (เขียนผ่าน push) · CR5 (`0006`) เพิ่ม `movement_pattern` (15 ค่า), `primary_muscles`/`secondary_muscles` (คั่น `|` จาก 17 มัด), `popularity_rank` (0–100 default 50), `default_unit` (`kg`/`lb`/null), `parent_exercise_id` (self-FK SET NULL), อุปกรณ์ `smith_machine` และขยายชื่อท่า/สำเนาชื่อใน `session_exercise` เป็น 80 ตัวอักษร · เพดานใช้งานต่อคน: ท่าของฉัน 300 · สถานที่ 30 (เพดานรวมนับแถว Soft Delete/กรุ: ท่าของฉัน 2,000 · สถานที่ 200 · ADR 0003 ข้อ 3.1) · `place.map_url` (CR3 · migration `0004`)
 
-R3a (`0005` · ADR 0003 ข้อ 3.2): `workout_session` (`local_date` + `time_zone` ตั้งตอนเริ่ม · ≤ 24 ชม.) → `session_exercise` (สำเนาชื่อ/`track_type`/`load_mode` ที่เซิร์ฟเวอร์คัดลอก) → `set_record` (ไคลเอนต์ส่ง `_input`+`_unit` · เซิร์ฟเวอร์คำนวณ SI · CHECK ช่วงค่า D4) · ทุกตารางมีคอลัมน์ร่วมและ tombstone · เพดาน: ท่า 40/เซสชัน · เซ็ต 100/ท่า · รวมต่อคน (นับที่ลบ) เซสชัน 20,000 · ท่าในเซสชัน 150,000 · เซ็ต 500,000 · ท่าที่มีเซ็ตล็อก `track_type`/`load_mode` และลบไม่ได้ · สถานที่ที่มีเซสชันลบไม่ได้
+R3a (`0005` · ADR 0003 ข้อ 3.2) + กติกา **Soft Delete มาตรฐานเดียว (CR5 D7)**: `workout_session` (`local_date` + `time_zone` ตั้งตอนเริ่ม · ≤ 24 ชม.) → `session_exercise` (สำเนาชื่อ/`track_type`/`load_mode` ที่เซิร์ฟเวอร์คัดลอก) → `set_record` (ไคลเอนต์ส่ง `_input`+`_unit` · เซิร์ฟเวอร์คำนวณ SI · CHECK ช่วงค่า D4) · ทุกตารางมีคอลัมน์ร่วมและ tombstone · เพดาน: ท่า 40/เซสชัน · เซ็ต 100/ท่า · รวมต่อคน (นับที่ลบ) เซสชัน 20,000 · ท่าในเซสชัน 150,000 · เซ็ต 500,000 · **Soft Delete (CR5 D7):** ท่าของฉันและสถานที่ลบได้เสมอแม้มีประวัติแล้ว (ตั้ง `deleted_at` ไม่ลบแถวจริง · ประวัติเก่าแสดงป้าย `[ ลบท่านี้ไปแล้ว ]` / `[ ลบสถานที่นี้ไปแล้ว ]`) แต่คงเงื่อนไขป้องกัน 3 ข้อ: (1) สถานที่ต้องเหลือใช้งาน ≥ 1 แห่ง (2) ห้ามลบสถานที่ของเซสชันที่กำลังเล่นอยู่ (`place_in_active_session`) (3) ท่าที่มีเซ็ตยังล็อกการแก้ `track_type`/`load_mode` (`exercise_has_history`)
 
 ไม่ผูกผู้ใช้ด้วย FK: `verification` (OTP · ลบด้วย identifier ตรงตัวตอนลบบัญชี) · `rate_limit` (Better Auth ต่อ IP) · `auth_throttle` (key เป็น hash · ลบ `otp-email:` และ `admin-invite:` ตอนลบบัญชี) · `invite_code` ไม่มี `user_id` · `app_admin` แอปอ่านอย่างเดียว เพิ่ม/ถอนด้วย SQL (ADR 0007)
 
@@ -107,11 +108,11 @@ src/
     nav/                    แถบล่าง 4 แท็บ
     theme/                  โหมดสว่าง/มืด + ตัวสลับภาษา
     styleguide/             เนื้อหาหน้า /styleguide
-    doodle/                 ux-brand — ภาพแมว SVG (Cat.tsx, poses.generated.ts)
+    doodle/                 ux-brand — ภาพแมว SVG (Cat.tsx, poses.generated.ts) · CR5: muscle-map.tsx (<MuscleMap /> Pure SVG ออฟไลน์)
   db/                       platform — client.ts, schema/ (auth.ts, invite.ts, app.ts, index.ts · R1.5: admin.ts), sql-helpers.ts, migrations.test.ts
     testing/                platform — pglite.ts: ฐานข้อมูลเทสต์ (PGlite + migration จริง) ใช้ใน *.test.ts เท่านั้น
   lib/
-    data/shared/            platform (R1+) — track-types, units, zod schema, ชนิดข้อมูลบนสาย · R1.5: admin-invite.ts (zod ของฟอร์มออกโค้ด ใช้ร่วมหน้า/API) · R2: exercise-meta.ts (หมวด/อุปกรณ์/ชุดข้อมูล — ที่เดียว) · exercise-search.ts (ค้นฝั่งไคลเอนต์ ฟังก์ชันบริสุทธิ์)
+    data/shared/            platform (R1+) — track-types, units, zod schema, ชนิดข้อมูลบนสาย · R1.5: admin-invite.ts (zod ของฟอร์มออกโค้ด ใช้ร่วมหน้า/API) · R2/CR5: exercise-meta.ts (หมวด/อุปกรณ์/รูปแบบการเคลื่อนไหว/17 มัดกล้ามเนื้อ/ชุดข้อมูล — ที่เดียว) · exercise-search.ts (Smart + Fuzzy Search ออฟไลน์) · exercise-similar.ts (CR5: findSimilarExercises ท่าทดแทนออฟไลน์)
     data/server/            platform — repository (import 'server-only') · R0 มี health.ts
     stats/                  platform (R3a) — สถิติ/PR ฟังก์ชันบริสุทธิ์ (ADR 0003 ข้อ 4) ใช้ทั้ง bootstrap และไคลเอนต์ออฟไลน์
     auth/                   platform — server.ts (R0: createAuth · R1: requireUser, requireConsent), session-cookie.ts (R1 · hasSessionCookie ไม่ import db), client.ts (R1), http.ts (json/handle/assertSameOrigin), throttle.ts, invite-store.ts · R1.5: admin.ts (requireAdmin, isAdmin · server-only)
@@ -122,8 +123,8 @@ src/
     e2e/                    pwa-offline — s5-offline-check.ts สคริปต์ตรวจออฟไลน์/อัปเดต/ภาษาใน Chromium (รันเอง ไม่อยู่ใน CI)
   test/                     ตัวช่วยของ Vitest (stub `server-only`)
 public/                     manifest.webmanifest (pwa-offline) · icons/ (ux-brand)
-drizzle/                    platform — migration SQL + meta/ (0000_auth_init.sql · 0001_r1_invite_consent_profile.sql · R1.5: 0002_* ตาราง app_admin · R2: 0003_* ตาราง exercise · CR3: 0004_* `place.map_url` · R3a: 0005_* 3 ตารางการจด)
-content/exercises/          catalog (R2) — *.json แถวคลัง (UUID คงที่) + SOURCES.md (ชุดข้อมูล · commit ที่ล็อก · ใบอนุญาต) · ไม่มี instructions/รูป (ADR 0008)
+drizzle/                    platform — migration SQL + meta/ (0000_auth_init.sql · 0001_r1_invite_consent_profile.sql · R1.5: 0002_* ตาราง app_admin · R2: 0003_* ตาราง exercise · CR3: 0004_* `place.map_url` · R3a: 0005_* 3 ตารางการจด · CR5: 0006_* ขยาย exercise + ชื่อ 80 ตัว + smith_machine)
+content/exercises/          catalog (R2/CR5) — free-exercise-db.json · fatcatfit.json · modern-gym.json (CR5 +180–220 ท่า `fatcatfit`) · overrides.json + SOURCES.md · คง UUID v5 เดิมครบ 961 ท่า · ไม่มี instructions/รูป (ADR 0008)
 messages/                   frontend — th.json, en.json
 scripts/                    db-migrate.ts (platform) · release.ts, release-lib.ts, release-notes.ts, release-migrate.ts (ops) · export-stickers.mjs, export-icons.mjs, cat-source.mjs (ux-brand) · invite.ts (R1) · seed*.ts (R2 catalog: แปลง, seed รันซ้ำได้, ตรวจคลัง · release-migrate เรียก seed ต่อจาก migrate) · เทสต์ของ ops: env-example, eslint-boundaries, security-headers
 tests/e2e/                  qa-test (smoke, design, pwa)
@@ -164,9 +165,9 @@ unit/integration test วางคู่กับไฟล์ (`*.test.ts`) ใ�
 | `GET /api/admin/invites` | แอดมิน: รายการโค้ด `{ invites: [{ id, label, status, usesCount, maxUses, expiresAt, createdAt }] }` ใหม่สุดก่อน ≤ 200 แถว · **ไม่มีโค้ด/hash** · ลำดับตรวจ: `requireAdmin` | ✓ | R1.5 |
 | `POST /api/admin/invites` | แอดมิน: ออกโค้ด body `{ label, days, maxUses }` (D3: 1/3/7/14 วัน · 1–10 ครั้ง · ป้าย 1–40 ตัว) → 201 `{ id, code, label, maxUses, expiresAt }` (โค้ดดิบครั้งเดียว) · ลำดับตรวจ: Origin แบบเข้ม → `requireAdmin` → throttle 20/24 ชม. (`admin-invite:`) → body → zod | ✓ | R1.5 |
 | `POST /api/admin/invites/:id/revoke` | แอดมิน: เพิกถอน → `{ result: "revoked" \| "unchanged" }` (ส่งซ้ำได้) · ไม่พบ 404 · ลำดับตรวจ: Origin แบบเข้ม → `requireAdmin` → id เป็น UUID | ✓ | R1.5 |
-| `POST /api/sync/push` | รับรายการ upsert/delete แบบส่งซ้ำได้ `{ v:1, ops }` → `{ results, server_time }` (ADR 0004 ข้อ 4) · entity เพิ่มตามรอบ: **R2 `place` `exercise`** · **R3a `workout_session` `session_exercise` `set_record`** · R3b `profile` (หน่วย + `rest_seconds`) · R4 template, body_measurement · `body_entry` เพิ่มในรอบที่มีจอแก้ · code ปฏิเสธ `limit_reached` (R2) `place_has_history` (R3a) · zod strict: ช่องที่เซิร์ฟเวอร์ตั้งเอง (รวมสำเนาท่าและค่า SI ของเซ็ต) = `invalid` · ท่าคลัง/ของคนอื่น = `id_conflict` · `place` ลบได้ (CR3) ยกเว้นแห่งสุดท้ายที่ใช้งาน (`invalid`) และที่มีเซสชัน (`place_has_history`) · ท่าที่มีเซ็ต: เปลี่ยน `track_type`/`load_mode` หรือลบ = `exercise_has_history` · กติกาเต็มใน ADR 0004 ข้อ 4 ส่วน R3 | — | R2 → R4 |
-| `GET /api/bootstrap` | snapshot ของผู้ใช้ · R2: `{ profile, places, my_exercises, catalog_version, server_time }` (รวมแถวในกรุ ไม่รวมแถวที่ลบ) · R3a เพิ่ม: `my_exercises[].has_history` · `places[].has_sessions` · `active_sessions` · `recent_sessions` (60 วันตาม `local_date`) · `exercise_summaries[]` (`last_used_at` `sessions_90d` `last_sets` `bests`) — ADR 0004 ข้อ 4 ส่วน R3 | — | R2 → R4 |
-| `GET /api/catalog` | ทุกแถวคลังกลาง (รวมในกรุ) `{ catalog_version, exercises }` · ไม่ส่ง `source_ref` `license` `attribution` `met` · `ETag: "<catalog_version>"` + `If-None-Match` → 304 (ADR 0008 ข้อ 5) · ค้นท่าทำฝั่งไคลเอนต์ ไม่มี API ค้น | — | R2 |
+| `POST /api/sync/push` | รับรายการ upsert/delete แบบส่งซ้ำได้ `{ v:1, ops }` → `{ results, server_time }` (ADR 0004 ข้อ 4) · entity เพิ่มตามรอบ: **R2 `place` `exercise`** · **R3a `workout_session` `session_exercise` `set_record`** · R3b `profile` (หน่วย + `rest_seconds`) · R4 template, body_measurement · `body_entry` เพิ่มในรอบที่มีจอแก้ · code ปฏิเสธ `limit_reached` (R2) `place_in_active_session` (CR5 · แทน `place_has_history`) · zod strict: ช่องที่เซิร์ฟเวอร์ตั้งเอง = `invalid` · CR5: `exercise` รับฟิลด์เสริมใหม่ + ตรวจสิทธิ์ `parent_exercise_id` (`parent_missing` กัน IDOR) · ท่าคลัง/ของคนอื่น = `id_conflict` · **Soft Delete (CR5 D7):** ลบ `exercise` และ `place` ได้แม้มีประวัติแล้ว ยกเว้นสถานที่แห่งสุดท้ายที่ใช้งาน (`invalid`) และสถานที่ของเซสชันที่กำลังเล่นอยู่ (`place_in_active_session`) · ท่าที่มีเซ็ตยังล็อกแก้ `track_type`/`load_mode` (`exercise_has_history`) · กติกาเต็มใน ADR 0004 ข้อ 4 | — | R2 → R4 |
+| `GET /api/bootstrap` | snapshot ของผู้ใช้ · R2: `{ profile, places, my_exercises, catalog_version, server_time }` (รวมแถวในกรุ ไม่รวมแถวที่ลบ) · R3a เพิ่ม: `my_exercises[].has_history` · `places[].has_sessions` · `active_sessions` · `recent_sessions` (60 วันตาม `local_date`) · `exercise_summaries[]` (`last_used_at` `sessions_90d` `last_sets` `bests`) · CR5 เพิ่ม: ฟิลด์ใหม่บน `my_exercises[]`, `place_deleted` และ `exercise_deleted` บนเซสชัน, คงสถิติท่าที่ Soft Delete ใน `exercise_summaries[]` (Picker กรองออก) — ADR 0004 ข้อ 4 | — | R2 → R4 |
+| `GET /api/catalog` | ทุกแถวคลังกลาง (รวมในกรุ) `{ catalog_version, exercises }` รวมฟิลด์ CR5 (`movement_pattern`, `primary_muscles`, `secondary_muscles`, `popularity_rank`, `default_unit`, `parent_exercise_id`) · **ไม่ส่ง** `source_ref` `license` `attribution` `met` (wire compacting ≤ 200 KB gzip) · `Cache-Control: private, no-cache` + `ETag: "<catalog_version>"` + `If-None-Match` → 304 (ADR 0008 ข้อ 5) · ค้นหา Fuzzy และ Auto-Swap ทำฝั่งไคลเอนต์ ไม่มี API ค้น | — | R2 · CR5 |
 | `GET /api/history?before=YYYY-MM-DD&limit=30` | ประวัติเก่ากว่า snapshot (`local_date < before`) พร้อมท่าและเซ็ต ของ `:me` เท่านั้น · รายละเอียดเซสชันใช้ข้อมูลชุดนี้ ไม่มี endpoint แยก | ✓ | R3b |
 | `GET /api/stats/summary?period=week\|month&anchor=YYYY-MM-DD` | วันที่มา · จำนวนเซสชัน · เวลารวม | ✓ (มีสำเนาล่าสุด) | R5 |
 | `GET /api/stats/exercise/:id?range=` | ข้อมูลกราฟ + สถิติรายท่า | ✓ | R5 |
@@ -242,4 +243,5 @@ unit/integration test วางคู่กับไฟล์ (`*.test.ts`) ใ�
 | 2026-11-20 | ข้อ 1.1 + โครงโฟลเดอร์ + ขอบเขตโมดูล: หน้าแอดมินอยู่กลุ่ม `(admin)` (ไม่มีแถบล่าง) แทน `(app)/admin` · กลุ่มที่ห้าม loading/Suspense · API แอดมิน `OPTIONS`/`HEAD` · `DELETE /api/me` ล้างป้ายโค้ดที่ใช้สมัคร | ADR 0007 แก้ไข 2026-11-20 (commit 96449fa · boss ตัดสินเกณฑ์ 3 และ M1 ทาง ก.) · ไม่มีการตัดสินใจใหม่ในไฟล์นี้ |
 | 2026-11-23 | ร่าง 5: ลิงก์ ADR 0008 · ข้อ 1.2 เพิ่ม `exercise` + เพดานต่อคน · โครงโฟลเดอร์ (API `catalog/` `bootstrap/` `sync/push/`, `exercise-meta.ts` `exercise-search.ts`, migration `0003`, `content/exercises/`, `seed*.ts`) · ตาราง API: push เริ่ม R2 กับ `place` `exercise` (**แก้ของเดิมที่เขียนว่า R1 มี push** — R1 เขียนผ่าน `/api/onboarding`), bootstrap รูป R2, catalog ETag/304 · ย่อหน้าการเขียนก่อน R3 | R2 contract ที่ boss อนุมัติ 2026-11-23 · ADR 0008 · ADR 0003/0004 แก้ไข 2026-11-23 · ไม่มีการตัดสินใจใหม่ในไฟล์นี้ |
 | 2026-11-24 | ร่าง 6: ข้อ 1.1 หน้า `/log` และ `/me/*` ใน `OFFLINE_PAGES` (หน้าแก้ท่า path คงที่) · ข้อ 1.2 ตาราง R3a + ความสัมพันธ์ + เพดาน + migration `0004` (CR3) `0005` · โครงโฟลเดอร์ (`api/history/` R3b, `lib/stats`, `lib/offline` outbox) · ตาราง API: push entity R3a/R3b + `place_has_history` (**แก้ของเดิมที่ยังเขียนว่า `place` ลบไม่ได้** ซึ่งล้าสมัยตั้งแต่ CR3), bootstrap ส่วน R3a, `/api/sessions` → `/api/history` (R3b) · ย่อหน้าการเขียนผ่านคิว | R3 contract ที่ boss อนุมัติ 2026-11-24 · ADR 0003/0004 แก้ไข 2026-11-24 · ไม่มีการตัดสินใจใหม่ในไฟล์นี้ |
+| 2026-11-28 | ร่าง 7: ข้อ 1.2 ขยาย `exercise` (migration `0006` + self-FK `parent_exercise_id`) และปรับกติกา Soft Delete มาตรฐานเดียว · โครงโฟลเดอร์ (`doodle/muscle-map.tsx`, `exercise-similar.ts`, `drizzle/0006_*`, `content/exercises/modern-gym.json`) · ตาราง API (`sync/push` Soft Delete + `place_in_active_session` + `parent_missing`, `bootstrap` เพิ่ม `place_deleted`/`exercise_deleted`, `/api/catalog` ฟิลด์ CR5 + wire compacting ≤ 200 KB gzip + `private, no-cache`) | CR5 contract ที่ boss อนุมัติ 2026-11-28 · ADR 0003/0004/0008 แก้ไข 2026-11-28 · ไม่มีการตัดสินใจใหม่ในไฟล์นี้ |
 
