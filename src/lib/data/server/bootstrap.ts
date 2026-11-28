@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { exercise, place, profile, sessionExercise, setRecord, workoutSession } from "@/db/schema";
 import type { AppDb } from "@/db/types";
 import { getCatalogVersion } from "@/lib/data/server/catalog";
-import type { LoadMode, TrackType } from "@/lib/data/shared/exercise-meta";
+import { isDefaultUnit, isMovementPattern, isMuscle, parsePipeList, type LoadMode, type TrackType } from "@/lib/data/shared/exercise-meta";
 import type { BootstrapResponse, WireMyExercise, WirePlace, WireProfile } from "@/lib/data/shared/sync";
 import type { ExerciseSummary, WireSession, WireSessionExercise, WireSet } from "@/lib/data/shared/workout";
 import { addSetToBests, emptyBests, type StatSet } from "@/lib/stats/bests";
@@ -68,6 +68,8 @@ function buildWireSessions(
   seBySession: Map<string, SessionExRow[]>,
   setsBySe: Map<string, SetRow[]>,
   placeNames: Map<string, string>,
+  deletedPlaceIds: ReadonlySet<string>,
+  deletedExIds: ReadonlySet<string>,
 ): WireSession[] {
   return sessions.map((s) => {
     const exRows = seBySession.get(s.id) ?? [];
@@ -78,6 +80,7 @@ function buildWireSessions(
       position: r.position,
       exercise_name: r.exerciseName,
       exercise_name_th: r.exerciseNameTh,
+      exercise_deleted: deletedExIds.has(r.exerciseId),
       track_type: r.trackType,
       load_mode: r.loadMode,
       created_at: iso(r.createdAt),
@@ -89,6 +92,7 @@ function buildWireSessions(
       id: s.id,
       place_id: s.placeId,
       place_name: placeNames.get(s.placeId) ?? "",
+      place_deleted: deletedPlaceIds.has(s.placeId),
       started_at: iso(s.startedAt),
       ended_at: s.endedAt ? iso(s.endedAt) : null,
       local_date: s.localDate,
@@ -129,6 +133,7 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
 
   const placeRows = allPlaceRows.filter((r) => r.deletedAt === null);
   const placeNames = new Map(allPlaceRows.map((r) => [r.id, r.name]));
+  const deletedPlaceIds = new Set(allPlaceRows.filter((r) => r.deletedAt !== null).map((r) => r.id));
 
   // แยก active / recent sessions และเก็บ map สำหรับอ้างอิง O(1)
   const cutoff = new Date(now.getTime() - (RECENT_DAYS + 1) * DAY_MS).toISOString().slice(0, 10);
@@ -159,16 +164,20 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
     if (needChildSessions.has(se.sessionId)) push(seBySession, se.sessionId, se);
   }
 
-  // ดึง track_type/load_mode ปัจจุบันของท่าที่เคยเล่น (รวมท่าคลังและท่าที่ถูกลบ) เฉพาะ id ที่ยังไม่มีใน exRows
+  // ดึง track_type/load_mode และ deletedAt ปัจจุบันของท่าที่เคยเล่น (รวมท่าคลังและท่าที่ถูกลบ) เฉพาะ id ที่ยังไม่มีใน exRows
   const curExBy = new Map<string, { trackType: string; loadMode: string }>();
   for (const e of exRows) curExBy.set(e.id, { trackType: e.trackType, loadMode: e.loadMode });
+  const deletedExIds = new Set<string>();
   const missingExIds = [...referencedExIds].filter((id) => !curExBy.has(id));
   if (missingExIds.length > 0) {
     const extra = await db
-      .select({ id: exercise.id, trackType: exercise.trackType, loadMode: exercise.loadMode })
+      .select({ id: exercise.id, trackType: exercise.trackType, loadMode: exercise.loadMode, deletedAt: exercise.deletedAt })
       .from(exercise)
       .where(inArray(exercise.id, missingExIds));
-    for (const c of extra) curExBy.set(c.id, { trackType: c.trackType, loadMode: c.loadMode });
+    for (const c of extra) {
+      curExBy.set(c.id, { trackType: c.trackType, loadMode: c.loadMode });
+      if (c.deletedAt !== null) deletedExIds.add(c.id);
+    }
   }
 
   // วน set_record รอบเดียว: หา hasHistory, จัดกลุ่มเซ็ตของ active/recent, และสรุป exercise_summaries
@@ -279,6 +288,12 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
     is_unilateral: r.isUnilateral,
     category: r.category,
     equipment: r.equipment,
+    movement_pattern: isMovementPattern(r.movementPattern) ? r.movementPattern : null,
+    primary_muscles: parsePipeList(r.primaryMuscles).filter(isMuscle),
+    secondary_muscles: parsePipeList(r.secondaryMuscles).filter(isMuscle),
+    popularity_rank: r.popularityRank,
+    default_unit: isDefaultUnit(r.defaultUnit) ? r.defaultUnit : null,
+    parent_exercise_id: r.parentExerciseId,
     source_dataset: r.sourceDataset,
     source_ref: r.sourceRef,
     license: r.license,
@@ -305,8 +320,8 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
     profile: wireProfile,
     places,
     my_exercises: myExercises,
-    active_sessions: buildWireSessions(activeRows, seBySession, setsBySe, placeNames),
-    recent_sessions: buildWireSessions(recentRows, seBySession, setsBySe, placeNames),
+    active_sessions: buildWireSessions(activeRows, seBySession, setsBySe, placeNames, deletedPlaceIds, deletedExIds),
+    recent_sessions: buildWireSessions(recentRows, seBySession, setsBySe, placeNames, deletedPlaceIds, deletedExIds),
     exercise_summaries: exerciseSummaries,
     catalog_version: catalogVersion,
     server_time: iso(now),
