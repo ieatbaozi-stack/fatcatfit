@@ -109,6 +109,19 @@ const NORMALIZED_EQUIP_TERMS: Record<string, readonly string[]> = Object.fromEnt
 const NORMALIZED_MUSCLE_TERMS: Record<string, readonly string[]> = Object.fromEntries(
   Object.entries(MUSCLE_SEARCH_TERMS).map(([k, list]) => [k, list.map(normalizeQuery)]),
 );
+const ALL_META_TERMS: readonly string[] = [
+  ...new Set([...Object.values(NORMALIZED_EQUIP_TERMS).flat(), ...Object.values(NORMALIZED_MUSCLE_TERMS).flat()]),
+];
+
+/** ตรวจครั้งเดียวต่อคำค้นว่ามีโอกาสตรงกับชื่ออุปกรณ์หรือกล้ามเนื้อไหม (ตัดการวนตรวจ meta ซ้ำ 1,200 รอบ) */
+function queryCanMatchMeta(q: string): boolean {
+  const allowSub = q.length >= 3;
+  for (let i = 0; i < ALL_META_TERMS.length; i++) {
+    const m = ALL_META_TERMS[i];
+    if (m === q || m.startsWith(q) || (allowSub && m.includes(q))) return true;
+  }
+  return false;
+}
 
 type Stripped = { words: string[]; equip: string | null };
 
@@ -142,11 +155,48 @@ function stripLeadingEquipment(tokens: string[]): Stripped {
   return { words, equip };
 }
 
+/**
+ * bitmask 26 ตัวอักษร a-z ของสตริง:
+ * - > 0: สตริง ASCII ล้วนที่มีตัวอักษร a-z (บิต 0–25)
+ * - -1: สตริงที่ไม่มี a-z และมีอักษรนอก ASCII (เช่น ภาษาไทยล้วน) — ตัดข้ามตอนเทียบกับคำค้น ASCII ล้วนใน O(1)
+ * - 0: ตัวเลขล้วนหรือผสมไทย+อังกฤษ → ข้ามตัวกรอง (ให้ DP ตรวจตามปกติ)
+ */
+function asciiLetterMask(s: string): number {
+  let mask = 0;
+  let nonAscii = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 97 && c <= 122) mask |= 1 << (c - 97);
+    else if (c > 127) nonAscii++;
+  }
+  if (nonAscii > 0) return mask === 0 && nonAscii >= 3 ? -1 : 0;
+  return mask;
+}
+
+/** นับบิต 1 ของจำนวนเต็ม 32-bit (SWAR popcount) */
+function popcount32(x: number): number {
+  let v = x - ((x >>> 1) & 0x55555555);
+  v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
+  return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
+}
+
+/** lower bound แท้ของระยะแก้ไข: ตัดข้ามสคริปต์ (ASCII ล้วน ↔ ไทยล้วน) และแต่ละตัวอักษรที่ไม่พบในอีกฝั่งต้องใช้ ≥ 1 edit */
+function maskWithinDist(maskA: number, maskB: number, maxDist: number): boolean {
+  if (maskA === 0 || maskB === 0) return true;
+  if (maskA === -1 || maskB === -1) return maskA === maskB;
+  if (popcount32(maskA & ~maskB) > maxDist) return false;
+  if (popcount32(maskB & ~maskA) > maxDist) return false;
+  return true;
+}
+
 type PreparedText = {
   tokens: string[];
+  tokenMasks: Int32Array;
   rawJoined: string;
   words: string[];
+  wordMasks: Int32Array;
   joined: string;
+  joinedMask: number;
   equip: string | null;
 };
 
@@ -157,6 +207,12 @@ type PreparedExercise<T extends SearchableExercise = SearchableExercise> = {
   termPs: PreparedText[];
 };
 
+function masksOf(list: readonly string[]): Int32Array {
+  const arr = new Int32Array(list.length);
+  for (let i = 0; i < list.length; i++) arr[i] = asciiLetterMask(list[i]);
+  return arr;
+}
+
 function prepareText(text: string | null | undefined): PreparedText | null {
   if (!text) return null;
   const tokens = tokenize(text);
@@ -164,10 +220,26 @@ function prepareText(text: string | null | undefined): PreparedText | null {
   const rawJoined = tokens.join("");
   const { words, equip } = stripLeadingEquipment(tokens);
   const joined = words === tokens ? rawJoined : words.join("");
-  return { tokens, rawJoined, words, joined, equip };
+  const tokenMasks = masksOf(tokens);
+  const wordMasks = words === tokens ? tokenMasks : masksOf(words);
+  const joinedMask = asciiLetterMask(joined);
+  return { tokens, tokenMasks, rawJoined, words, wordMasks, joined, joinedMask, equip };
 }
 
+type CachedPrepared = {
+  name: string;
+  name_th: string | null;
+  search_terms: string | null;
+  pe: PreparedExercise;
+};
+
+const preparedCache = new WeakMap<SearchableExercise, CachedPrepared>();
+
 function prepareExercise<T extends SearchableExercise>(e: T): PreparedExercise<T> {
+  const hit = preparedCache.get(e);
+  if (hit && hit.name === e.name && hit.name_th === e.name_th && hit.search_terms === e.search_terms) {
+    return hit.pe as PreparedExercise<T>;
+  }
   const nameP = prepareText(e.name);
   const thP = prepareText(e.name_th);
   const termPs: PreparedText[] = [];
@@ -178,7 +250,9 @@ function prepareExercise<T extends SearchableExercise>(e: T): PreparedExercise<T
       if (p) termPs.push(p);
     }
   }
-  return { e, nameP, thP, termPs };
+  const pe: PreparedExercise<T> = { e, nameP, thP, termPs };
+  preparedCache.set(e, { name: e.name, name_th: e.name_th, search_terms: e.search_terms, pe });
+  return pe;
 }
 
 const EXACT = 0;
@@ -338,16 +412,22 @@ function tokenMatchesWordList(qt: string, words: readonly string[]): boolean {
   return false;
 }
 
-function tokenMatchesExercise(pe: PreparedExercise, qt: string): boolean {
+function tokenMatchesExercise(pe: PreparedExercise, qt: string, checkMeta: boolean): boolean {
   if (pe.nameP && tokenMatchesWordList(qt, pe.nameP.tokens)) return true;
   if (pe.thP && tokenMatchesWordList(qt, pe.thP.tokens)) return true;
   for (let i = 0; i < pe.termPs.length; i++) {
     if (tokenMatchesWordList(qt, pe.termPs[i].tokens)) return true;
   }
-  return matchesMetaTerm(pe.e, qt);
+  return checkMeta && matchesMetaTerm(pe.e, qt);
 }
 
-function scoreExact(pe: PreparedExercise, q: string, qTokens: readonly string[]): MatchScore | null {
+function scoreExact(
+  pe: PreparedExercise,
+  q: string,
+  qTokens: readonly string[],
+  qMetaOk: boolean,
+  qTokenMetaOk?: readonly boolean[],
+): MatchScore | null {
   let best = scorePreparedText(pe.nameP, q, true);
   if (best && best.tier === EXACT) return best;
   best = better(best, scorePreparedText(pe.thP, q, true));
@@ -359,7 +439,8 @@ function scoreExact(pe: PreparedExercise, q: string, qTokens: readonly string[])
   if ((!best || best.tier > MULTI_WORD) && qTokens.length >= 2) {
     let all = true;
     for (let i = 0; i < qTokens.length; i++) {
-      if (!tokenMatchesExercise(pe, qTokens[i])) {
+      const tkMeta = qTokenMetaOk ? qTokenMetaOk[i] : queryCanMatchMeta(qTokens[i]);
+      if (!tokenMatchesExercise(pe, qTokens[i], tkMeta)) {
         all = false;
         break;
       }
@@ -367,35 +448,39 @@ function scoreExact(pe: PreparedExercise, q: string, qTokens: readonly string[])
     if (all) best = better(best, { tier: MULTI_WORD, wordPos: 0 });
   }
   // ตรวจอุปกรณ์และกล้ามเนื้อหลัก (EN/TH)
-  if ((!best || best.tier > META_MATCH) && matchesMetaTerm(pe.e, q)) {
+  if ((!best || best.tier > META_MATCH) && qMetaOk && matchesMetaTerm(pe.e, q)) {
     best = better(best, { tier: META_MATCH, wordPos: 0 });
   }
   return best;
 }
 
-function fuzzyDistanceOnPrepared(p: PreparedText | null, q: string, maxD: number): number | null {
+function fuzzyDistanceOnPrepared(p: PreparedText | null, q: string, qMask: number, maxD: number): number | null {
   if (!p) return null;
   let best = maxD + 1;
   const qLen = q.length;
 
-  if (Math.abs(p.joined.length - qLen) <= maxD) {
+  if (Math.abs(p.joined.length - qLen) <= maxD && maskWithinDist(qMask, p.joinedMask, maxD)) {
     const d = damerauLevenshtein(q, p.joined, maxD);
     if (d < best) best = d;
     if (best <= 1) return best;
   }
 
   const words = p.words;
+  const wMasks = p.wordMasks;
   for (let i = 0; i < words.length; i++) {
     const w = words[i];
-    if (Math.abs(w.length - qLen) <= maxD) {
-      const d = damerauLevenshtein(q, w, Math.min(maxD, best - 1));
+    const lim = Math.min(maxD, best - 1);
+    if (Math.abs(w.length - qLen) <= lim && maskWithinDist(qMask, wMasks[i], lim)) {
+      const d = damerauLevenshtein(q, w, lim);
       if (d < best) best = d;
       if (best <= 1) return best;
     }
     if (qLen >= 6 && i + 1 < words.length) {
       const pairLen = w.length + words[i + 1].length;
-      if (Math.abs(pairLen - qLen) <= maxD) {
-        const d = damerauLevenshtein(q, w + words[i + 1], Math.min(maxD, best - 1));
+      const lim2 = Math.min(maxD, best - 1);
+      const pairMask = wMasks[i] > 0 && wMasks[i + 1] > 0 ? wMasks[i] | wMasks[i + 1] : wMasks[i] === -1 && wMasks[i + 1] === -1 ? -1 : 0;
+      if (Math.abs(pairLen - qLen) <= lim2 && maskWithinDist(qMask, pairMask, lim2)) {
+        const d = damerauLevenshtein(q, w + words[i + 1], lim2);
         if (d < best) best = d;
         if (best <= 1) return best;
       }
@@ -405,34 +490,35 @@ function fuzzyDistanceOnPrepared(p: PreparedText | null, q: string, maxD: number
   return best <= maxD ? best : null;
 }
 
-function bestTokenFuzzyDist(pe: PreparedExercise, qt: string, tMax: number): number {
+function bestTokenFuzzyDist(pe: PreparedExercise, qt: string, qtMask: number, tMax: number): number {
   let best = tMax + 1;
   const qtLen = qt.length;
-  const scan = (words: readonly string[]) => {
+  const scan = (words: readonly string[], masks: Int32Array) => {
     for (let i = 0; i < words.length; i++) {
       const w = words[i];
       if (w.startsWith(qt)) {
         best = 0;
         return;
       }
-      if (tMax > 0 && Math.abs(w.length - qtLen) <= tMax) {
-        const d = damerauLevenshtein(qt, w, Math.min(tMax, best - 1));
+      const lim = Math.min(tMax, best - 1);
+      if (lim > 0 && Math.abs(w.length - qtLen) <= lim && maskWithinDist(qtMask, masks[i], lim)) {
+        const d = damerauLevenshtein(qt, w, lim);
         if (d < best) best = d;
       }
     }
   };
-  if (pe.nameP) scan(pe.nameP.tokens);
+  if (pe.nameP) scan(pe.nameP.tokens, pe.nameP.tokenMasks);
   if (best === 0) return 0;
-  if (pe.thP) scan(pe.thP.tokens);
+  if (pe.thP) scan(pe.thP.tokens, pe.thP.tokenMasks);
   if (best === 0) return 0;
   for (let i = 0; i < pe.termPs.length; i++) {
-    scan(pe.termPs[i].tokens);
+    scan(pe.termPs[i].tokens, pe.termPs[i].tokenMasks);
     if (best === 0) return 0;
   }
   return best;
 }
 
-function scoreFuzzy(pe: PreparedExercise, q: string, qTokens: readonly string[]): MatchScore | null {
+function scoreFuzzy(pe: PreparedExercise, q: string, qMask: number, qTokens: readonly string[], qTokenMasks: Int32Array): MatchScore | null {
   const maxD = maxFuzzyDist(q.length);
   if (maxD === 0) return null;
 
@@ -441,11 +527,11 @@ function scoreFuzzy(pe: PreparedExercise, q: string, qTokens: readonly string[])
     if (d !== null && d < bestDist) bestDist = d;
   };
 
-  consider(fuzzyDistanceOnPrepared(pe.nameP, q, maxD));
-  if (bestDist > 1) consider(fuzzyDistanceOnPrepared(pe.thP, q, maxD));
+  consider(fuzzyDistanceOnPrepared(pe.nameP, q, qMask, maxD));
+  if (bestDist > 1) consider(fuzzyDistanceOnPrepared(pe.thP, q, qMask, maxD));
   if (bestDist > 1) {
     for (let i = 0; i < pe.termPs.length; i++) {
-      consider(fuzzyDistanceOnPrepared(pe.termPs[i], q, maxD));
+      consider(fuzzyDistanceOnPrepared(pe.termPs[i], q, qMask, maxD));
       if (bestDist <= 1) break;
     }
   }
@@ -457,7 +543,7 @@ function scoreFuzzy(pe: PreparedExercise, q: string, qTokens: readonly string[])
     for (let i = 0; i < qTokens.length; i++) {
       const qt = qTokens[i];
       const tMax = maxFuzzyDist(qt.length);
-      const tokenBest = bestTokenFuzzyDist(pe, qt, tMax);
+      const tokenBest = bestTokenFuzzyDist(pe, qt, qTokenMasks[i], tMax);
       if (tokenBest > tMax) {
         allMatched = false;
         break;
@@ -482,9 +568,9 @@ export function rankExercise(e: SearchableExercise, q: string): number | null {
   const norm = qTokens.join("");
   if (!norm) return null;
   const pe = prepareExercise(e);
-  const exact = scoreExact(pe, norm, qTokens);
+  const exact = scoreExact(pe, norm, qTokens, queryCanMatchMeta(norm));
   if (exact) return exact.tier;
-  const fuzzy = scoreFuzzy(pe, norm, qTokens);
+  const fuzzy = scoreFuzzy(pe, norm, asciiLetterMask(norm), qTokens, masksOf(qTokens));
   return fuzzy ? fuzzy.tier : null;
 }
 
@@ -599,20 +685,30 @@ export function searchExercises<T extends SearchableExercise>(items: readonly T[
     });
   };
 
+  const qMetaOk = queryCanMatchMeta(q);
+  const qTokenMetaOk = qTokens.length >= 2 ? qTokens.map(queryCanMatchMeta) : undefined;
+  let hasStrongExact = false;
+
   for (let i = 0; i < items.length; i++) {
     const e = items[i];
     if (!passesFilters(e, opts)) continue;
     const pe = prepareExercise(e);
-    const match = scoreExact(pe, q, qTokens);
-    if (match) pushScored(pe, match);
-    else if (canFuzzy && scored.length < fuzzyThreshold) unmatched.push(pe);
+    const match = scoreExact(pe, q, qTokens, qMetaOk, qTokenMetaOk);
+    if (match) {
+      if (match.tier <= MULTI_WORD) hasStrongExact = true;
+      pushScored(pe, match);
+    } else if (canFuzzy && !hasStrongExact && scored.length < fuzzyThreshold) {
+      unmatched.push(pe);
+    }
   }
 
-  // Early-exit: รัน Fuzzy เฉพาะเมื่อคำค้นยาวพอ และผลตรงยังน้อยกว่าเกณฑ์ (คุมความเร็ว < 15 ms บนคลัง ~1,200 ท่า)
-  if (canFuzzy && scored.length < fuzzyThreshold) {
+  // Early-exit: รัน Fuzzy เฉพาะเมื่อคำค้นยาวพอ และยังไม่มีผลตรงระดับ exact/prefix/multi-word (คุมความเร็ว < 15 ms บนคลัง ~1,200 ท่า)
+  if (canFuzzy && !hasStrongExact && scored.length < fuzzyThreshold) {
+    const qMask = asciiLetterMask(q);
+    const qTokenMasks = masksOf(qTokens);
     for (let i = 0; i < unmatched.length; i++) {
       const pe = unmatched[i];
-      const f = scoreFuzzy(pe, q, qTokens);
+      const f = scoreFuzzy(pe, q, qMask, qTokens, qTokenMasks);
       if (f) pushScored(pe, f);
     }
   }

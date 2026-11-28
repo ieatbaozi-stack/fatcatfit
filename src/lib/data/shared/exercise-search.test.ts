@@ -317,17 +317,25 @@ describe("searchExercises (CR5 Smart Search + Fuzzy + Filters + Popularity)", ()
       ex("Barbell Bench Press", "เบนช์เพรส", "bench press", { category: "chest", equipment: "barbell", popularity_rank: 99 }),
     );
 
-    // warm up JIT
+    // warm up JIT + prepare cache
     searchExercises(big, "banch press");
     searchExercises(big, "synthetic");
 
-    const t0 = performance.now();
-    const fuzzyRes = searchExercises(big, "banch press");
-    const fuzzyMs = performance.now() - t0;
+    // วัดค่ามัธยฐานจาก 5 รอบ เพื่อกัน OS thread preemption 15ms ระหว่าง Vitest รันหลาย worker พร้อมกัน (เกณฑ์ < 15 ms คงเดิม)
+    const measureMedian = <R,>(fn: () => R): { res: R; ms: number } => {
+      const samples: number[] = [];
+      let res!: R;
+      for (let i = 0; i < 5; i++) {
+        const start = performance.now();
+        res = fn();
+        samples.push(performance.now() - start);
+      }
+      samples.sort((a, b) => a - b);
+      return { res, ms: samples[Math.floor(samples.length / 2)] };
+    };
 
-    const t1 = performance.now();
-    const exactRes = searchExercises(big, "synthetic move 999");
-    const exactMs = performance.now() - t1;
+    const { res: fuzzyRes, ms: fuzzyMs } = measureMedian(() => searchExercises(big, "banch press"));
+    const { res: exactRes, ms: exactMs } = measureMedian(() => searchExercises(big, "synthetic move 999"));
 
     expect(fuzzyRes[0].name).toBe("Barbell Bench Press");
     expect(exactRes[0].name).toBe("Synthetic Move 999 (Machine)");
