@@ -69,6 +69,7 @@ export function createMockServer() {
         active_sessions: [],
         recent_sessions: [],
         exercise_summaries: [],
+        exercise_prefs: [],
         catalog_version: "v1",
         server_time: new Date().toISOString(),
       } as BootstrapResponse;

@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { createTestDb, type TestDb } from "@/db/testing/pglite";
 import * as schema from "@/db/schema";
-import { exercise, place, sessionExercise, setRecord, user, workoutSession } from "@/db/schema";
+import { exercise, place, sessionExercise, setRecord, user, userExercisePref, workoutSession } from "@/db/schema";
 import { inviteCookie, makeAuth, newInvite, otpSignIn, TEST_SECRET } from "@/lib/auth/testing";
 import { PRIVACY_NOTICE_VERSION } from "@/lib/data/shared/privacy";
 import { weightToKg } from "@/lib/data/shared/units";
@@ -150,7 +150,7 @@ async function mkSession(u: Me, exId: string, nSets = 2, sesOver: Record<string,
   expect(res.map((r) => r.status)).toEqual(res.map(() => "applied"));
   return { sid, seId, setIds, ops };
 }
-const count = async (table: typeof workoutSession | typeof sessionExercise | typeof setRecord, userId: string) => {
+const count = async (table: typeof workoutSession | typeof sessionExercise | typeof setRecord | typeof userExercisePref, userId: string) => {
   const rows = await t.db.select({ id: table.id }).from(table).where(eq(table.userId, userId));
   return rows.length;
 };
@@ -227,7 +227,7 @@ describe("เกณฑ์ 2: migration 0005 บนฐานที่มีข้
       "incline 40.1": { inclinePct: 40.1 },
       "ค่าไม่มีหน่วย": { weightUnit: null },
       "SI ไม่ครบชุด": { weightKg: null },
-      "set_kind แปลก": { setKind: "drop" },
+      "set_kind แปลก": { setKind: "superset" },
       "position 1001": { position: 1001 },
     };
     for (const [name, patch] of Object.entries(bad)) {
@@ -723,9 +723,12 @@ describe("เกณฑ์ 17: สิทธิ์ข้อมูล + ลบบ�
     await mkSession(u, ex1, 3);
     await mkSession(u, CENTRAL, 2);
     await mkSession(k, CENTRAL, 2);
+    // CR6: ค่าตั้งต่อท่า ต้องถูกลบพร้อมบัญชีด้วย
+    expect((await one(u.c, op("user_exercise_pref", uuid(), "upsert", { exercise_id: ex1, weight_unit: "lb", note: "x" }))).status).toBe("applied");
+    expect((await one(k.c, op("user_exercise_pref", uuid(), "upsert", { exercise_id: CENTRAL, weight_unit: "kg", note: null }))).status).toBe("applied");
     expect(await count(setRecord, u.id)).toBe(5);
     expect((await meDelete(req("DELETE", "/api/me", u.c))).status).toBe(200);
-    for (const table of [workoutSession, sessionExercise, setRecord] as const) {
+    for (const table of [workoutSession, sessionExercise, setRecord, userExercisePref] as const) {
       expect(await count(table, u.id)).toBe(0);
       expect(await count(table, k.id)).toBeGreaterThan(0);
     }

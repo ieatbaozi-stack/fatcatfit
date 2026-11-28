@@ -142,3 +142,21 @@ describe("evaluateSession: ฉลอง", () => {
     expect(computeBests(ext, [])).toEqual(emptyBests());
   });
 });
+
+describe("CR6 D4: เซ็ตทำงาน = ไม่ใช่ warmup (normal · drop · failure นับเหมือนกัน)", () => {
+  const prior = computeBests(ext, [S({ weight_kg: 60, reps: 8 })]);
+  it.each(["normal", "drop", "failure"] as const)("%s ชนะและเป็นฐานได้", (k) => {
+    expect(recordsFor(ext, prior, S({ weight_kg: 70, reps: 1, set_kind: k }))).toContain("max_weight");
+    expect(addSetToBests(ext, prior, S({ weight_kg: 70, reps: 1, set_kind: k })).max_weight_kg).toBe(70);
+  });
+  it("วอร์มอัพยังไม่นับ", () => {
+    expect(recordsFor(ext, prior, S({ weight_kg: 70, reps: 1, set_kind: "warmup" }))).toEqual([]);
+    expect(computeBests(ext, [S({ weight_kg: 70, reps: 1, set_kind: "warmup" })])).toEqual(computeBests(ext, []));
+  });
+  it("ประวัติที่มีแต่ drop/failure ถือว่ามีฐาน (ไม่ใช่ครั้งแรก) · มีแต่ warmup = ครั้งแรก", () => {
+    const only = (k: "drop" | "failure" | "warmup") => evaluateSession(ext, [S({ weight_kg: 50, reps: 5, set_kind: k })], [S({ id: "n", weight_kg: 60, reps: 5 })]);
+    expect(only("drop")[0].celebrate).toBe(true);
+    expect(only("failure")[0].celebrate).toBe(true);
+    expect(only("warmup")[0].records).toEqual([]);
+  });
+});

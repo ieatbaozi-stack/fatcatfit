@@ -1,6 +1,6 @@
 import "server-only";
 import { and, count, eq, inArray, isNull, lte } from "drizzle-orm";
-import { exercise, place, sessionExercise, setRecord, workoutSession } from "@/db/schema";
+import { exercise, place, sessionExercise, setRecord, userExercisePref, workoutSession } from "@/db/schema";
 import type { AppDb } from "@/db/types";
 import { isCatalogId, type LoadMode, type TrackType } from "@/lib/data/shared/exercise-meta";
 import type { PushOp, PushRejectCode } from "@/lib/data/shared/sync";
@@ -10,6 +10,7 @@ import {
   computeSetDerived,
   sessionExerciseDataSchema,
   setRecordDataSchema,
+  userExercisePrefDataSchema,
   validateSetFields,
   workoutSessionDataSchema,
 } from "@/lib/data/shared/workout";
@@ -345,5 +346,62 @@ async function deleteSet(tx: Tx, me: string, id: string, now: Date): Promise<Out
     .update(setRecord)
     .set({ deletedAt: now, updatedAt: now })
     .where(and(eq(setRecord.id, id), eq(setRecord.userId, me), isNull(setRecord.deletedAt)));
+  return applied;
+}
+
+// ---------------- user_exercise_pref (CR6 · ADR 0004 ส่วน CR6 · ADR 0003 ข้อ 3.3) ----------------
+// ลำดับตรวจ upsert: (1) id นี้มีอยู่ (2) ไม่มี → exercise_id ต้องเป็นคลัง/ของ me (3) มีแถวใช้งานของท่านี้ด้วย id อื่น → รวมแบบ LWW (4) เพดาน แล้ว insert
+// note ห้ามลงล็อก — ไม่ log ค่าใดๆ ของ entity นี้
+
+export async function applyUserExercisePref(tx: Tx, me: string, o: PushOp, ts: Date, now: Date): Promise<Outcome> {
+  if (o.action === "delete") return deletePref(tx, me, o.id, now);
+  const d = userExercisePrefDataSchema.safeParse(o.data);
+  if (!d.success) return reject("invalid");
+  const data = d.data;
+  const values = { weightUnit: data.weight_unit, note: data.note, updatedAt: now, clientUpdatedAt: ts };
+
+  const [ex] = await tx
+    .select({ userId: userExercisePref.userId, exerciseId: userExercisePref.exerciseId, deletedAt: userExercisePref.deletedAt, clientUpdatedAt: userExercisePref.clientUpdatedAt })
+    .from(userExercisePref)
+    .where(eq(userExercisePref.id, o.id));
+  if (ex) {
+    if (ex.userId !== me) return reject("id_conflict");
+    if (ex.exerciseId !== data.exercise_id) return reject("invalid"); // เปลี่ยนท่าไม่ได้
+    if (ex.deletedAt || ex.clientUpdatedAt.getTime() > ts.getTime()) return stale;
+    await tx.update(userExercisePref).set(values).where(and(eq(userExercisePref.id, o.id), eq(userExercisePref.userId, me)));
+    return applied;
+  }
+
+  // exercise_id: v5 = ท่าคลัง · v4 = ท่าของ me (ที่ถูก Soft Delete แล้วยังรับ) · อย่างอื่น/ของคนอื่น = parent_missing (กัน IDOR)
+  const [e] = await tx.select({ owner: exercise.ownerUserId }).from(exercise).where(eq(exercise.id, data.exercise_id));
+  if (!e || !(isCatalogId(data.exercise_id) ? e.owner === null : e.owner === me)) return reject("parent_missing");
+
+  // สองเครื่องสร้าง id ต่างกันของท่าเดียวกัน → รวมเข้าแถวเดิม (คง id เดิม) แบบ LWW ตาม client_updated_at
+  const [active] = await tx
+    .select({ id: userExercisePref.id, clientUpdatedAt: userExercisePref.clientUpdatedAt })
+    .from(userExercisePref)
+    .where(and(eq(userExercisePref.userId, me), eq(userExercisePref.exerciseId, data.exercise_id), isNull(userExercisePref.deletedAt)));
+  if (active) {
+    if (active.clientUpdatedAt.getTime() > ts.getTime()) return stale;
+    await tx.update(userExercisePref).set(values).where(and(eq(userExercisePref.id, active.id), eq(userExercisePref.userId, me)));
+    return applied;
+  }
+
+  const [{ n }] = await tx.select({ n: count() }).from(userExercisePref).where(eq(userExercisePref.userId, me));
+  if (n >= WORKOUT_LIMITS.exercisePrefsTotal) return reject("limit_reached");
+  await tx.insert(userExercisePref).values({ id: o.id, userId: me, exerciseId: data.exercise_id, ...values, createdAt: now });
+  return applied;
+}
+
+/** delete = tombstone · ไม่มีแถว/ลบแล้ว = applied · ของคนอื่น = id_conflict (ไคลเอนต์ CR6 ไม่ส่ง delete ของ pref) */
+async function deletePref(tx: Tx, me: string, id: string, now: Date): Promise<Outcome> {
+  const [ex] = await tx.select({ userId: userExercisePref.userId, deletedAt: userExercisePref.deletedAt }).from(userExercisePref).where(eq(userExercisePref.id, id));
+  if (!ex) return applied;
+  if (ex.userId !== me) return reject("id_conflict");
+  if (ex.deletedAt) return applied;
+  await tx
+    .update(userExercisePref)
+    .set({ deletedAt: now, updatedAt: now })
+    .where(and(eq(userExercisePref.id, id), eq(userExercisePref.userId, me), isNull(userExercisePref.deletedAt)));
   return applied;
 }

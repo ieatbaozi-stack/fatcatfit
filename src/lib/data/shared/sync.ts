@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { normalizeMapUrl } from "./map-link";
-import { UUID_ANY, WORKOUT_ENTITIES, type ExerciseSummary, type WireSession, type WorkoutRejectCode } from "./workout";
+import { UUID_ANY, WORKOUT_ENTITIES, type ExerciseSummary, type WireExercisePref, type WireSession, type WorkoutRejectCode } from "./workout";
 import {
   CATEGORIES,
   DEFAULT_UNITS,
@@ -196,6 +196,8 @@ export type BootstrapResponse = {
   recent_sessions: WireSession[];
   /** R3: สรุปต่อท่าที่เคยใช้ (ล่าสุด/ความถี่ 90 วัน/เซ็ตครั้งก่อน/สถิติ) */
   exercise_summaries: ExerciseSummary[];
+  /** CR6: ค่าตั้งต่อท่าของฉัน (หน่วยน้ำหนัก/โน้ต) เฉพาะที่ยังไม่ถูกลบ */
+  exercise_prefs: WireExercisePref[];
   catalog_version: string;
   server_time: string;
 };

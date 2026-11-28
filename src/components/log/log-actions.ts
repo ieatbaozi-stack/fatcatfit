@@ -1,7 +1,7 @@
 // การกระทำของหน้าจด (R3a) — แต่ละอันเป็นการเปลี่ยนร่างเซสชันผ่าน mutateSession (ทีละงาน · เขียนคิวก่อนร่าง)
 // ไม่มี React · เทสต์ในไฟล์ log-actions.test.ts
 
-import type { ExerciseSummary } from "@/lib/data/shared/workout";
+import type { ExerciseSummary, SetKind } from "@/lib/data/shared/workout";
 import type { WriteResult } from "@/lib/offline/client";
 import { addSet, checkSet, removeExercise, removeSet, setRest, setStopwatch, uncheckSet, updateSet, type SetValues } from "@/lib/offline/session";
 import { adjustRest, restAppliesTo, startRest, startStopwatch, stopStopwatch, stopwatchElapsedS } from "@/lib/offline/timer";
@@ -56,11 +56,11 @@ export function updateValues(exRowId: string, setId: string, values: SetValues):
 }
 
 /** วอร์มอัพ ↔ เซ็ตปกติ (D2) */
-export function setKind(exRowId: string, setId: string, kind: "normal" | "warmup"): R {
+export function setKind(exRowId: string, setId: string, kind: SetKind): R {
   return mutateSession((d, now) => (d.exercises.find((x) => x.id === exRowId)?.sets.some((x) => x.id === setId) ? updateSet(d, exRowId, setId, { set_kind: kind }, now) : null));
 }
 
-export type RemovedSet = { values: SetValues; set_kind: "normal" | "warmup"; wasChecked: boolean };
+export type RemovedSet = { values: SetValues; set_kind: SetKind; wasChecked: boolean };
 
 /** ลบเซ็ต (ไม่ถาม · มี "ย้อนกลับ" 5 วิ) · คืนข้อมูลไว้ย้อนกลับ */
 export async function deleteSet(exRowId: string, setId: string, ctx: ActionCtx): Promise<{ result: WriteResult | null; removed: RemovedSet | null }> {

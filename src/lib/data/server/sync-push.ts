@@ -1,5 +1,5 @@
 import "server-only";
-import { applied, applySessionExercise, applySetRecord, applyWorkoutSession, exerciseHasHistory, placeHasActiveSession, reject, stale, type Outcome, type Tx } from "@/lib/data/server/sync-workout";
+import { applied, applySessionExercise, applySetRecord, applyUserExercisePref, applyWorkoutSession, exerciseHasHistory, placeHasActiveSession, reject, stale, type Outcome, type Tx } from "@/lib/data/server/sync-workout";
 import { and, count, eq, isNull, lte, ne } from "drizzle-orm";
 import { exercise, place, user } from "@/db/schema";
 import type { AppDb } from "@/db/types";
@@ -69,6 +69,8 @@ async function pushOne(db: AppDb, userId: string, raw: unknown, now: Date): Prom
         return done(await applyExercise(tx, userId, o, ts, now));
       case "workout_session":
         return done(await applyWorkoutSession(tx, userId, o, ts, now));
+      case "user_exercise_pref":
+        return done(await applyUserExercisePref(tx, userId, o, ts, now));
       case "session_exercise":
         return done(await applySessionExercise(tx, userId, o, ts, now));
       default:
