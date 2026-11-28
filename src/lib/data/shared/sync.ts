@@ -1,7 +1,21 @@
 import { z } from "zod";
 import { normalizeMapUrl } from "./map-link";
-import { WORKOUT_ENTITIES, type ExerciseSummary, type WireSession, type WorkoutRejectCode } from "./workout";
-import { CATEGORIES, EQUIPMENT, EXERCISE_LIMITS, LOAD_MODES, TRACK_TYPES, loadModeAllowed, stripControlChars } from "./exercise-meta";
+import { UUID_ANY, WORKOUT_ENTITIES, type ExerciseSummary, type WireSession, type WorkoutRejectCode } from "./workout";
+import {
+  CATEGORIES,
+  DEFAULT_UNITS,
+  EQUIPMENT,
+  EXERCISE_LIMITS,
+  LOAD_MODES,
+  MOVEMENT_PATTERNS,
+  MUSCLES,
+  TRACK_TYPES,
+  loadModeAllowed,
+  stripControlChars,
+  type DefaultUnit,
+  type MovementPattern,
+  type Muscle,
+} from "./exercise-meta";
 
 // รูปแบบบนสายของ POST /api/sync/push (ADR 0004 ข้อ 3–4) — ใช้ร่วมไคลเอนต์ (คิว/ฟอร์ม) กับเซิร์ฟเวอร์ (ตัดสินจริง)
 // R2 รับ `place` `exercise` · R3a เพิ่ม `workout_session` `session_exercise` `set_record` (R3b เพิ่ม `profile`) · ชื่อช่องบนสายเป็น snake_case · data = ทั้งแถว (ที่ไคลเอนต์ตั้งได้)
@@ -87,6 +101,11 @@ export const exerciseDataSchema = z
     is_unilateral: z.boolean().default(false),
     category: z.enum(CATEGORIES),
     equipment: z.enum(EQUIPMENT).nullable().optional(),
+    movement_pattern: z.enum(MOVEMENT_PATTERNS).nullable().optional(),
+    primary_muscles: z.array(z.enum(MUSCLES)).max(4).optional(),
+    secondary_muscles: z.array(z.enum(MUSCLES)).max(6).optional(),
+    default_unit: z.enum(DEFAULT_UNITS).nullable().optional(),
+    parent_exercise_id: z.string().regex(UUID_ANY).nullable().optional(),
     archived_at: iso.nullable().optional(),
   })
   .refine((d) => loadModeAllowed(d.track_type, d.load_mode), { path: ["load_mode"] })
@@ -122,6 +141,12 @@ export type WireExercise = {
   is_unilateral: boolean;
   category: string;
   equipment: string | null;
+  movement_pattern?: MovementPattern | null;
+  primary_muscles?: Muscle[];
+  secondary_muscles?: Muscle[];
+  popularity_rank?: number;
+  default_unit?: DefaultUnit | null;
+  parent_exercise_id?: string | null;
   source_dataset: string | null;
   source_ref: string | null;
   license: string | null;
@@ -133,11 +158,14 @@ export type WireExercise = {
   client_updated_at: string;
 };
 
-/** ท่าของฉันใน bootstrap (R3): มีเซ็ตที่ไม่ถูกลบ → ล็อก track_type/load_mode และลบไม่ได้ */
+/** ท่าของฉันใน bootstrap (R3/CR5): มีเซ็ตที่ไม่ถูกลบ → ล็อก track_type/load_mode */
 export type WireMyExercise = WireExercise & { has_history: boolean };
 
-/** แถวคลังกลางบนสายของ /api/catalog — ไม่มีช่อง sync/เจ้าของ (ลดขนาด) */
-export type CatalogExercise = Omit<WireExercise, "owner_user_id" | "created_at" | "updated_at" | "client_updated_at">;
+/** แถวคลังกลางบนสายของ /api/catalog — ไม่มีช่อง sync/เจ้าของ และตัด source_ref/license/attribution/met (ADR 0008 ข้อ 5 · CR5) */
+export type CatalogExercise = Omit<
+  WireExercise,
+  "owner_user_id" | "source_ref" | "license" | "attribution" | "met" | "created_at" | "updated_at" | "client_updated_at"
+>;
 
 export type CatalogResponse = { catalog_version: string; exercises: CatalogExercise[] };
 

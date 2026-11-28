@@ -8,8 +8,8 @@ import type { LoadMode, TrackType } from "./exercise-meta";
 export const WORKOUT_ENTITIES = ["workout_session", "session_exercise", "set_record"] as const;
 export type WorkoutEntity = (typeof WORKOUT_ENTITIES)[number];
 
-/** code ปฏิเสธเพิ่มของ R3 (ADR 0004 ข้อ 4) — รวมเข้า `PushRejectCode` ใน sync.ts */
-export type WorkoutRejectCode = "parent_missing" | "exercise_has_history" | "place_has_history";
+/** code ปฏิเสธเพิ่มของ R3/CR5 (ADR 0004 ข้อ 4) — รวมเข้า `PushRejectCode` ใน sync.ts */
+export type WorkoutRejectCode = "parent_missing" | "exercise_has_history" | "place_has_history" | "place_in_active_session";
 
 export const SET_KINDS = ["normal", "warmup"] as const;
 export type SetKind = (typeof SET_KINDS)[number];
@@ -75,7 +75,7 @@ export function localDateOf(instant: Date | string, timeZone: string): string | 
 
 // ---------------- zod: ช่องร่วม ----------------
 
-const UUID_ANY = /^[0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export const UUID_ANY = /^[0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const uuid4 = z.string().regex(UUID_V4);
 /** exercise_id: v4 (ท่าของฉัน) หรือ v5 (คลัง) — ว่าเป็นแถวจริงของใครเซิร์ฟเวอร์ตรวจ (`parent_missing`) */
@@ -274,6 +274,8 @@ export type WireSessionExercise = {
   position: number;
   exercise_name: string;
   exercise_name_th: string | null;
+  /** CR5: ท่านี้ถูก soft delete ไปแล้ว (แสดงป้าย `[ ลบท่านี้ไปแล้ว ]`) */
+  exercise_deleted?: boolean;
   track_type: string;
   load_mode: string;
   created_at: string;
@@ -287,6 +289,8 @@ export type WireSession = {
   place_id: string;
   /** ชื่อสถานที่ ณ ตอนสร้าง bootstrap (แสดงในรายการ) */
   place_name: string;
+  /** CR5: สถานที่นี้ถูก soft delete ไปแล้ว (แสดงป้าย `[ ลบสถานที่นี้ไปแล้ว ]`) */
+  place_deleted?: boolean;
   started_at: string;
   ended_at: string | null;
   local_date: string;
