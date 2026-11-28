@@ -301,7 +301,7 @@ export function LogScreen() {
     if (alreadyIn && existing) return setScrollTo(existing.id);
     let rowId: string | null = null;
     const r = await mutateSession((dd, at) => {
-      const made = addExerciseChange(dd, p, at);
+      const made = addExerciseChange(dd, p, at, summaries.get(p.id)?.last_sets);
       rowId = made?.rowId ?? null;
       return made?.change ?? null;
     });
@@ -320,7 +320,7 @@ export function LogScreen() {
     let focusRowId: string | null = null;
     let replacedInPlace = false;
     const r = await mutateSession((dd, at) => {
-      const res = swapExerciseChange(dd, target.id, p, at);
+      const res = swapExerciseChange(dd, target.id, p, at, summaries.get(p.id)?.last_sets);
       if (!res) return null;
       focusRowId = res.focusRowId;
       replacedInPlace = res.replacedInPlace;

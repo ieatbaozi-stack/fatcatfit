@@ -5,7 +5,7 @@ import { EMPTY_SET_VALUES, newSessionDraft, type DraftExercise, type SetValues }
 import type { ExerciseSummary, WireSet } from "@/lib/data/shared/workout";
 import { closeTestOffline, openTestOffline } from "../test-offline";
 import { addSetRow, adjustRestTimer, deleteSet, dropExercise, playStopwatch, restoreSet, retickSet, setKind, skipRest, stopStopwatchAndTick, tickSet, untickSet, updateValues, type ActionCtx } from "./log-actions";
-import { addExerciseChange, buildSummary, changePlace, mutateSession, recentExercises, startSession, totalCompleted } from "./session-logic";
+import { addExerciseChange, swapExerciseChange, buildSummary, changePlace, mutateSession, recentExercises, startSession, totalCompleted } from "./session-logic";
 import { DEFAULT_UNITS } from "./set-logic";
 
 const PLACE = { id: "11111111-1111-4111-8111-111111111111", name: "Gym" };
@@ -59,6 +59,42 @@ beforeEach(async () => {
 afterEach(() => {
   closeTestOffline();
   vi.useRealTimers();
+});
+
+describe("แถวตามครั้งก่อน (Lead ruling)", () => {
+  const history = [0, 1, 2, 3].map((i) => lastSet({ position: i, set_kind: i === 0 ? "warmup" : i === 3 ? "drop" : "normal", weight_kg: 50 + i, weight_input: 50 + i, weight_unit: "kg", reps: 8 }));
+  const kinds = () => ex().sets.map((s) => s.set_kind);
+
+  it("เพิ่มท่า = จำนวนและประเภทเท่าครั้งก่อน (W,1,2,D) ทุกแถวว่างและยังไม่ติ๊ก · ไม่เข้าคิว", async () => {
+    await mutateSession((d, now) => addExerciseChange(d, { id: BENCH, name: "Bench", name_th: null, track_type: "weight_reps", load_mode: "external" }, now, history)?.change ?? null);
+    expect(kinds()).toEqual(["warmup", "normal", "normal", "drop"]);
+    expect(ex().sets.map((s) => s.position)).toEqual([0, 1, 2, 3]);
+    expect(ex().sets.every((s) => s.completed_at === null && s.weight_input === null && !s.queued)).toBe(true);
+    expect(getLocalView().ops).toHaveLength(0);
+  });
+
+  it("ไม่มีประวัติ = 1 แถวปกติ · ประวัติเกิน 100 เซ็ต = ตัดที่เพดาน", async () => {
+    await addEx(PLANK, "Plank", "duration");
+    expect(kinds()).toEqual(["normal"]);
+    const many = Array.from({ length: 120 }, (_, i) => lastSet({ position: i }));
+    await mutateSession((d, now) => addExerciseChange(d, { id: BENCH, name: "Bench", name_th: null, track_type: "weight_reps", load_mode: "external" }, now, many)?.change ?? null);
+    expect(ex(1).sets).toHaveLength(100);
+  });
+
+  it("สลับท่าทดแทน (CR5): แทนที่ในที่เดิม = แถวตามครั้งก่อนของท่าใหม่ · มีเซ็ตติ๊กแล้ว = ต่อท้ายพร้อมแถวตามครั้งก่อน", async () => {
+    await addEx(PLANK, "Plank", "duration");
+    const target = ex().id;
+    const pick = { id: BENCH, name: "Bench", name_th: null, track_type: "weight_reps", load_mode: "external" };
+    await mutateSession((d, now) => swapExerciseChange(d, target, pick, now, history)?.change ?? null);
+    expect(draft().exercises).toHaveLength(1);
+    expect(kinds()).toEqual(["warmup", "normal", "normal", "drop"]);
+    await tickSet(ex().id, ex().sets[0].id, ctx, W60);
+    const t2 = ex().id;
+    await mutateSession((d, now) => swapExerciseChange(d, t2, { ...pick, id: RUN }, now, history.slice(0, 2))?.change ?? null);
+    expect(draft().exercises).toHaveLength(2);
+    expect(ex(1).sets.map((s) => s.set_kind)).toEqual(["warmup", "normal"]);
+    expect(ex(0).sets).toHaveLength(4);
+  });
 });
 
 describe("เพิ่มท่า + แถวเซ็ตแรก", () => {
