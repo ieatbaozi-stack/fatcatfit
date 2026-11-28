@@ -8,19 +8,29 @@ import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { exercise } from "../src/db/schema/app";
 import {
   CATEGORIES,
+  DEFAULT_UNITS,
   EQUIPMENT,
   EXERCISE_LIMITS,
   LOAD_MODES,
+  MOVEMENT_PATTERNS,
+  MUSCLES,
   SEARCH_TERMS_SEPARATOR,
   TRACK_TYPES,
   isCategory,
+  isDefaultUnit,
   isEquipment,
   isLoadMode,
+  isMovementPattern,
+  isMuscle,
   isTrackType,
   loadModeAllowed,
+  packPipeList,
   type Category,
+  type DefaultUnit,
   type Equipment,
   type LoadMode,
+  type MovementPattern,
+  type Muscle,
   type TrackType,
 } from "../src/lib/data/shared/exercise-meta";
 
@@ -59,6 +69,12 @@ export type CatalogRow = {
   is_unilateral: boolean;
   category: Category;
   equipment: Equipment | null;
+  movement_pattern: MovementPattern | null;
+  primary_muscles: Muscle[];
+  secondary_muscles: Muscle[];
+  popularity_rank: number;
+  default_unit: DefaultUnit | null;
+  parent_exercise_id: string | null;
 };
 
 /** รูปไฟล์ใน content/exercises/*.json */
@@ -246,7 +262,24 @@ export type CheckResult = {
 const UUID_V5 = /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const THAI = /[฀-๿]/;
 const FILE_KEYS = new Set(["source_dataset", "license", "attribution", "upstream_commit", "upstream_url", "exercises"]);
-const ROW_KEYS = new Set(["id", "source_ref", "name", "name_th", "search_terms", "track_type", "load_mode", "is_unilateral", "category", "equipment"]);
+const ROW_KEYS = new Set([
+  "id",
+  "source_ref",
+  "name",
+  "name_th",
+  "search_terms",
+  "track_type",
+  "load_mode",
+  "is_unilateral",
+  "category",
+  "equipment",
+  "movement_pattern",
+  "primary_muscles",
+  "secondary_muscles",
+  "popularity_rank",
+  "default_unit",
+  "parent_exercise_id",
+]);
 
 /** รวมไฟล์เป็นแถวคลัง + ตรวจรูปไฟล์ (ช่องต้องห้าม ช่องแปลก meta ที่อนุญาต) */
 export function flattenFiles(files: { file: string; data: unknown }[]): { rows: CatalogRow[]; errors: string[] } {
@@ -351,7 +384,7 @@ export function checkCatalog(rows: CatalogRow[], preErrors: string[] = []): Chec
         else if (seen.has(t)) err(`search_terms ซ้ำ: ${t}`);
         seen.add(t);
       }
-      if (r.search_terms.length > 8) warnings.push(`${who}: search_terms ${r.search_terms.length} รายการ (มากผิดปกติ)`);
+      if (r.search_terms.length > 12) warnings.push(`${who}: search_terms ${r.search_terms.length} รายการ (มากผิดปกติ)`);
     }
 
     if (!isTrackType(r.track_type)) err(`track_type ไม่อยู่ในรายการ: ${String(r.track_type)}`);
@@ -363,6 +396,42 @@ export function checkCatalog(rows: CatalogRow[], preErrors: string[] = []): Chec
     }
     if (!isCategory(r.category)) err(`category ไม่อยู่ในรายการ: ${String(r.category)}`);
     if (r.equipment !== null && !isEquipment(r.equipment)) err(`equipment ไม่อยู่ในรายการ: ${String(r.equipment)}`);
+
+    if (r.movement_pattern !== null && !isMovementPattern(r.movement_pattern)) {
+      err(`movement_pattern ไม่อยู่ในรายการ: ${String(r.movement_pattern)}`);
+    }
+    const primarySet = new Set<string>();
+    if (!Array.isArray(r.primary_muscles)) {
+      err("primary_muscles ต้องเป็น array");
+    } else {
+      for (const m of r.primary_muscles) {
+        if (!isMuscle(m)) err(`primary_muscles ไม่อยู่ในรายการ: ${String(m)}`);
+        else if (primarySet.has(m)) err(`primary_muscles ซ้ำ: ${m}`);
+        else primarySet.add(m);
+      }
+    }
+    if (!Array.isArray(r.secondary_muscles)) {
+      err("secondary_muscles ต้องเป็น array");
+    } else {
+      const secSet = new Set<string>();
+      for (const m of r.secondary_muscles) {
+        if (!isMuscle(m)) err(`secondary_muscles ไม่อยู่ในรายการ: ${String(m)}`);
+        else if (secSet.has(m)) err(`secondary_muscles ซ้ำ: ${m}`);
+        else if (primarySet.has(m)) err(`secondary_muscles ซ้ำกับ primary_muscles: ${m}`);
+        else secSet.add(m);
+      }
+    }
+    if (typeof r.popularity_rank !== "number" || !Number.isInteger(r.popularity_rank) || r.popularity_rank < 0 || r.popularity_rank > 100) {
+      err(`popularity_rank ต้องเป็นจำนวนเต็ม 0–100 (ได้ ${String(r.popularity_rank)})`);
+    }
+    if (r.default_unit !== null && !isDefaultUnit(r.default_unit)) {
+      err(`default_unit ไม่อยู่ในรายการ: ${String(r.default_unit)}`);
+    }
+    if (r.parent_exercise_id !== null && (typeof r.parent_exercise_id !== "string" || !UUID_V5.test(r.parent_exercise_id))) {
+      err(`parent_exercise_id ไม่ใช่ UUID v5 (${String(r.parent_exercise_id)})`);
+    } else if (r.parent_exercise_id === r.id) {
+      err("parent_exercise_id ห้ามอ้างตัวเอง");
+    }
 
     const allowed = ALLOWED_SOURCES[r.source_dataset];
     if (!allowed) err("source_dataset ไม่อยู่ในรายการที่อนุญาต");
@@ -377,6 +446,12 @@ export function checkCatalog(rows: CatalogRow[], preErrors: string[] = []): Chec
     else stats.weights++;
   }
 
+  for (const r of rows) {
+    if (typeof r.parent_exercise_id === "string" && UUID_V5.test(r.parent_exercise_id) && r.parent_exercise_id !== r.id && !ids.has(r.parent_exercise_id)) {
+      errors.push(`${r.source_dataset}/${r.source_ref} "${r.name}": parent_exercise_id ไม่อยู่ในคลัง (${r.parent_exercise_id})`);
+    }
+  }
+
   for (const [th, list] of namesTh) if (list.length > 1) errors.push(`name_th ซ้ำกัน "${th}": ${list.join(" / ")}`);
 
   if (stats.weights < 750) errors.push(`ท่าเวท ${stats.weights} < 750 (แจ้ง Lead)`);
@@ -389,7 +464,7 @@ export function checkCatalog(rows: CatalogRow[], preErrors: string[] = []): Chec
 
 export const DEFAULT_CONTENT_DIR = path.resolve(process.cwd(), "content", "exercises");
 /** ไฟล์คลังที่ seed/ตรวจอ่าน (ลำดับนี้) — overrides.json ไม่ใช่ไฟล์คลัง */
-export const CATALOG_FILES = ["free-exercise-db.json", "fatcatfit.json"] as const;
+export const CATALOG_FILES = ["free-exercise-db.json", "fatcatfit.json", "modern-gym.json"] as const;
 
 export function loadCatalogFiles(dir: string = DEFAULT_CONTENT_DIR): { file: string; data: unknown }[] {
   return CATALOG_FILES.map((file) => ({ file, data: JSON.parse(readFileSync(path.join(dir, file), "utf8")) as unknown }));
@@ -420,6 +495,12 @@ function toValues(r: CatalogRow) {
     isUnilateral: r.is_unilateral,
     category: r.category,
     equipment: r.equipment,
+    movementPattern: r.movement_pattern,
+    primaryMuscles: packPipeList(r.primary_muscles),
+    secondaryMuscles: packPipeList(r.secondary_muscles),
+    popularityRank: r.popularity_rank,
+    defaultUnit: r.default_unit,
+    parentExerciseId: r.parent_exercise_id,
     sourceDataset: r.source_dataset,
     sourceRef: r.source_ref,
     license: r.license,
@@ -437,6 +518,12 @@ function sameContent(db: DbRow, v: ReturnType<typeof toValues>): boolean {
     db.isUnilateral === v.isUnilateral &&
     db.category === v.category &&
     db.equipment === v.equipment &&
+    db.movementPattern === v.movementPattern &&
+    db.primaryMuscles === v.primaryMuscles &&
+    db.secondaryMuscles === v.secondaryMuscles &&
+    db.popularityRank === v.popularityRank &&
+    db.defaultUnit === v.defaultUnit &&
+    db.parentExerciseId === v.parentExerciseId &&
     db.sourceDataset === v.sourceDataset &&
     db.sourceRef === v.sourceRef &&
     db.license === v.license &&
@@ -499,6 +586,8 @@ export async function syncCatalog(db: AnyPgDb, rows: CatalogRow[], now: Date = n
     await assertNoHistoryConflict(tx, rows, byId);
 
     const toInsert: (ReturnType<typeof toValues> & { id: string })[] = [];
+    const toUpdate: { id: string; v: ReturnType<typeof toValues>; wasArchived: boolean }[] = [];
+    const toUnarchive: string[] = [];
     for (const r of rows) {
       const v = toValues(r);
       const cur = byId.get(r.id);
@@ -507,24 +596,52 @@ export async function syncCatalog(db: AnyPgDb, rows: CatalogRow[], now: Date = n
         continue;
       }
       if (!sameContent(cur, v)) {
-        await tx
-          .update(exercise)
-          .set({ ...v, archivedAt: null, updatedAt: now, clientUpdatedAt: now })
-          .where(eq(exercise.id, r.id));
-        result.updated++;
-        if (cur.archivedAt) result.unarchived++;
+        toUpdate.push({ id: r.id, v, wasArchived: cur.archivedAt !== null });
       } else if (cur.archivedAt) {
-        await tx.update(exercise).set({ archivedAt: null, updatedAt: now, clientUpdatedAt: now }).where(eq(exercise.id, r.id));
-        result.unarchived++;
+        toUnarchive.push(r.id);
       } else {
         result.unchanged++;
       }
     }
 
+    // ขั้น 1: แทรกแถวใหม่ทั้งหมดด้วย parentExerciseId = null ก่อน เพื่อไม่ให้ self-FK ล้ม regardless of JSON order
     for (let i = 0; i < toInsert.length; i += 200) {
-      const batch = toInsert.slice(i, i + 200).map((v) => ({ ...v, createdAt: now, updatedAt: now, clientUpdatedAt: now }));
+      const batch = toInsert.slice(i, i + 200).map((v) => ({
+        ...v,
+        parentExerciseId: null,
+        createdAt: now,
+        updatedAt: now,
+        clientUpdatedAt: now,
+      }));
       await tx.insert(exercise).values(batch);
       result.inserted += batch.length;
+    }
+
+    // ขั้น 2: ผูก parentExerciseId ให้แถวใหม่ที่มีต้นแบบ (ทุกแถวอยู่ในฐานแล้ว)
+    for (const v of toInsert) {
+      if (v.parentExerciseId !== null) {
+        await tx
+          .update(exercise)
+          .set({ parentExerciseId: v.parentExerciseId, updatedAt: now, clientUpdatedAt: now })
+          .where(eq(exercise.id, v.id));
+      }
+    }
+
+    // ขั้น 3: อัปเดตแถวเดิม (ทำหลังแทรกแถวใหม่ เผื่อแถวเดิมอ้าง parentExerciseId ไปยังแถวใหม่)
+    for (const u of toUpdate) {
+      await tx
+        .update(exercise)
+        .set({ ...u.v, archivedAt: null, updatedAt: now, clientUpdatedAt: now })
+        .where(eq(exercise.id, u.id));
+      result.updated++;
+      if (u.wasArchived) result.unarchived++;
+    }
+    if (toUnarchive.length) {
+      await tx
+        .update(exercise)
+        .set({ archivedAt: null, updatedAt: now, clientUpdatedAt: now })
+        .where(inArray(exercise.id, toUnarchive));
+      result.unarchived += toUnarchive.length;
     }
 
     const gone = existing.filter((e) => !fileIds.has(e.id) && !e.archivedAt).map((e) => e.id);
@@ -543,4 +660,4 @@ export function formatSeedResult(r: SeedResult): string {
 }
 
 // ค่าคงที่ที่ใช้ตรวจ (ให้เทสต์เห็นว่าไฟล์นี้ใช้ชุดเดียวกับ exercise-meta)
-export const META = { TRACK_TYPES, LOAD_MODES, CATEGORIES, EQUIPMENT } as const;
+export const META = { TRACK_TYPES, LOAD_MODES, CATEGORIES, EQUIPMENT, MOVEMENT_PATTERNS, MUSCLES, DEFAULT_UNITS } as const;

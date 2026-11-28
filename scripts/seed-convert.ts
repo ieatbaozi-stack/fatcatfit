@@ -66,6 +66,12 @@ export function convertFreeExerciseDb(raw: RawExercise[], existing: FileRow[], o
       ...mapped,
       name_th: nameTh,
       search_terms: prev?.search_terms ?? buildSearchTerms(r.name, nameTh),
+      movement_pattern: prev?.movement_pattern ?? null,
+      primary_muscles: prev?.primary_muscles ?? [],
+      secondary_muscles: prev?.secondary_muscles ?? [],
+      popularity_rank: prev?.popularity_rank ?? 50,
+      default_unit: prev?.default_unit ?? null,
+      parent_exercise_id: prev?.parent_exercise_id ?? null,
     });
   }
   rows.sort(rowOrder);
@@ -85,6 +91,12 @@ export function convertOwn(): FileRow[] {
       is_unilateral: false,
       category: e.category,
       equipment: null,
+      movement_pattern: null,
+      primary_muscles: [],
+      secondary_muscles: [],
+      popularity_rank: 50,
+      default_unit: null,
+      parent_exercise_id: null,
     };
   });
   rows.sort(rowOrder);
