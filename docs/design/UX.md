@@ -1355,13 +1355,13 @@ R2 ยังไม่มีคิวออฟไลน์และคลัง�
 | `log.kb.plus` | เพิ่ม {step} | Increase by {step} |
 | `log.rest.pill` | พัก {time} · แตะเพื่อดูตัวจับเวลา | Rest {time}. Tap to show the timer. |
 | `log.swipe.delete` | ลบ | Delete |
-| `log.finish.uncheckedTitle` | มี {count} เซ็ตที่ยังไม่ได้ติ๊ก | {count, plural, one {# set isn't checked off} other {# sets aren't checked off}} |
-| `log.finish.uncheckedBody` | ตัดออกแล้วจบเลยไหม · เซ็ตที่ติ๊กแล้วเก็บไว้ครบ | Drop them and finish? Your checked sets are kept. |
-| `log.finish.dropAndFinish` | ตัดออกและจบ | Drop and finish |
-| `log.finish.back` | กลับไปแก้ | Go back |
-| `log.finish.emptyTitle` | ยังไม่ได้จดเซ็ตไหนเลย | Nothing logged yet |
-| `log.finish.emptyBody` | ติ๊ก ✓ อย่างน้อย 1 เซ็ตถึงจะจบได้ · ถ้าวันนี้พอแค่นี้ ยกเลิกการฝึกได้ | Check off at least one set to finish. Done for today? You can cancel this workout. |
-| `log.finish.keepGoing` | กลับไปเล่นต่อ | Keep going |
+| `log.finishDlg.uncheckedTitle` | มี {count} เซ็ตที่ยังไม่ได้ติ๊ก | {count, plural, one {# set isn't checked off} other {# sets aren't checked off}} |
+| `log.finishDlg.uncheckedBody` | ตัดออกแล้วจบเลยไหม · เซ็ตที่ติ๊กแล้วเก็บไว้ครบ | Drop them and finish? Your checked sets are kept. |
+| `log.finishDlg.dropAndFinish` | ตัดออกและจบ | Drop and finish |
+| `log.finishDlg.back` | กลับไปแก้ | Go back |
+| `log.finishDlg.emptyTitle` | ยังไม่ได้จดเซ็ตไหนเลย | Nothing logged yet |
+| `log.finishDlg.emptyBody` | ติ๊ก ✓ อย่างน้อย 1 เซ็ตถึงจะจบได้ · ถ้าวันนี้พอแค่นี้ ยกเลิกการฝึกได้ | Check off at least one set to finish. Done for today? You can cancel this workout. |
+| `log.finishDlg.keepGoing` | กลับไปเล่นต่อ | Keep going |
 | `log.cancelWorkout` | ยกเลิกการฝึก | Cancel workout |
 | `log.discardBodyEmpty` | ยังไม่มีเซ็ตที่จดไว้ · ยกเลิกแล้วเซสชันนี้จะหายไป | Nothing's logged yet. Cancelling removes this session. |
 | `log.keepPlaying` | เล่นต่อ | Keep going |
