@@ -13,6 +13,8 @@ import {
   listRejected,
   refreshSnapshot,
   resumeOfflineFromDevice,
+  resolveWeightUnit,
+  setExercisePref,
   syncNow,
   writeEntity,
   type OfflineDeps,
@@ -377,5 +379,86 @@ describe("CR5 Soft Delete + activeSession draft + offline sync", () => {
     ]);
     expect(h.server.count("exercise")).toBe(0);
     expect(h.server.count("set_record")).toBe(1);
+  });
+});
+
+describe("CR6: setExercisePref (user_exercise_pref)", () => {
+  const EX = "11111111-1111-5111-8111-111111111111";
+
+  it("ยังไม่ init → ok false", async () => {
+    expect(await setExercisePref(EX, { weight_unit: "lb" })).toEqual({ ok: false });
+  });
+
+  it("ออฟไลน์: เขียนในเครื่องทันที · แก้ถี่รวมเป็นรายการเดียว · ปิดแท็บเปิดใหม่ยังอยู่ · ออนไลน์ส่งครั้งเดียวครบ 3 ช่อง", async () => {
+    const h = setup();
+    await initOffline(USER, h.deps);
+    await settle();
+    expect(await setExercisePref(EX, { weight_unit: "lb" })).toEqual({ ok: true });
+    expect(getLocalView().exercisePrefs.get(EX)).toMatchObject({ weight_unit: "lb", note: null });
+    expect(resolveWeightUnit(EX, getLocalView(), "kg")).toBe("lb");
+    await setExercisePref(EX, { note: " เบาะ 30° " });
+    await setExercisePref(EX, { weight_unit: "kg" });
+    const id = getLocalView().exercisePrefs.get(EX)!.id;
+    expect(getLocalView().ops.filter((o) => o.entity === "user_exercise_pref")).toHaveLength(1);
+    expect(getSyncStatus().pending).toBe(1);
+
+    expect(h.server.allOps()).toEqual([]); // ยังไม่ถึงรอบส่ง (หน่วง 1.5 วิ)
+
+    closeOffline(); // ปิดแท็บ
+    await resumeOfflineFromDevice(h.deps); // เปิดใหม่ตอนออฟไลน์ (ยังไม่ยิงเครือข่าย)
+    await settle();
+    expect(getLocalView().exercisePrefs.get(EX)).toEqual({ id, weight_unit: "kg", note: "เบาะ 30°" });
+    expect(h.server.allOps()).toEqual([]);
+
+    await initOffline(USER, h.deps); // ออนไลน์ → ส่งตอนเปิดแอป
+    await settle();
+    await syncNow(); // ส่งซ้ำไม่มีผล (คิวว่างแล้ว)
+    const sent = h.server.allOps().filter((o) => o.entity === "user_exercise_pref");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ id, action: "upsert", data: { exercise_id: EX, weight_unit: "kg", note: "เบาะ 30°" } });
+    expect(h.server.count("user_exercise_pref")).toBe(1);
+    expect(getSyncStatus().pending).toBe(0);
+    // หลัง bootstrap ค่ายังเหมือนเดิม (มาจากเซิร์ฟเวอร์แล้ว)
+    await refreshSnapshot();
+    expect(getLocalView().exercisePrefs.get(EX)).toEqual({ id, weight_unit: "kg", note: "เบาะ 30°" });
+    expect(getLocalView().ops).toHaveLength(0);
+  });
+
+  it("อีกเครื่องมีแถวของท่านี้อยู่แล้ว (id อื่น) → เซิร์ฟเวอร์รวม · bootstrap คืน id เดิม → ครั้งต่อไปใช้ id ของเซิร์ฟเวอร์", async () => {
+    const h = setup();
+    const SERVER_ID = U(900);
+    h.server.seed("user_exercise_pref", SERVER_ID, { exercise_id: EX, weight_unit: "kg", note: "จากอีกเครื่อง" });
+    h.server.next("offline"); // bootstrap ตอนเปิดไม่ได้ → เครื่องนี้ยังไม่รู้แถวของอีกเครื่อง
+    await initOffline(USER, h.deps);
+    await settle();
+    await setExercisePref(EX, { weight_unit: "lb" });
+    const localId = getLocalView().exercisePrefs.get(EX)!.id;
+    expect(localId).not.toBe(SERVER_ID);
+    // ทั้ง 3 ช่องส่งจากค่าในเครื่อง (ยังไม่รู้โน้ตของอีกเครื่อง) — LWW ทั้งแถวตาม ADR
+    await syncNow();
+    expect(h.server.row("user_exercise_pref", localId)).toBeUndefined();
+    expect(h.server.row("user_exercise_pref", SERVER_ID)?.data).toMatchObject({ weight_unit: "lb" });
+    await refreshSnapshot();
+    expect(getLocalView().exercisePrefs.get(EX)?.id).toBe(SERVER_ID);
+    await setExercisePref(EX, { note: "ใหม่" });
+    expect(getLocalView().ops.at(-1)).toMatchObject({ entity: "user_exercise_pref", id: SERVER_ID, data: { exercise_id: EX, weight_unit: "lb", note: "ใหม่" } });
+    expect(getLocalView().ops.at(-1)?.created).toBeUndefined();
+    await syncNow();
+    expect(h.server.count("user_exercise_pref")).toBe(1);
+    expect(h.server.row("user_exercise_pref", SERVER_ID)?.data).toMatchObject({ weight_unit: "lb", note: "ใหม่" });
+  });
+
+  it("เซิร์ฟเวอร์ปฏิเสธถาวร → ไม่หายเงียบ (อยู่ในส่งไม่ผ่าน) · มุมมองกลับเป็นค่าเซิร์ฟเวอร์", async () => {
+    const h = setup();
+    await initOffline(USER, h.deps);
+    await settle();
+    h.server.setReject((op) => (op.entity === "user_exercise_pref" ? "parent_missing" : null));
+    await setExercisePref(U(77), { weight_unit: "lb" });
+    await syncNow();
+    const rej = await listRejected();
+    expect(rej).toHaveLength(1);
+    expect(rej[0]).toMatchObject({ reason: "parent_missing", item: { entity: "user_exercise_pref", display: { exercise_id: U(77) } } });
+    expect(getLocalView().exercisePrefs.has(U(77))).toBe(false);
+    expect(getSyncStatus().rejected).toBe(1);
   });
 });

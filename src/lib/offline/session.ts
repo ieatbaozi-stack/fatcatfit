@@ -334,6 +334,13 @@ export function lastCompletedAt(d: ActiveSessionDraft): string | null {
   return last;
 }
 
+/** จำนวนเซ็ตที่ยังไม่ติ๊ก (completed_at = null) ทุกท่า — จอถามก่อนจบ (CR6 "จบแบบ Unchecked = Auto-Discard") · finishSession ไม่ส่งเซ็ตเหล่านี้อยู่แล้ว */
+export function uncheckedCount(d: ActiveSessionDraft): number {
+  let n = 0;
+  for (const e of d.exercises) for (const s of e.sets) if (s.completed_at === null) n += 1;
+  return n;
+}
+
 /** จบเซสชัน · ไม่มีเซ็ตเลย = ทิ้งในเครื่อง ไม่ส่งอะไร · endedAt ถูกจำกัดไม่เกิน started_at + 24 ชม. */
 export function finishSession(d: ActiveSessionDraft, endedAtMs: number): SessionChange {
   if (!d.queued) return { draft: null, writes: [] };

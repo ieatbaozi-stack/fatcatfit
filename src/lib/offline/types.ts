@@ -3,8 +3,8 @@
 
 import type { PushRejectCode } from "@/lib/data/shared/sync";
 
-/** entity ที่ส่งผ่านคิวได้ใน R3a (R3b เพิ่ม `profile`) */
-export const OUTBOX_ENTITIES = ["place", "exercise", "workout_session", "session_exercise", "set_record"] as const;
+/** entity ที่ส่งผ่านคิวได้ (R3a + CR6 `user_exercise_pref` · R3b เพิ่ม `profile`) */
+export const OUTBOX_ENTITIES = ["place", "exercise", "workout_session", "session_exercise", "set_record", "user_exercise_pref"] as const;
 export type OutboxEntity = (typeof OUTBOX_ENTITIES)[number];
 export type OutboxAction = "upsert" | "delete";
 
@@ -40,13 +40,13 @@ export type OutboxOp = {
 
 /** ข้อมูลประกอบการแสดงของรายการ (อยู่ในเครื่องเท่านั้น) */
 export type OpDisplay = {
-  /** ชื่อท่า (set_record / session_exercise) */
+  /** ชื่อท่า (set_record / session_exercise / user_exercise_pref) */
   exercise_name?: string;
   exercise_name_th?: string | null;
   /** ชนิดการจดที่ใช้ตอนจด — เทียบกับท่าปัจจุบันเพื่อแยก "ถูกเปลี่ยนชนิดจากอีกเครื่อง" */
   track_type?: string;
   load_mode?: string;
-  /** exercise_id ของท่า (set_record / session_exercise) */
+  /** exercise_id ของท่า (set_record / session_exercise / user_exercise_pref) */
   exercise_id?: string;
   /** ชื่อสถานที่ (workout_session) */
   place_name?: string;

@@ -5,6 +5,7 @@
 //   resumeOfflineFromDevice()      เปิดแอปตอนออฟไลน์ (ถาม /api/me ไม่ได้) → ใช้ user id ที่จำไว้ในเครื่อง
 //   writeEntity / deleteEntity     เขียนลงคิว (คืนผลทันทีหลังลงเครื่อง ไม่รอเซิร์ฟเวอร์)
 //   applySessionChange             เอาผลจาก session.ts (ร่าง + การเขียน) ลงเครื่อง
+//   setExercisePref                ค่าตั้งต่อท่า (หน่วย/โน้ต · CR6) ลงเครื่องแล้วเข้าคิว · resolveWeightUnit / uncheckedCount (บริสุทธิ์ re-export)
 //   subscribeSyncStatus / getSyncStatus · subscribeLocalView / getLocalView
 //   listRejected / discardRejected · syncNow · flushBeforeSignOut · closeOffline
 //
@@ -16,6 +17,7 @@ import { getOfflineUserId, requestPersistentStorage, setOfflineUserId } from "@/
 import { createSyncEngine, type FlushOutcome, type SyncEngine } from "./engine";
 import { openIdbStore } from "./idb-store";
 import { overlayMyExercises, overlayPlaces } from "./overlay";
+import { overlayExercisePrefs, planExercisePref, type ExercisePrefPatch, type ExercisePrefs } from "./prefs";
 import type { EnqueueResult } from "./queue";
 import { groupRejected, type RejectedGroup } from "./rejected";
 import { dropRowsFromDraft, finishSession, discardSession, parseDraft, resumeDecision, draftFromWire, type ActiveSessionDraft, type ResumeDecision, type SessionChange } from "./session";
@@ -23,6 +25,9 @@ import { createMemoryStore, OfflineStorageError, toStorageError, type OfflineSto
 import { EMPTY_STATUS, type OpDisplay, type OutboxEntity, type OutboxOp, type SyncStatus } from "./types";
 import type { WireMyExercise, WirePlace } from "@/lib/data/shared/sync";
 import type { WireSession } from "@/lib/data/shared/workout";
+
+export { resolveWeightUnit, type ExercisePref, type ExercisePrefPatch, type ExercisePrefs, type WeightUnitChoice } from "./prefs";
+export { uncheckedCount } from "./session";
 
 export const WRITE_DEBOUNCE_MS = 1500;
 export const PERIODIC_FLUSH_MS = 60_000;
@@ -50,6 +55,8 @@ export type LocalView = {
   places: WirePlace[];
   /** ท่าของฉัน = snapshot ทับคิว */
   myExercises: WireMyExercise[];
+  /** CR6: ค่าตั้งต่อท่าของฉัน key = exercise_id = snapshot.exercise_prefs ทับคิว */
+  exercisePrefs: ExercisePrefs;
   activeSession: ActiveSessionDraft | null;
 };
 
@@ -62,6 +69,7 @@ const EMPTY_VIEW: LocalView = {
   ops: [],
   places: [],
   myExercises: [],
+  exercisePrefs: new Map(),
   activeSession: null,
 };
 
@@ -137,6 +145,7 @@ function idsOf(b: BootstrapResponse | null): Set<string> {
   if (!b) return ids;
   for (const p of b.places) ids.add(p.id);
   for (const e of b.my_exercises) ids.add(e.id);
+  for (const p of b.exercise_prefs ?? []) ids.add(p.id);
   for (const list of [b.active_sessions ?? [], b.recent_sessions ?? []]) {
     for (const s of list) {
       ids.add(s.id);
@@ -154,6 +163,7 @@ function rebuild(c: Ctx, patch: Partial<LocalView>) {
   if ("ops" in patch || "snapshot" in patch) {
     v.places = overlayPlaces(v.snapshot?.places ?? [], v.ops);
     v.myExercises = overlayMyExercises(v.snapshot?.my_exercises ?? [], v.ops, c.userId);
+    v.exercisePrefs = overlayExercisePrefs(v.snapshot?.exercise_prefs ?? [], v.ops);
   }
   c.view = v;
   if (ctx === c) setView(v);
@@ -448,6 +458,22 @@ export async function writeEntity(
   const r = await enqueueOne(c, { entity, id, action: "upsert", data, ...opts });
   if (r.ok) await afterWrite(c);
   return r;
+}
+
+/**
+ * ค่าตั้งต่อท่า (CR6 D6 D7 D8): รวม patch ทับค่าปัจจุบันแล้ว upsert ทั้ง 3 ช่อง (exercise_id weight_unit note) ลงคิว
+ * ใช้ id เดิมของท่านี้ในมุมมอง (snapshot ก่อน) ไม่มีจึงสร้าง UUID v4 · แก้ถี่ๆ ขณะยังไม่ส่ง = รวมเป็นรายการเดียว
+ * ไม่ผูกกับร่างเซสชัน (ตั้งได้แม้ไม่มีเซสชัน ไม่หายเมื่อยกเลิกการฝึก) · ok=false = ยังไม่เปิดฐาน/เขียนลงเครื่องไม่ได้
+ */
+export async function setExercisePref(exerciseId: string, patch: ExercisePrefPatch): Promise<{ ok: boolean }> {
+  const c = ctx;
+  if (!c) return { ok: false };
+  const plan = planExercisePref(c.view.exercisePrefs, exerciseId, patch, c.deps.uuid);
+  const ex = c.view.myExercises.find((e) => e.id === exerciseId) ?? c.view.catalog?.exercises.find((e) => e.id === exerciseId);
+  const display: OpDisplay = { exercise_id: exerciseId, ...(ex ? { exercise_name: ex.name, exercise_name_th: ex.name_th ?? null } : {}) };
+  const r = await enqueueOne(c, { entity: "user_exercise_pref", id: plan.id, action: "upsert", data: plan.data, create: plan.create, display });
+  if (r.ok) await afterWrite(c);
+  return { ok: r.ok };
 }
 
 /** ทำเครื่องหมาย exercise_deleted / place_deleted บนร่างเซสชันที่เล่นอยู่ทันทีเมื่อลบ (CR5 D7) */
