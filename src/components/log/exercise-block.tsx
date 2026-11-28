@@ -1,127 +1,176 @@
 "use client";
-// ท่าหนึ่งในหน้าจด: หัว (ชื่อ · ⋯) + หัวคอลัมน์ + แถวเซ็ต · ท่าที่ไม่ได้เปิดพับเป็นแถวเดียว (UX 4)
+// ท่าหนึ่งในหน้าจด (CR6 · UX 15.2): ไม่มีกล่อง · หัวท่า (ชื่อ แตะย่อ/กาง · ⋮) · โน้ต · หัวคอลัมน์ · แถวเซ็ต · + เพิ่มเซ็ต
+// ทุกท่ากางพร้อมกัน (D1) · สถานะย่อเป็นของหน้าจอ ไม่เก็บ · memo: ท่าที่ไม่เปลี่ยนไม่วาดใหม่ (40 ท่า × 5 เซ็ต)
 
-import { useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
+import type { ExerciseSummary, SetField } from "@/lib/data/shared/workout";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/icon";
-import type { ExerciseSummary } from "@/lib/data/shared/workout";
 import type { ActiveSessionDraft, DraftExercise, DraftSet, SetValues } from "@/lib/offline/session";
+import { NoteRow } from "./note-row";
 import { evaluateLive } from "./pr";
 import { SessionExName } from "./session-ex-name";
-import { SetRow } from "./set-row";
-import { columnsOf, fieldKey, formatSetValues, setLabels, unitLabel, valuesOfDraft, type DisplayUnits } from "./set-logic";
+import { GRID, SetRow } from "./set-row";
+import { columnsOf, fieldKey, otherUnit, rowModels, setLabels, unitLabel, type DisplayUnits } from "./set-logic";
 
 type Props = {
   ex: DraftExercise;
-  open: boolean;
   /** ท่าทีละข้าง (ป้าย "ข้างละ" ใต้หัวคอลัมน์ครั้ง) */
   unilateral: boolean;
-  summary: Pick<ExerciseSummary, "bests"> | undefined;
+  summary: Pick<ExerciseSummary, "bests" | "last_sets"> | undefined;
+  /** หน่วยโปรไฟล์ (ระยะ ความเร็ว) */
   units: DisplayUnits;
+  /** หน่วยน้ำหนักของท่านี้ (D7) */
+  weightUnit: "kg" | "lb";
+  note: string | null;
   locale: string;
   stopwatch: ActiveSessionDraft["stopwatch"];
-  onToggle: () => void;
-  onExerciseMenu: () => void;
-  onTick: (ex: DraftExercise, set: DraftSet) => void;
-  onUntick: (ex: DraftExercise, set: DraftSet) => void;
-  onValues: (ex: DraftExercise, set: DraftSet, values: SetValues) => void;
-  onSetMenu: (ex: DraftExercise, set: DraftSet, label: string) => void;
-  onPlay: (ex: DraftExercise, set: DraftSet) => void;
+  /** แถว/ช่องที่โฟกัสอยู่ในท่านี้ (null = ไม่มี) */
+  focus: { setId: string; field: SetField } | null;
+  onExerciseMenu: (ex: DraftExercise) => void;
+  onToggleUnit: (ex: DraftExercise, next: "kg" | "lb") => void;
+  onNote: (ex: DraftExercise, note: string | null) => void;
+  onAddSet: (ex: DraftExercise) => void;
+  onTick: (exRowId: string, set: DraftSet, values: SetValues) => void;
+  onUntick: (exRowId: string, set: DraftSet) => void;
+  onValues: (exRowId: string, set: DraftSet, values: SetValues) => void;
+  onSetMenu: (exRowId: string, set: DraftSet, label: string, anchor: HTMLElement) => void;
+  onDeleteSet: (exRowId: string, set: DraftSet) => void;
+  onPlay: (exRowId: string, set: DraftSet) => void;
   onStop: () => void;
 };
 
-export function ExerciseBlock({ ex, open, unilateral, summary, units, locale, stopwatch, onToggle, onExerciseMenu, onTick, onUntick, onValues, onSetMenu, onPlay, onStop }: Props) {
+function ExerciseBlockImpl({ ex, unilateral, summary, units, weightUnit, note, locale, stopwatch, focus, onExerciseMenu, onToggleUnit, onNote, onAddSet, onTick, onUntick, onValues, onSetMenu, onDeleteSet, onPlay, onStop }: Props) {
   const t = useTranslations("log");
+  const unitName = (u: "kg" | "lb") => t(u === "kg" ? "unit.kgName" : "unit.lbName");
+  const [open, setOpen] = useState(true);
   const ev = useMemo(() => evaluateLive(ex, summary), [ex, summary]);
-  const sets = [...ex.sets].sort((a, b) => a.position - b.position);
-  const done = sets.filter((s) => s.completed_at !== null);
-  const lastDone = done.at(-1);
+  const sets = useMemo(() => [...ex.sets].sort((a, b) => a.position - b.position), [ex.sets]);
+  const models = useMemo(() => rowModels(sets, summary?.last_sets, weightUnit, units, ex.track_type), [sets, summary?.last_sets, weightUnit, units, ex.track_type]);
+  const labels = useMemo(() => setLabels(sets), [sets]);
+  const done = sets.filter((s) => s.completed_at !== null).length;
   const cols = columnsOf(ex.track_type);
+  const name = ex.exercise_name_th && locale === "th" ? ex.exercise_name_th : ex.exercise_name;
 
-  const labels = setLabels(sets);
-
-  if (!open) {
-    return (
-      <div className="border-b border-line">
-        <button type="button" aria-expanded={false} onClick={onToggle} className="flex min-h-14 w-full cursor-pointer items-center gap-3 py-2 text-left">
-          <SessionExName ex={ex} locale={locale} className="flex-1" />
-          <span className="num flex-none text-caption text-ink-3">
-            {done.length > 0 ? t("collapsedSets", { count: done.length }) : t("collapsedNone")}
-            {lastDone ? ` · ${formatSetValues(ex.track_type, ex.load_mode, valuesOfDraft(lastDone), locale)}` : ""}
-          </span>
-          <Icon name="down" size={20} className="flex-none text-ink-3" />
-        </button>
-      </div>
-    );
-  }
-
-  const unitOfHead = (f: (typeof cols)[number]): string => {
-    const sample = sets[0] ? valuesOfDraft(sets[0]) : null;
+  const head = (f: SetField) => {
     switch (f) {
-      case "weight":
-        return sample?.weight_unit ?? units.weight;
+      case "weight": {
+        const sign = ex.load_mode === "bodyweight_plus" ? "+" : ex.load_mode === "assisted" ? "−" : "";
+        const label = `${sign}${unitLabel(weightUnit).toUpperCase()}`;
+        return (
+          <button
+            key={f}
+            type="button"
+            aria-label={t("unit.toggle", { unit: unitName(weightUnit), next: unitName(otherUnit(weightUnit)) })}
+            onClick={() => onToggleUnit(ex, otherUnit(weightUnit))}
+            className="inline-flex h-11 cursor-pointer items-center justify-center gap-0.5 rounded-box border border-line text-caption font-semibold text-ink"
+          >
+            {label}
+            <Icon name="updown" size={14} strokeWidth={2.2} />
+          </button>
+        );
+      }
+      case "reps":
+        return (
+          <span key={f} className="flex h-11 flex-col items-center justify-center text-center leading-tight">
+            {t("head.reps")}
+            {unilateral ? <span className="text-caption font-normal">{t("perSide")}</span> : null}
+          </span>
+        );
+      case "duration":
+        return (
+          <span key={f} className="flex h-11 items-center justify-center">
+            {t("head.time")}
+          </span>
+        );
       case "distance":
-        return sample?.distance_unit ?? units.distance;
+        return (
+          <span key={f} className="flex h-11 items-center justify-center uppercase">
+            {unitLabel(units.distance)}
+          </span>
+        );
       case "speed":
-        return sample?.speed_unit ?? units.speed;
-      default:
-        return "";
+        return (
+          <span key={f} className="flex h-11 items-center justify-center uppercase">
+            {unitLabel(units.speed)}
+          </span>
+        );
+      case "incline":
+        return (
+          <span key={f} className="flex h-11 items-center justify-center">
+            {t(`field.${fieldKey(f, ex.load_mode)}`)}
+          </span>
+        );
     }
   };
 
   return (
-    <section aria-label={ex.exercise_name} className="flex flex-col gap-1 pb-2">
+    <section aria-label={name} className="flex flex-col border-b border-line pb-6 last:border-b-0">
       <div className="flex items-start gap-2">
-        <button type="button" aria-expanded onClick={onToggle} className="min-h-11 min-w-0 flex-1 cursor-pointer text-left">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={open ? t("collapse", { name }) : t("expand", { name })}
+          onClick={() => setOpen((o) => !o)}
+          className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col items-start justify-center py-1 text-left"
+        >
           <SessionExName ex={ex} locale={locale} large />
+          {!open ? <span className="num text-caption font-normal text-ink-3">{t("progress", { done, total: sets.length })}</span> : null}
         </button>
-        <button type="button" aria-haspopup="dialog" aria-label={t("exerciseMenu", { name: ex.exercise_name })} onClick={onExerciseMenu} className="grid size-11 flex-none cursor-pointer place-items-center rounded-hand text-ink">
+        <button type="button" aria-haspopup="dialog" aria-label={t("exerciseMenu", { name })} onClick={() => onExerciseMenu(ex)} className="grid size-11 flex-none cursor-pointer place-items-center rounded-hand text-ink">
           <Icon name="more" size={24} strokeWidth={3.2} />
         </button>
       </div>
 
-      {/* หัวคอลัมน์ ตรงกับแถวด้านล่าง */}
-      <div
-        aria-hidden="true"
-        className={cx(
-          "grid items-end gap-2 text-caption text-ink-3",
-          ex.track_type === "duration" ? "grid-cols-[2.75rem_minmax(0,1fr)_3rem_3.5rem]" : cols.length === 1 ? "grid-cols-[2.75rem_minmax(0,1fr)_3.5rem]" : cols.length === 2 ? "grid-cols-[2.75rem_repeat(2,minmax(0,1fr))_3.5rem]" : "grid-cols-[2.75rem_repeat(3,minmax(0,1fr))_3.5rem]",
-        )}
-      >
-        <span className="text-center">{t("head.set")}</span>
-        {cols.map((f) => {
-          const u = unitOfHead(f);
-          return (
-            <span key={f} className="truncate text-center">
-              {t(`field.${fieldKey(f, ex.load_mode)}`)}
-              {u ? ` ${unitLabel(u)}` : ""}
-              {f === "reps" && unilateral ? <span className="block text-caption">{t("perSide")}</span> : null}
-            </span>
-          );
-        })}
-        {ex.track_type === "duration" ? <span /> : null}
-        <span />
-      </div>
+      {open ? (
+        <>
+          <NoteRow note={note} onSave={(v) => onNote(ex, v)} />
 
-      {sets.map((s) => (
-        <SetRow
-          key={s.id}
-          ex={ex}
-          set={s}
-          label={labels.get(s.id) ?? ""}
-          units={units}
-          locale={locale}
-          star={(ev.get(s.id)?.records.length ?? 0) > 0}
-          stopwatch={stopwatch}
-          onTick={(set) => onTick(ex, set)}
-          onUntick={(set) => onUntick(ex, set)}
-          onValues={(set, v) => onValues(ex, set, v)}
-          onMenu={(set) => onSetMenu(ex, set, labels.get(set.id) ?? "")}
-          onPlay={(set) => onPlay(ex, set)}
-          onStop={onStop}
-        />
-      ))}
+          {/* หัวคอลัมน์ ตรงกับแถวด้านล่าง */}
+          <div className={cx("grid h-11 items-center gap-1 text-caption font-medium text-ink-3", GRID[ex.track_type])}>
+            <span className="text-center">{t("head.set")}</span>
+            {ex.track_type !== "incline_speed_duration" ? <span className="truncate text-center">{t("head.prev")}</span> : null}
+            {cols.map((f) => head(f))}
+            {ex.track_type === "duration" ? <span /> : null}
+            <span className="sr-only">{t("head.tick")}</span>
+          </div>
+
+          {sets.map((s) => (
+            <SetRow
+              key={s.id}
+              ex={ex}
+              set={s}
+              label={labels.get(s.id) ?? ""}
+              model={models.get(s.id)!}
+              weightUnit={weightUnit}
+              units={units}
+              locale={locale}
+              star={(ev.get(s.id)?.records.length ?? 0) > 0}
+              stopwatch={stopwatch}
+              focusField={focus?.setId === s.id ? focus.field : null}
+              onTick={onTick}
+              onUntick={onUntick}
+              onValues={onValues}
+              onMenu={onSetMenu}
+              onDelete={onDeleteSet}
+              onPlay={onPlay}
+              onStop={onStop}
+            />
+          ))}
+
+          <button
+            type="button"
+            onClick={() => onAddSet(ex)}
+            className="mt-2 inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-hand bg-paper-2 text-body font-medium text-ink transition-[transform,background-color] duration-150 active:scale-[0.985] active:bg-surface-2"
+          >
+            <Icon name="plus" size={18} strokeWidth={2.6} />
+            {t("addSet")}
+          </button>
+        </>
+      ) : null}
     </section>
   );
 }
+
+export const ExerciseBlock = memo(ExerciseBlockImpl);

@@ -1,10 +1,12 @@
 "use client";
-// ตัวจับเวลาพัก (UX 4 · contract D1): เริ่มเองหลัง ✓ · −15/+15 ปรับเฉพาะรอบนี้ · ครบ: "ไปต่อ" + สั่น (Android) + เสียงสั้นถ้าแอปเปิดอยู่
+// ตัวจับเวลาพัก (UX 15.9 · contract D1/D9): เริ่มเองหลัง ✓ · −15/+15 ปรับเฉพาะรอบนี้ · ครบ: "ไปต่อ" + สั่น (Android) + เสียงสั้นถ้าแอปเปิดอยู่
+// แถบพักติดล่างเฉพาะตอนจับเวลาพัก · มีช่องกรอกโฟกัส (คีย์บอร์ดเปิด) = ซ่อนแถบ (ยังเดินอยู่) แล้วโชว์ป้ายพักบนแถบบนแทน
 // เวลาที่เหลือคำนวณจาก timestamp ทุกครั้งที่วาด (จอดับแล้วกลับมายังถูก) · ไม่ใช้ส้ม (ส้มของหน้าจดเป็นของ ✓ · UX 6)
 
 import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { TextButton } from "@/components/ui/button";
+import { cx } from "@/components/ui/cx";
 import { formatClock, REST_STEP_S, restDone, restRemainingS, type RestTimer } from "@/lib/offline/timer";
 import { adjustRestTimer, skipRest } from "./log-actions";
 import { alertRestDone } from "./rest-alert";
@@ -13,7 +15,8 @@ import { useNow } from "./use-now";
 /** เตือนเฉพาะตอนครบจริงๆ (ไม่เตือนย้อนหลังตอนกลับมาเปิดแอปหลังพักครบไปนานแล้ว) */
 const ALERT_WINDOW_MS = 3000;
 
-export function RestBar({ rest }: { rest: RestTimer }) {
+/** `hidden` = ซ่อนไว้ (คีย์บอร์ดเปิด) แต่ยังเดินและเตือนตอนครบ */
+export function RestBar({ rest, hidden }: { rest: RestTimer; hidden: boolean }) {
   const t = useTranslations("log.rest");
   const now = useNow(true, 250);
   const done = restDone(rest, now);
@@ -28,8 +31,12 @@ export function RestBar({ rest }: { rest: RestTimer }) {
   }, [done, rest.started_at, endsAt]);
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-card border border-line bg-paper-2 px-3 py-2">
-      <div className="flex items-center gap-1.5">
+    <div
+      hidden={hidden}
+      data-rest-bar
+      className={cx("pb-safe fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-120 rounded-t-card border-t border-line-strong bg-surface-3 shadow-elevated", hidden && "hidden")}
+    >
+      <div className="flex h-16 items-center gap-1.5 px-5">
         <p className="flex min-w-0 flex-1 items-baseline gap-2">
           <span className="text-caption text-ink-3">{t("label")}</span>
           <span className="num text-numeral" aria-live="off">
@@ -46,7 +53,7 @@ export function RestBar({ rest }: { rest: RestTimer }) {
           {done ? t("dismiss") : t("skip")}
         </TextButton>
       </div>
-      <div aria-hidden="true" className="h-1 w-full overflow-hidden rounded-full bg-line">
+      <div aria-hidden="true" className="mx-5 mb-2 h-1 overflow-hidden rounded-full bg-line">
         <div className="h-full rounded-full bg-ink-3" style={{ width: `${pct}%` }} />
       </div>
       {/* ประกาศครั้งเดียวตอนครบ */}
@@ -54,5 +61,27 @@ export function RestBar({ rest }: { rest: RestTimer }) {
         {done ? t("done") : ""}
       </p>
     </div>
+  );
+}
+
+/** ป้ายพักบนแถบบน (คีย์บอร์ดเปิด) · แตะ = ซ่อนคีย์บอร์ด → แถบพักเต็มกลับมา */
+export function RestPill({ rest, onTap }: { rest: RestTimer; onTap: () => void }) {
+  const t = useTranslations("log");
+  const tr = useTranslations("log.rest");
+  const now = useNow(true, 500);
+  const done = restDone(rest, now);
+  const time = done ? tr("go") : formatClock(restRemainingS(rest, now));
+  return (
+    <button
+      type="button"
+      aria-label={t("rest.pill", { time })}
+      onClick={onTap}
+      className="num inline-flex h-11 min-w-11 cursor-pointer items-center justify-center rounded-hand px-0.5 text-caption"
+    >
+      <span className="inline-flex h-8 items-center gap-1 rounded-box bg-surface-2 px-2.5">
+        <span className="font-medium text-ink-3">{tr("label")}</span>
+        {time}
+      </span>
+    </button>
   );
 }

@@ -113,6 +113,12 @@ export function describeRejected(g: RejectedGroup, t: Translate, locale: string)
       title = d.exercise_name ?? strOf(data?.name) ?? "";
       detail = it.action === "upsert" && data?.archived_at && d.intent !== "unarchive" ? t("sync.action.archive") : t(intentKey(g));
       break;
+    case "user_exercise_pref":
+      // ไม่ใส่โน้ตในข้อความ (ข้อมูลส่วนตัว) — บอกแค่ว่าตั้งค่าท่าไหน
+      kind = t("sync.entity.pref");
+      title = exName;
+      detail = t("sync.action.update");
+      break;
     case "place":
       kind = t("sync.entity.place");
       title = d.place_name ?? strOf(data?.name) ?? "";

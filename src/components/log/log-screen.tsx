@@ -2,28 +2,31 @@
 // หน้าจด `/log` (UX 2 E3 · 4 · wireframe กลุ่ม 4): จอเต็ม ไม่มีแถบล่าง · ‹ = ย่อ (เซสชันเดินต่อ) · จด ✓ แตะเดียว · พัก · สถิติ · จบ → สรุป
 // ข้อมูลทั้งหมดมาจากร่างในเครื่อง (ใช้ได้ตอนออฟไลน์) · ทุกการเขียนผ่าน mutateSession → คิว (หน้าจอไม่ fetch เอง)
 
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import type { ExerciseRow } from "@/components/catalog/exercise-logic";
 import { useFlash } from "@/components/catalog/flash";
-import { BottomBar } from "@/components/catalog/shared";
 import { useCatalogStore } from "@/components/catalog/store";
 import { Cat } from "@/components/doodle";
 import { useHideTabs } from "@/components/nav/tabs-visibility";
 import { sortActive } from "@/components/places/place-logic";
 import { useLocalView } from "@/components/sync/use-offline";
 import { Button, TextButton } from "@/components/ui/button";
+import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/icon";
 import { Sheet } from "@/components/ui/sheet";
 import type { SimilarExercise } from "@/lib/data/shared/exercise-similar";
-import { getLocalView } from "@/lib/offline/client";
-import { discardSession, type DraftExercise, type DraftSet, type SetValues } from "@/lib/offline/session";
+import type { SetField, SetKind } from "@/lib/data/shared/workout";
+import { getLocalView, resolveWeightUnit, setExercisePref, uncheckedCount } from "@/lib/offline/client";
+import { discardSession, type ActiveSessionDraft, type DraftExercise, type DraftSet, type SetValues } from "@/lib/offline/session";
 import { DEFAULT_REST_S, formatClock, requestWakeLock } from "@/lib/offline/timer";
 import { useOnline } from "@/pwa/use-online";
 import { ExerciseBlock } from "./exercise-block";
 import { ExercisePicker } from "./exercise-picker";
+import { FinishDialog, type FinishDialogKind } from "./finish-dialog";
 import {
+  addSetRow,
   deleteSet,
   dropExercise,
   playStopwatch,
@@ -37,7 +40,7 @@ import {
   type ActionCtx,
 } from "./log-actions";
 import { evaluateLive } from "./pr";
-import { RestBar } from "./rest-bar";
+import { RestBar, RestPill } from "./rest-bar";
 import { unlockAudio } from "./rest-alert";
 import { ResumeGate } from "./resume-gate";
 import { exNames } from "./session-ex-name";
@@ -55,20 +58,32 @@ import {
   type SummaryData,
 } from "./session-logic";
 import { useSessionTitle } from "./session-title";
+import { SetTypePopover, type PopoverAnchor } from "./set-type-popover";
 import { unitsFromProfile } from "./set-logic";
 import { StartButton } from "./start-button";
 import { SummaryView } from "./summary-view";
 import { useNow } from "./use-now";
 
-type Menu =
-  | { kind: "session" }
-  | { kind: "place" }
-  | { kind: "discard" }
-  | { kind: "set"; ex: DraftExercise; set: DraftSet; label: string }
-  | { kind: "exercise"; ex: DraftExercise }
-  | null;
+type Menu = { kind: "session" } | { kind: "place" } | { kind: "discard" } | { kind: "exercise"; ex: DraftExercise } | null;
+
+type FocusState = { exId: string; setId: string; field: SetField } | null;
+type Popover = { ex: DraftExercise; set: DraftSet; anchor: PopoverAnchor } | null;
 
 const PR_MS = 3000;
+const BLUR_GRACE_MS = 150;
+const WEIGHT_TRACKS = new Set(["weight_reps", "weight_duration"]);
+
+/** เวลาเซสชัน (วาดเองทุกวินาที · ไม่ให้ทั้งจอวาดใหม่) */
+function SessionClock({ draft }: { draft: ActiveSessionDraft }) {
+  const t = useTranslations("log");
+  const now = useNow(true, 1000);
+  const text = formatClock(Math.round(elapsedMs(draft, now) / 1000));
+  return (
+    <span className="num text-section tabular-nums" aria-label={t("timer", { time: text })}>
+      {text}
+    </span>
+  );
+}
 
 export function LogScreen() {
   useHideTabs();
@@ -81,10 +96,14 @@ export function LogScreen() {
   const { catalog } = useCatalogStore({ catalog: true, bootstrap: true }, online);
   const [flashNode, show] = useFlash();
   const d = view.activeSession;
-  const units = unitsFromProfile(view.snapshot?.profile);
+  const units = useMemo(() => unitsFromProfile(view.snapshot?.profile), [view.snapshot?.profile]);
   const summaries = useMemo(() => new Map((view.snapshot?.exercise_summaries ?? []).map((s) => [s.exercise_id, s])), [view.snapshot]);
   const restS = view.snapshot?.profile?.rest_seconds ?? DEFAULT_REST_S;
   const ctx = useMemo<ActionCtx>(() => ({ units, restS, summaries }), [units, restS, summaries]);
+  const ctxRef = useRef(ctx);
+  useEffect(() => {
+    ctxRef.current = ctx;
+  }, [ctx]);
   const allById = useMemo(() => {
     const map = new Map<string, ExerciseRow>();
     for (const e of catalog.data?.exercises ?? []) map.set(e.id, { ...e, owner_user_id: null });
@@ -97,19 +116,21 @@ export function LogScreen() {
     return set;
   }, [allById]);
 
-  // expanded: undefined = ท่าสุดท้าย · null = พับหมด
-  const [expanded, setExpanded] = useState<string | null | undefined>(undefined);
   const [picker, setPicker] = useState<boolean | null>(null);
   const [swapTarget, setSwapTarget] = useState<DraftExercise | null>(null);
   const [menu, setMenu] = useState<Menu>(null);
+  const [popover, setPopover] = useState<Popover>(null);
+  const [finishDlg, setFinishDlg] = useState<FinishDialogKind | null>(null);
   const [summary, setSummary] = useState<SummaryData | null>(null);
   const [pr, setPr] = useState<{ key: number; name: string } | null>(null);
+  const [focus, setFocus] = useState<FocusState>(null);
+  const [typing, setTyping] = useState(false);
+  const [scrollTo, setScrollTo] = useState<string | null>(null);
+  const blurTimer = useRef<number | null>(null);
   const title = useSessionTitle(d);
-  const now = useNow(d !== null, 1000);
 
   // เลือกท่าเปิดเอง ตอนเซสชันยังไม่มีท่า (เริ่ม → เลือกท่า · 3 แตะ) — ปิดแล้วจะไม่เปิดซ้ำ
   const showPicker = swapTarget !== null || (picker ?? (d !== null && d.exercises.length === 0));
-  const openId = expanded === undefined ? (d?.exercises.at(-1)?.id ?? null) : expanded;
 
   const swapFor: SimilarExercise | null = useMemo(() => {
     if (!swapTarget) return null;
@@ -121,6 +142,14 @@ export function LogScreen() {
       category: categoryLookup(view)(swapTarget.exercise_id) ?? "other",
     };
   }, [swapTarget, allById, view]);
+
+  // หน่วยน้ำหนักรายท่า (D7 · ฟังก์ชันเดียวของ pwa-offline)
+  const profileWeight = units.weight;
+  const weightUnits = useMemo(() => {
+    const m = new Map<string, "kg" | "lb">();
+    for (const e of d?.exercises ?? []) m.set(e.exercise_id, resolveWeightUnit(e.exercise_id, view, profileWeight));
+    return m;
+  }, [d?.exercises, view, profileWeight]);
 
   // กันจอดับระหว่างอยู่หน้าจด (ของแถม · ไม่พึ่ง — ตัวจับเวลาถูกแม้จอดับ)
   useEffect(() => {
@@ -149,58 +178,136 @@ export function LogScreen() {
     return () => window.clearTimeout(id);
   }, [pr]);
 
+  // เลื่อนไปท่าที่เพิ่งเพิ่ม/สลับ
+  useEffect(() => {
+    if (!scrollTo) return;
+    document.getElementById(`ex-${scrollTo}`)?.scrollIntoView({ block: "start" });
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- ทำครั้งเดียวต่อคำสั่ง
+    setScrollTo(null);
+  }, [scrollTo]);
+
   const failed = useCallback(() => show({ key: "actionFailed", text: t("saveFailed") }), [show, t]);
 
-  async function onTick(ex: DraftExercise, set: DraftSet) {
-    unlockAudio();
-    const r = await tickSet(ex.id, set.id, ctx);
-    if (r && !r.ok) return failed();
-    const e2 = getLocalView().activeSession?.exercises.find((x) => x.id === ex.id);
-    if (e2 && evaluateLive(e2, summaries.get(e2.exercise_id)).get(set.id)?.celebrate) setPr({ key: Date.now(), name: exNames(e2, locale).primary });
+  // ติดตามโฟกัส: ช่องตัวเลข = แถบช่วยกรอกใต้แถว · ช่องตัวเลข/โน้ตเปิด = "คีย์บอร์ดเปิด" (focusin/focusout ไม่ใช้ความสูง viewport)
+  function onFocusIn(e: React.FocusEvent<HTMLDivElement>) {
+    if (blurTimer.current !== null) window.clearTimeout(blurTimer.current);
+    const el = e.target;
+    if (el instanceof HTMLInputElement && el.dataset.nav) {
+      setFocus({ exId: el.dataset.ex ?? "", setId: el.dataset.set ?? "", field: el.dataset.field as SetField });
+      setTyping(true);
+    } else if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+      setFocus(null);
+      setTyping(true);
+    }
+  }
+  function onFocusOut() {
+    if (blurTimer.current !== null) window.clearTimeout(blurTimer.current);
+    blurTimer.current = window.setTimeout(() => {
+      const a = document.activeElement;
+      if (!(a instanceof HTMLInputElement && a.dataset.nav)) setFocus(null);
+      if (!(a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement)) setTyping(false);
+    }, BLUR_GRACE_MS);
   }
 
-  async function onStopStopwatch() {
+  /** ฉลองสถิติใหม่ของท่า (เซ็ตแรกที่ชนะตัวใดตัวหนึ่ง) */
+  const celebrate = useCallback(
+    (exRowId: string) => {
+      const e2 = getLocalView().activeSession?.exercises.find((x) => x.id === exRowId);
+      if (!e2) return;
+      const ev = evaluateLive(e2, summaries.get(e2.exercise_id));
+      if ([...ev.values()].some((x) => x.celebrate)) setPr({ key: Date.now(), name: exNames(e2, locale).primary });
+    },
+    [summaries, locale],
+  );
+
+  const onTick = useCallback(
+    async (exRowId: string, set: DraftSet, values: SetValues) => {
+      unlockAudio();
+      const r = await tickSet(exRowId, set.id, ctxRef.current, values);
+      if (r && !r.ok) return failed();
+      celebrate(exRowId);
+    },
+    [failed, celebrate],
+  );
+
+  const onStopStopwatch = useCallback(async () => {
     unlockAudio();
     const sw = getLocalView().activeSession?.stopwatch;
-    const r = await stopStopwatchAndTick(ctx);
+    const r = await stopStopwatchAndTick(ctxRef.current);
     if (r && !r.ok) return failed();
-    if (!sw) return;
-    const e2 = getLocalView().activeSession?.exercises.find((x) => x.id === sw.exercise_row_id);
-    if (e2 && evaluateLive(e2, summaries.get(e2.exercise_id)).get(sw.set_id)?.celebrate) setPr({ key: Date.now(), name: exNames(e2, locale).primary });
-  }
+    if (sw) celebrate(sw.exercise_row_id);
+  }, [failed, celebrate]);
 
-  async function onUntick(ex: DraftExercise, set: DraftSet) {
-    const { result, newSetId } = await untickSet(ex.id, set.id);
-    if (result && !result.ok) return failed();
-    show({ key: "saved", text: t("unticked"), undo: () => void retickSet(ex.id, newSetId) });
-  }
+  const onUntick = useCallback(
+    async (exRowId: string, set: DraftSet) => {
+      const { result, newSetId } = await untickSet(exRowId, set.id);
+      if (result && !result.ok) return failed();
+      show({ key: "saved", text: t("unticked"), undo: () => void retickSet(exRowId, newSetId) });
+    },
+    [failed, show, t],
+  );
 
-  async function onValues(ex: DraftExercise, set: DraftSet, values: SetValues) {
-    const r = await updateValues(ex.id, set.id, values);
-    if (r && !r.ok) failed();
-  }
+  const onValues = useCallback(
+    async (exRowId: string, set: DraftSet, values: SetValues) => {
+      const r = await updateValues(exRowId, set.id, values);
+      if (r && !r.ok) failed();
+    },
+    [failed],
+  );
 
-  async function onDeleteSet(ex: DraftExercise, set: DraftSet) {
-    setMenu(null);
-    const { result, removed } = await deleteSet(ex.id, set.id, ctx);
-    if (result && !result.ok) return failed();
-    if (removed) show({ key: "deleted", text: t("setDeleted"), undo: () => void restoreSet(ex.id, removed) });
-  }
+  const onDeleteSet = useCallback(
+    async (exRowId: string, set: DraftSet) => {
+      setPopover(null);
+      const { result, removed } = await deleteSet(exRowId, set.id);
+      if (result && !result.ok) return failed();
+      if (removed) show({ key: "deleted", text: t("setDeleted"), undo: () => void restoreSet(exRowId, removed) });
+    },
+    [failed, show, t],
+  );
+
+  const onSetMenu = useCallback((exRowId: string, set: DraftSet, _label: string, anchor: HTMLElement) => {
+    const ex = getLocalView().activeSession?.exercises.find((e) => e.id === exRowId);
+    if (!ex) return;
+    const r = anchor.getBoundingClientRect();
+    setPopover({ ex, set, anchor: { top: r.top, bottom: r.bottom, left: r.left } });
+  }, []);
+
+  const onToggleUnit = useCallback(
+    async (ex: DraftExercise, next: "kg" | "lb") => {
+      const r = await setExercisePref(ex.exercise_id, { weight_unit: next });
+      if (!r.ok) return failed();
+      show({ key: "saved", text: t("unit.switched", { unit: next.toUpperCase() }) });
+    },
+    [failed, show, t],
+  );
+
+  const onNote = useCallback(
+    async (ex: DraftExercise, note: string | null) => {
+      const r = await setExercisePref(ex.exercise_id, { note });
+      if (!r.ok) failed();
+    },
+    [failed],
+  );
+
+  const onAddSet = useCallback((ex: DraftExercise) => void addSetRow(ex.id), []);
+  const onExerciseMenu = useCallback((ex: DraftExercise) => setMenu({ kind: "exercise", ex }), []);
+  const onPlay = useCallback((exRowId: string, set: DraftSet) => void playStopwatch(exRowId, set.id), []);
+  const onStop = useCallback(() => void onStopStopwatch(), [onStopStopwatch]);
 
   async function onPick(p: PickedExercise, alreadyIn: boolean, created = false) {
     setPicker(false);
     const cur = getLocalView().activeSession;
     const existing = cur?.exercises.find((e) => e.exercise_id === p.id);
-    if (alreadyIn && existing) return setExpanded(existing.id);
+    if (alreadyIn && existing) return setScrollTo(existing.id);
     let rowId: string | null = null;
     const r = await mutateSession((dd, at) => {
-      const made = addExerciseChange(dd, p, summaries.get(p.id), units, at);
+      const made = addExerciseChange(dd, p, at);
       rowId = made?.rowId ?? null;
       return made?.change ?? null;
     });
     if (r && !r.ok) return failed();
     if (rowId) {
-      setExpanded(rowId);
+      setScrollTo(rowId);
       if (created) show({ key: "added", text: tc("exercises.quickCreate.added") });
     } else show({ key: "actionFailed", text: t("exerciseLimit") });
   }
@@ -213,7 +320,7 @@ export function LogScreen() {
     let focusRowId: string | null = null;
     let replacedInPlace = false;
     const r = await mutateSession((dd, at) => {
-      const res = swapExerciseChange(dd, target.id, p, summaries.get(p.id), units, at);
+      const res = swapExerciseChange(dd, target.id, p, at);
       if (!res) return null;
       focusRowId = res.focusRowId;
       replacedInPlace = res.replacedInPlace;
@@ -221,11 +328,23 @@ export function LogScreen() {
     });
     if (r && !r.ok) return failed();
     if (!focusRowId) return show({ key: "actionFailed", text: t("exerciseLimit") });
-    setExpanded(focusRowId);
+    setScrollTo(focusRowId);
     show({ key: "saved", text: replacedInPlace ? t("swap.replaced") : t("swap.appended") });
   }
 
-  async function onFinish() {
+  // จบ: คีย์บอร์ดเปิดอยู่ = blur ก่อน (ค่าเซฟทุก onChange แล้ว) · ตัดสินตามจำนวนเซ็ตที่ติ๊ก/ยังไม่ติ๊ก (UX 15.10)
+  function onFinishTap() {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    const cur = getLocalView().activeSession;
+    if (!cur) return;
+    if (totalCompleted(cur) === 0) return setFinishDlg({ kind: "empty" });
+    const n = uncheckedCount(cur);
+    if (n > 0) return setFinishDlg({ kind: "unchecked", count: n });
+    void doFinish();
+  }
+
+  async function doFinish() {
+    setFinishDlg(null);
     const cur = getLocalView().activeSession;
     if (!cur) return;
     const at = Date.now();
@@ -234,6 +353,12 @@ export function LogScreen() {
     if (r && !r.ok) return failed();
     if (data) setSummary(data);
     else router.replace("/");
+  }
+
+  async function doCancelWorkout() {
+    setFinishDlg(null);
+    await mutateSession((dd) => discardSession(dd));
+    router.replace("/");
   }
 
   if (summary) return <SummaryView data={summary} onDone={() => router.replace("/")} />;
@@ -255,73 +380,89 @@ export function LogScreen() {
     );
   }
 
+  const hasChecked = totalCompleted(d) > 0;
+
   return (
-    <div className="flex flex-1 flex-col gap-2 pb-44">
-      <div className="sticky top-0 z-10 -mx-5 flex flex-col gap-2 bg-paper px-5 pt-2 pb-2">
-        <header className="flex items-center gap-1">
+    <div className={cx("-mt-7 flex flex-1 flex-col", d.rest && !typing ? "pb-24" : "pb-8")} onFocus={onFocusIn} onBlur={onFocusOut}>
+      {/* แถบบนติดจอ: ⌄ · เวลาเซสชัน · (ป้ายพักตอนคีย์บอร์ดเปิด) · จบ — ปุ่มจบอยู่ที่นี่ที่เดียว (UX 15.1) */}
+      <div className="sticky top-0 z-10 -mx-5 border-b border-line bg-paper px-5 pt-[env(safe-area-inset-top)]">
+        <header className="flex h-14 items-center gap-1">
           <button type="button" aria-label={t("minimize")} onClick={() => router.push("/")} className="-ml-3 grid size-11 flex-none cursor-pointer place-items-center rounded-hand text-ink">
-            <Icon name="back" size={26} />
+            <Icon name="down" size={26} />
           </button>
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-section">{title}</h1>
-            <p className="num flex flex-wrap items-center gap-1.5 text-caption text-ink-3">
-              <span className="truncate">{d.session.place_name}</span>
-              {d.session.place_deleted ? (
-                <span className="inline-flex flex-none items-center rounded-box border border-line bg-surface-2 px-2 py-0.5 text-caption font-normal text-ink-3">
-                  {tc("places.deletedBadge")}
-                </span>
-              ) : null}
-              <span aria-hidden="true">·</span>
-              <span className="flex-none">{formatClock(Math.round(elapsedMs(d, now) / 1000))}</span>
-            </p>
-          </div>
-          <button type="button" aria-haspopup="dialog" aria-label={t("sessionMenu")} onClick={() => setMenu({ kind: "session" })} className="grid size-11 flex-none cursor-pointer place-items-center rounded-hand text-ink">
-            <Icon name="more" size={24} strokeWidth={3.2} />
+          <SessionClock draft={d} />
+          <span className="min-w-0 flex-1" />
+          {d.rest && typing ? <RestPill rest={d.rest} onTap={() => (document.activeElement as HTMLElement | null)?.blur?.()} /> : null}
+          <button
+            type="button"
+            onClick={onFinishTap}
+            className="inline-flex h-11 min-w-16 flex-none cursor-pointer items-center justify-center rounded-hand bg-ink px-4 text-body font-medium text-paper transition-[transform,background-color] duration-150 active:scale-[0.985] active:bg-accent active:text-on-accent"
+          >
+            {t("finish")}
           </button>
         </header>
-        {d.rest ? <RestBar key={d.rest.started_at} rest={d.rest} /> : null}
+      </div>
+
+      <div className="flex items-start gap-2 pt-4 pb-4">
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-section">{title}</h1>
+          <p className="flex flex-wrap items-center gap-1.5 text-caption text-ink-3">
+            <span className="truncate">{d.session.place_name}</span>
+            {d.session.place_deleted ? (
+              <span className="inline-flex flex-none items-center rounded-box border border-line bg-surface-2 px-2 py-0.5 text-caption font-normal text-ink-3">{tc("places.deletedBadge")}</span>
+            ) : null}
+          </p>
+        </div>
+        <button type="button" aria-haspopup="dialog" aria-label={t("sessionMenu")} onClick={() => setMenu({ kind: "session" })} className="-mr-2 grid size-11 flex-none cursor-pointer place-items-center rounded-hand text-ink">
+          <Icon name="more" size={24} strokeWidth={3.2} />
+        </button>
       </div>
 
       {d.exercises.length === 0 ? (
         <p className="py-6 text-center text-body text-ink-2">{t("noExercises")}</p>
       ) : (
-        d.exercises.map((ex) => {
-          return (
-            <ExerciseBlock
-              key={ex.id}
-              ex={ex}
-              open={openId === ex.id}
-              unilateral={unilateral.has(ex.exercise_id)}
-              summary={summaries.get(ex.exercise_id)}
-              units={units}
-              locale={locale}
-              stopwatch={d.stopwatch}
-              onToggle={() => setExpanded(openId === ex.id ? null : ex.id)}
-              onExerciseMenu={() => setMenu({ kind: "exercise", ex })}
-              onTick={(e, s) => void onTick(e, s)}
-              onUntick={(e, s) => void onUntick(e, s)}
-              onValues={(e, s, v) => void onValues(e, s, v)}
-              onSetMenu={(e, s, label) => setMenu({ kind: "set", ex: e, set: s, label })}
-              onPlay={(e, s) => void playStopwatch(e.id, s.id)}
-              onStop={() => void onStopStopwatch()}
-            />
-          );
-        })
+        <div className="flex flex-col gap-6">
+          {d.exercises.map((ex) => (
+            <div key={ex.id} id={`ex-${ex.id}`} className="scroll-mt-16">
+              <ExerciseBlock
+                ex={ex}
+                unilateral={unilateral.has(ex.exercise_id)}
+                summary={summaries.get(ex.exercise_id)}
+                units={units}
+                weightUnit={weightUnits.get(ex.exercise_id) ?? units.weight}
+                note={view.exercisePrefs.get(ex.exercise_id)?.note ?? null}
+                locale={locale}
+                stopwatch={d.stopwatch}
+                focus={focus?.exId === ex.id ? focus : null}
+                onExerciseMenu={onExerciseMenu}
+                onToggleUnit={(e, u) => void onToggleUnit(e, u)}
+                onNote={(e, n) => void onNote(e, n)}
+                onAddSet={onAddSet}
+                onTick={(a, b, c) => void onTick(a, b, c)}
+                onUntick={(a, b) => void onUntick(a, b)}
+                onValues={(a, b, c) => void onValues(a, b, c)}
+                onSetMenu={onSetMenu}
+                onDeleteSet={(a, b) => void onDeleteSet(a, b)}
+                onPlay={onPlay}
+                onStop={onStop}
+              />
+            </div>
+          ))}
+        </div>
       )}
 
-      <BottomBar tabs={false}>
-        <div className="flex gap-3">
-          <Button className="flex-1" onClick={() => setPicker(true)}>
-            + {t("addExercise")}
-          </Button>
-          <Button className="flex-1" onClick={() => void onFinish()}>
-            {t("finish")}
-          </Button>
-        </div>
-      </BottomBar>
+      {/* ท้ายรายการ: อยู่ในโฟลว์ ไม่ fixed ไม่ลอย */}
+      <div className="mt-6 flex flex-col items-stretch gap-2">
+        <Button onClick={() => setPicker(true)}>+ {t("addExercise")}</Button>
+        <button type="button" onClick={() => setMenu({ kind: "discard" })} className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-hand text-body font-medium text-warn">
+          {t("cancelWorkout")}
+        </button>
+      </div>
+
+      {d.rest ? <RestBar key={d.rest.started_at} rest={d.rest} hidden={typing} /> : null}
 
       {pr ? (
-        <div key={pr.key} role="status" className="pointer-events-none fixed inset-x-0 top-3 z-30 mx-auto flex w-full max-w-120 justify-center px-3">
+        <div key={pr.key} role="status" className="pointer-events-none fixed inset-x-0 top-16 z-30 mx-auto flex w-full max-w-120 justify-center px-3">
           <div className="flex items-center gap-3 rounded-hand border border-line-strong bg-surface-3 py-1.5 pr-5 pl-3 shadow-elevated">
             <Cat pose="new-record" size={56} motion className="text-ink" />
             <div className="flex flex-col leading-tight">
@@ -346,18 +487,38 @@ export function LogScreen() {
         />
       ) : null}
 
+      {popover ? (
+        <SetTypePopover
+          anchor={popover.anchor}
+          current={popover.set.set_kind}
+          onClose={() => setPopover(null)}
+          onPick={(k: SetKind) => {
+            const { ex, set } = popover;
+            setPopover(null);
+            if (k !== set.set_kind) void setKind(ex.id, set.id, k).then((r) => (r && !r.ok ? failed() : undefined));
+          }}
+          onDelete={() => void onDeleteSet(popover.ex.id, popover.set)}
+        />
+      ) : null}
+
       {menu ? (
         <Menus
           menu={menu}
+          hasChecked={hasChecked}
+          weightUnit={menu.kind === "exercise" ? (weightUnits.get(menu.ex.exercise_id) ?? units.weight) : units.weight}
           onClose={() => setMenu(null)}
-          onDeleteSet={(e, s) => void onDeleteSet(e, s)}
-          onKind={(e, s, k) => void setKind(e.id, s.id, k).then(() => setMenu(null))}
+          onToggleUnit={(ex, u) => {
+            setMenu(null);
+            void onToggleUnit(ex, u);
+          }}
           onSwapExercise={(ex) => {
             setMenu(null);
             setSwapTarget(ex);
           }}
         />
       ) : null}
+
+      {finishDlg ? <FinishDialog dialog={finishDlg} onDrop={() => void doFinish()} onBack={() => setFinishDlg(null)} onCancelWorkout={() => void doCancelWorkout()} /> : null}
       <ResumeGate onLogPage />
       {flashNode}
     </div>
@@ -366,15 +527,17 @@ export function LogScreen() {
 
 function Menus({
   menu,
+  hasChecked,
+  weightUnit,
   onClose,
-  onDeleteSet,
-  onKind,
+  onToggleUnit,
   onSwapExercise,
 }: {
   menu: NonNullable<Menu>;
+  hasChecked: boolean;
+  weightUnit: "kg" | "lb";
   onClose: () => void;
-  onDeleteSet: (ex: DraftExercise, set: DraftSet) => void;
-  onKind: (ex: DraftExercise, set: DraftSet, kind: "normal" | "warmup") => void;
+  onToggleUnit: (ex: DraftExercise, next: "kg" | "lb") => void;
   onSwapExercise: (ex: DraftExercise) => void;
 }) {
   const t = useTranslations("log");
@@ -384,29 +547,10 @@ function Menus({
   const titleId = useId();
   const [stage, setStage] = useState<"menu" | "confirm">("menu");
 
-  if (menu.kind === "set") {
-    const { ex, set, label } = menu;
-    const warm = set.set_kind === "warmup";
-    return (
-      <Sheet titleId={titleId} onClose={onClose}>
-        <h2 id={titleId} className="text-section">
-          {warm ? t("setTitleWarmup") : t("setTitle", { n: label })}
-        </h2>
-        <Button data-autofocus aria-pressed={warm} onClick={() => onKind(ex, set, warm ? "normal" : "warmup")}>
-          {warm ? `✓ ${t("warmup")}` : t("warmup")}
-        </Button>
-        <p className="-mt-1 text-caption text-ink-3">{t("warmupHint")}</p>
-        <Button className="border-warn! text-warn!" onClick={() => onDeleteSet(ex, set)}>
-          {t("deleteSet")}
-        </Button>
-        <TextButton onClick={onClose}>{t("close")}</TextButton>
-      </Sheet>
-    );
-  }
-
   if (menu.kind === "exercise") {
     const { ex } = menu;
     const hasSets = ex.sets.some((s) => s.completed_at !== null);
+    const next = weightUnit === "kg" ? "lb" : "kg";
     return (
       <Sheet titleId={titleId} onClose={onClose}>
         <h2 id={titleId} className="text-section break-words">
@@ -415,10 +559,18 @@ function Menus({
         {stage === "confirm" ? (
           <p className="text-body text-ink-2">{t("removeExerciseBody")}</p>
         ) : (
-          <Button data-autofocus variant="tonal" onClick={() => onSwapExercise(ex)}>
-            <Icon name="swap" size={20} />
-            {t("swap.action")}
-          </Button>
+          <>
+            {WEIGHT_TRACKS.has(ex.track_type) ? (
+              <Button data-autofocus variant="tonal" onClick={() => onToggleUnit(ex, next)}>
+                <Icon name="updown" size={20} />
+                {t("unit.menu", { unit: next.toUpperCase() })}
+              </Button>
+            ) : null}
+            <Button data-autofocus={WEIGHT_TRACKS.has(ex.track_type) ? undefined : true} variant="tonal" onClick={() => onSwapExercise(ex)}>
+              <Icon name="swap" size={20} />
+              {t("swap.action")}
+            </Button>
+          </>
         )}
         <Button
           data-autofocus={stage === "confirm" ? true : undefined}
@@ -470,29 +622,26 @@ function Menus({
         <h2 id={titleId} className="text-section">
           {t("discardTitle")}
         </h2>
-        <p className="text-body text-ink-2">{t("discardBody")}</p>
-        <Button
-          className="border-warn! text-warn!"
-          onClick={() => void mutateSession((d) => discardSession(d)).then(() => router.replace("/"))}
-        >
+        <p className="text-body text-ink-2">{hasChecked ? t("discardBody") : t("discardBodyEmpty")}</p>
+        <Button className="border-warn! text-warn!" onClick={() => void mutateSession((d) => discardSession(d)).then(() => router.replace("/"))}>
           {t("discardConfirm")}
         </Button>
         <TextButton data-autofocus onClick={onClose}>
-          {t("cancel")}
+          {t("keepPlaying")}
         </TextButton>
       </Sheet>
     );
   }
 
   // เมนูเซสชัน ⋯
-  return <SessionMenu titleId={titleId} onClose={onClose} />;
+  return <SessionMenu titleId={titleId} hasChecked={hasChecked} onClose={onClose} />;
 }
 
-function SessionMenu({ titleId, onClose }: { titleId: string; onClose: () => void }) {
+function SessionMenu({ titleId, hasChecked, onClose }: { titleId: string; hasChecked: boolean; onClose: () => void }) {
   const t = useTranslations("log");
   const [next, setNext] = useState<"place" | "discard" | null>(null);
-  if (next === "place") return <Menus menu={{ kind: "place" }} onClose={onClose} onDeleteSet={() => {}} onKind={() => {}} onSwapExercise={() => {}} />;
-  if (next === "discard") return <Menus menu={{ kind: "discard" }} onClose={onClose} onDeleteSet={() => {}} onKind={() => {}} onSwapExercise={() => {}} />;
+  if (next === "place") return <Menus menu={{ kind: "place" }} hasChecked={hasChecked} weightUnit="kg" onClose={onClose} onToggleUnit={() => {}} onSwapExercise={() => {}} />;
+  if (next === "discard") return <Menus menu={{ kind: "discard" }} hasChecked={hasChecked} weightUnit="kg" onClose={onClose} onToggleUnit={() => {}} onSwapExercise={() => {}} />;
   return (
     <Sheet titleId={titleId} onClose={onClose}>
       <h2 id={titleId} className="text-section">

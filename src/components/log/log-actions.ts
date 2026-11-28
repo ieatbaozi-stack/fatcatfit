@@ -3,10 +3,10 @@
 
 import type { ExerciseSummary, SetKind } from "@/lib/data/shared/workout";
 import type { WriteResult } from "@/lib/offline/client";
-import { addSet, checkSet, removeExercise, removeSet, setRest, setStopwatch, uncheckSet, updateSet, type SetValues } from "@/lib/offline/session";
+import { addSet, checkSet, removeExercise, removeSet, setRest, setStopwatch, uncheckSet, updateSet, type SessionChange, type SetValues } from "@/lib/offline/session";
 import { adjustRest, restAppliesTo, startRest, startStopwatch, stopStopwatch, stopwatchElapsedS } from "@/lib/offline/timer";
-import { SET_RANGES } from "@/lib/data/shared/workout";
-import { chain, mutateSession, newId, withSuggestedRow } from "./session-logic";
+import { SET_RANGES, WORKOUT_LIMITS } from "@/lib/data/shared/workout";
+import { chain, mutateSession, newId, withEmptyRow } from "./session-logic";
 import type { DisplayUnits } from "./set-logic";
 
 export type ActionCtx = {
@@ -18,16 +18,28 @@ export type ActionCtx = {
 
 type R = Promise<WriteResult | null>;
 
-/** ✓: ติ๊กเซ็ต (เข้าคิวพร้อมพ่อแม่) · แถวถัดไปขึ้นเอง · พักเริ่มเองถ้าไม่ใช่คาร์ดิโอ (D1) */
-export function tickSet(exRowId: string, setId: string, ctx: ActionCtx): R {
+/**
+ * ✓: ติ๊กเซ็ต (เข้าคิวพร้อมพ่อแม่) · พักเริ่มเองถ้าไม่ใช่คาร์ดิโอ (D1)
+ * `values` = ค่าที่จะใช้จริง (ที่พิมพ์ไว้ ทับด้วยตัวจาง · 1-Tap) — ไม่ส่ง = ใช้ค่าที่อยู่ในร่าง
+ */
+export function tickSet(exRowId: string, setId: string, ctx: ActionCtx, values?: SetValues): R {
   return mutateSession((d, now) => {
     const e = d.exercises.find((x) => x.id === exRowId);
     const s = e?.sets.find((x) => x.id === setId);
     if (!e || !s || s.completed_at !== null) return null;
-    let ch = checkSet(d, exRowId, setId, now);
-    ch = withSuggestedRow(ch, exRowId, ctx.summaries.get(e.exercise_id)?.last_sets, ctx.units, now);
+    let ch: SessionChange = values ? updateSet(d, exRowId, setId, values, now) : { draft: d, writes: [] };
+    ch = chain(ch, (dd) => checkSet(dd, exRowId, setId, now));
     if (restAppliesTo(e.track_type)) ch = chain(ch, (dd) => setRest(dd, startRest(now, ctx.restS), now));
     return ch;
+  });
+}
+
+/** + เพิ่มเซ็ต: แถวว่างหนึ่งแถว (ตัวจางตามครั้งก่อน) · เต็มเพดาน = null */
+export function addSetRow(exRowId: string): R {
+  return mutateSession((d, now) => {
+    const e = d.exercises.find((x) => x.id === exRowId);
+    if (!e || e.sets.length >= WORKOUT_LIMITS.setsPerExercise) return null;
+    return withEmptyRow({ draft: d, writes: [] }, exRowId, now);
   });
 }
 
@@ -63,7 +75,7 @@ export function setKind(exRowId: string, setId: string, kind: SetKind): R {
 export type RemovedSet = { values: SetValues; set_kind: SetKind; wasChecked: boolean };
 
 /** ลบเซ็ต (ไม่ถาม · มี "ย้อนกลับ" 5 วิ) · คืนข้อมูลไว้ย้อนกลับ */
-export async function deleteSet(exRowId: string, setId: string, ctx: ActionCtx): Promise<{ result: WriteResult | null; removed: RemovedSet | null }> {
+export async function deleteSet(exRowId: string, setId: string): Promise<{ result: WriteResult | null; removed: RemovedSet | null }> {
   let removed: RemovedSet | null = null;
   const result = await mutateSession((d, now) => {
     const e = d.exercises.find((x) => x.id === exRowId);
@@ -84,7 +96,7 @@ export async function deleteSet(exRowId: string, setId: string, ctx: ActionCtx):
       set_kind: s.set_kind,
       wasChecked: s.completed_at !== null,
     };
-    return withSuggestedRow(removeSet(d, exRowId, setId, now), exRowId, ctx.summaries.get(e.exercise_id)?.last_sets, ctx.units, now);
+    return removeSet(d, exRowId, setId, now);
   });
   return { result, removed: removed as RemovedSet | null };
 }
@@ -123,7 +135,6 @@ export function stopStopwatchAndTick(ctx: ActionCtx): R {
     let ch = updateSet(d, e.id, s.id, { duration_s: secs }, now);
     ch = chain(ch, (dd) => checkSet(dd, e.id, s.id, now));
     ch = chain(ch, (dd) => setStopwatch(dd, null, now));
-    ch = withSuggestedRow(ch, e.id, ctx.summaries.get(e.exercise_id)?.last_sets, ctx.units, now);
     if (restAppliesTo(e.track_type)) ch = chain(ch, (dd) => setRest(dd, startRest(now, ctx.restS), now));
     return ch;
   });

@@ -800,12 +800,17 @@
     "removeExerciseConfirm": "Remove with logged sets",
     "removeExerciseBody": "The sets you've logged for this exercise will be deleted too.",
     "changePlace": "Change place",
-    "discard": "Discard session",
-    "discardTitle": "Discard this session?",
+    "discard": "Cancel workout",
+    "discardTitle": "Cancel this workout?",
     "discardBody": "All the sets you logged in this session will be deleted.",
-    "discardConfirm": "Discard session",
+    "discardConfirm": "Cancel workout",
     "head": {
-      "set": "Set"
+      "set": "Set",
+      "prev": "Previous",
+      "reps": "Reps",
+      "time": "Time",
+      "incline": "Incl %",
+      "tick": "Done"
     },
     "perSide": "per side",
     "field": {
@@ -849,7 +854,8 @@
       "plus": "Add {s} seconds",
       "skip": "Skip",
       "dismiss": "Dismiss",
-      "done": "Rest is over. Go on."
+      "done": "Rest is over. Go on.",
+      "pill": "Rest {time}. Tap to show the timer."
     },
     "picker": {
       "title": "Pick an exercise",
@@ -891,7 +897,68 @@
       "many": "We finished {count, plural, one {# session} other {# sessions}} you left open",
       "detail": "{name} · {date} · ended at last set, {time}",
       "close": "Dismiss"
-    }
+    },
+    "timer": "Session time {time}",
+    "prev": "Previous {value}",
+    "prevNone": "No previous",
+    "ghost": "Suggested {value}",
+    "tickNeedsValue": "Fill in the set first",
+    "addSet": "Add set",
+    "collapse": "Collapse {name}",
+    "expand": "Expand {name}",
+    "progress": "{done}/{total} sets",
+    "unit": {
+      "toggle": "Weight unit {unit}. Tap to switch to {next}.",
+      "menu": "Switch to {unit}",
+      "switched": "Switched to {unit}",
+      "kgName": "kilograms",
+      "lbName": "pounds"
+    },
+    "setType": {
+      "title": "Set type",
+      "warmup": "Warm-up",
+      "warmupHint": "Doesn't count for records or volume",
+      "normal": "Normal",
+      "drop": "Drop set",
+      "dropHint": "Lower the weight and keep going",
+      "failure": "Failure",
+      "failureHint": "Until you can't do another rep",
+      "badge": "{kind}. Tap to change type or delete."
+    },
+    "note": {
+      "add": "Add note",
+      "edit": "Edit note: {note}",
+      "label": "Note for this exercise",
+      "placeholder": "e.g. Seat at 30°",
+      "hint": "Shows every time you do this exercise",
+      "count": "{n}/200"
+    },
+    "kb": {
+      "toolbar": "Input helper",
+      "next": "Next →",
+      "done": "Done",
+      "hide": "Hide keyboard",
+      "minus": "Decrease by {step}",
+      "plus": "Increase by {step}"
+    },
+    "swipe": {
+      "delete": "Delete"
+    },
+    "finishDlg": {
+      "uncheckedTitle": "{count, plural, one {# set isn't checked off} other {# sets aren't checked off}}",
+      "uncheckedBody": "Drop them and finish? Your checked sets are kept.",
+      "dropAndFinish": "Drop and finish",
+      "back": "Go back",
+      "emptyTitle": "Nothing logged yet",
+      "emptyBody": "Check off at least one set to finish. Done for today? You can cancel this workout.",
+      "keepGoing": "Keep going"
+    },
+    "cancelWorkout": "Cancel workout",
+    "discardBodyEmpty": "Nothing's logged yet. Cancelling removes this session.",
+    "keepPlaying": "Keep going",
+    "setBadgeMenu": "Set type",
+    "setLabelN": "Set {n}",
+    "noteSaved": "Note saved"
   },
   "sync": {
     "bar": {
@@ -927,7 +994,8 @@
       "sessionExercise": "Exercise in session",
       "session": "Session",
       "exercise": "My exercise",
-      "place": "Place"
+      "place": "Place",
+      "pref": "Exercise setting"
     },
     "action": {
       "create": "Create",
