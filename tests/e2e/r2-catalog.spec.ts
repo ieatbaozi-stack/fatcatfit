@@ -170,13 +170,13 @@ test.describe("R2 API · push ส่งซ้ำ / LWW / ขีดจำกั�
       { entity: "exercise", id: randomUUID(), action: "upsert", data: exData("x", { category: "legs_glutes" }) },
       { entity: "exercise", id: randomUUID(), action: "upsert", data: exData("x", { equipment: "unspecified" }) },
       { entity: "exercise", id: randomUUID(), action: "upsert", data: exData("   ") },
-      { entity: "exercise", id: randomUUID(), action: "upsert", data: exData("ก".repeat(61)) },
+      { entity: "exercise", id: randomUUID(), action: "upsert", data: exData("ก".repeat(81)) },
       { entity: "place", id: randomUUID(), action: "upsert", data: { name: "" } },
       { entity: "session", id: randomUUID(), action: "upsert", data: {} },
     ]);
     expect(bad.map(status)).toEqual(Array(9).fill("rejected:invalid"));
-    // ทีละข้างกับชนิดที่อนุญาต + ชื่อไทยยาว 60 ตัวพอดี = ได้
-    expect((await push(u, [{ entity: "exercise", id: randomUUID(), action: "upsert", data: exData("ข".repeat(60), { track_type: "weight_duration", is_unilateral: true }) }])).map(status)).toEqual(["applied"]);
+    // ทีละข้างกับชนิดที่อนุญาต + ชื่อไทยยาว 80 ตัวพอดี = ได้ (CR5 D3 ขยายจาก 60 → 80)
+    expect((await push(u, [{ entity: "exercise", id: randomUUID(), action: "upsert", data: exData("ข".repeat(80), { track_type: "weight_duration", is_unilateral: true }) }])).map(status)).toEqual(["applied"]);
     await u.api.dispose();
   });
 
@@ -243,13 +243,20 @@ test.describe("R2 API · คลังกลาง (เกณฑ์ 3 บนฐ�
     const etag = res.headers()["etag"];
     const body = (await res.json()) as { catalog_version: string; exercises: Record<string, unknown>[] };
     expect(etag).toBe(`"${body.catalog_version}"`);
-    expect(body.exercises.length).toBe(961);
-    expect(body.catalog_version).toMatch(/^961-\d+$/);
+    expect(body.exercises.length).toBe(1164);
+    expect(body.catalog_version).toMatch(/^1164-\d+$/);
     expect((await bootstrap(u)).catalog_version).toBe(body.catalog_version);
     for (const e of body.exercises) {
       expect(Object.keys(e).filter((k) => /instruction|image|video|gif|description/i.test(k))).toEqual([]);
-      expect(e.name_th && e.source_dataset && e.license && e.attribution, String(e.name)).toBeTruthy();
+      expect(e.name_th && e.source_dataset, String(e.name)).toBeTruthy();
+      expect(typeof e.popularity_rank).toBe("number");
+      expect(Array.isArray(e.primary_muscles)).toBe(true);
+      expect(Array.isArray(e.secondary_muscles)).toBe(true);
       expect(e).not.toHaveProperty("owner_user_id");
+      expect(e).not.toHaveProperty("source_ref");
+      expect(e).not.toHaveProperty("license");
+      expect(e).not.toHaveProperty("attribution");
+      expect(e).not.toHaveProperty("met");
     }
     const sports = body.exercises.filter((e) => e.category === "cardio" || e.category === "sport").length;
     expect(sports).toBeGreaterThanOrEqual(60);
@@ -304,7 +311,7 @@ test.describe("R2 ลบบัญชี (เกณฑ์ 7)", () => {
     expect(Object.values(left).every((n) => n === 0), JSON.stringify(left)).toBe(true);
     expect(await sql(`select count(*)::int as n from exercise where id = any($1::uuid[])`, [[e1, e2, e3]])).toEqual([{ n: 0 }]);
     expect(await sql(`select count(*)::int as n, max(updated_at)::text as m from exercise where owner_user_id is null`)).toEqual(catalogBefore);
-    expect(catalogBefore[0]).toMatchObject({ n: 961 });
+    expect(catalogBefore[0]).toMatchObject({ n: 1164 });
     expect(await residue(oid, other.email)).toEqual(otherBefore);
     await Promise.all([u.api.dispose(), other.api.dispose()]);
   });
@@ -451,32 +458,13 @@ test.describe("R2 UI · จอ 360 px", () => {
     await expect(page.getByRole("status").filter({ hasText: msg(l, "toast.saved") })).toBeVisible();
     await expect.poll(async () => (await sql<{ name: string }>(`select name from exercise where id = $1`, [myId]))[0].name).toBe(renamed);
 
-    // เก็บเข้ากรุ → ค้นไม่เจอ → เลิกทำจาก toast → เจออีก
+    // Soft Delete (CR5 D7 แทน Archive: ไม่มีปุ่มเก็บเข้ากรุ มีปุ่มลบแทน)
     await results(page, l).getByRole("link", { name: new RegExp(renamed) }).click();
-    await page.getByRole("button", { name: msg(l, "exerciseForm.archive"), exact: true }).click();
-    const toast = page.getByRole("status").filter({ hasText: msg(l, "toast.archived") });
-    await expect(toast).toBeVisible();
-    await expect(results(page, l)).toBeHidden(); // ค้นไม่เจอท่าที่อยู่ในกรุ
-    await toast.getByRole("button", { name: msg(l, "toast.undo") }).click();
-    await expect(results(page, l).getByRole("link", { name: new RegExp(renamed) })).toBeVisible();
-    await expect.poll(async () => (await sql<{ a: string | null }>(`select archived_at::text as a from exercise where id = $1`, [myId]))[0].a).toBeNull();
-
-    // เก็บอีกครั้ง แล้วเอาออกจากกรุผ่านรายการ "ในกรุ"
-    await results(page, l).getByRole("link", { name: new RegExp(renamed) }).click();
-    await page.getByRole("button", { name: msg(l, "exerciseForm.archive"), exact: true }).click();
-    await expect(page.getByRole("status").filter({ hasText: msg(l, "toast.archived") })).toBeVisible();
-    await page.getByRole("button", { name: msg(l, "exercises.clear") }).click();
-    await page.getByRole("button", { name: msg(l, "exercises.archived").replace("{count}", "1") }).click();
-    await page.getByRole("link", { name: new RegExp(renamed) }).click();
-    await page.getByRole("button", { name: msg(l, "exerciseForm.unarchive") }).click();
-    await expect(page.getByRole("status").filter({ hasText: msg(l, "toast.unarchived") })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: msg(l, "exercises.mine").replace("{count}", "1") })).toBeVisible();
-
-    // ลบ
-    await page.getByRole("link", { name: new RegExp(renamed) }).click();
+    await expect(page.getByRole("button", { name: msg(l, "exerciseForm.archive"), exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: msg(l, "exerciseForm.delete") }).click();
     await page.getByRole("dialog").getByRole("button", { name: msg(l, "exerciseForm.deleteConfirm"), exact: true }).click();
     await expect(page.getByRole("status").filter({ hasText: msg(l, "toast.deleted") })).toBeVisible();
+    await page.getByRole("button", { name: msg(l, "exercises.clear") }).click();
     await expect(page.getByText(msg(l, "exercises.mineEmpty"))).toBeVisible();
     await expect.poll(async () => (await sql<{ d: string | null }>(`select deleted_at::text as d from exercise where id = $1`, [myId]))[0].d).not.toBeNull();
     // เปิดหน้าแก้ของท่าที่ลบแล้ว = ไม่เจอ (ไม่พัง) · R3a: หน้าแก้ path คงที่ /me/exercises/edit (id อยู่ในเครื่อง)
@@ -496,10 +484,11 @@ test.describe("R2 UI · จอ 360 px", () => {
     await page.getByRole("link", { name: new RegExp(msg(l, "me.places")) }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(msg(l, "places.title"));
 
-    // แห่งเดียว = เก็บเข้ากรุไม่ได้
+    // แห่งเดียว = ลบไม่ได้ (CR5 D7: ไม่มีปุ่ม Archive แล้ว ใช้ปุ่ม Delete แทน)
     await page.getByRole("button", { name: home.name }).click();
     let sheet = page.getByRole("dialog");
-    await expect(sheet.getByRole("button", { name: msg(l, "places.archive") })).toBeDisabled();
+    await expect(sheet.getByRole("button", { name: msg(l, "places.archive") })).toHaveCount(0);
+    await expect(sheet.getByRole("button", { name: msg(l, "places.delete") })).toBeDisabled();
     await expect(sheet.getByText(msg(l, "places.lastOne"))).toBeVisible();
     await page.keyboard.press("Escape"); // แผ่นปิดด้วยพื้นมืด / ลากลง / Esc (UX 12.3)
     await expect(sheet).toBeHidden();
@@ -520,14 +509,12 @@ test.describe("R2 UI · จอ 360 px", () => {
     await sheet.getByRole("button", { name: msg(l, "places.save") }).click();
     await expect(page.getByRole("status").filter({ hasText: msg(l, "toast.saved") })).toBeVisible();
 
-    // เก็บเข้ากรุ แล้วเอาออก
+    // สถานที่ที่ 2 เปิดแผ่นแก้เห็นปุ่มลบใช้งานได้ (ไม่มีปุ่ม Archive)
     await page.getByRole("button", { name: "QA Gym Two" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: msg(l, "places.archive") }).click();
-    await expect(page.getByRole("status").filter({ hasText: msg(l, "toast.archived") })).toBeVisible();
-    await page.getByRole("button", { name: msg(l, "places.archivedSection").replace("{count}", "1") }).click();
-    await page.getByRole("button", { name: msg(l, "places.unarchive") }).click();
-    await expect(page.getByRole("status").filter({ hasText: msg(l, "toast.unarchived") })).toBeVisible();
-    await expect.poll(async () => (await sql(`select name from place where user_id = $1 and archived_at is null order by name`, [uid])).map((r) => r.name)).toEqual([home.name, "QA Gym Two"]);
+    await expect(page.getByRole("dialog").getByRole("button", { name: msg(l, "places.archive") })).toHaveCount(0);
+    await expect(page.getByRole("dialog").getByRole("button", { name: msg(l, "places.delete") })).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect.poll(async () => (await sql(`select name from place where user_id = $1 and deleted_at is null and archived_at is null order by name`, [uid])).map((r) => r.name)).toEqual([home.name, "QA Gym Two"]);
 
     // ชิปหน้าหลัก: เลือกที่อื่น → รีโหลด → ยังอยู่ (จำที่เซิร์ฟเวอร์)
     await page.goto("/");

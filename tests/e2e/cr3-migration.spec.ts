@@ -6,7 +6,6 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { expect, test } from "@playwright/test";
-import { seedExercises } from "../../scripts/seed-exercises";
 
 // CR3 เกณฑ์ 5: migration 0004 บนฐานที่มีข้อมูล R2 อยู่แล้ว → แถวเดิมครบ · map_url = null · CHECK ใหม่ใช้ได้
 // ไม่ใช้เบราว์เซอร์/เซิร์ฟเวอร์แอป: PGlite ในโปรเซสเทสต์ + migration จริงจาก drizzle/ (ตัด journal ให้หยุดที่ 0003 ก่อน)
@@ -36,9 +35,13 @@ test("CR3 เกณฑ์ 5: migrate 0004 บนฐาน R2 ที่มีข�
     await migrate(db, { migrationsFolder: before });
     expect((await pg.query(`select 1 from information_schema.columns where table_name = 'place' and column_name = 'map_url'`)).rows).toHaveLength(0);
 
-    // ข้อมูลแบบ R2: ผู้ใช้ 2 คน · สถานที่ใช้งาน/ในกรุ/ลบแล้ว · ท่าของฉัน + คลัง
-    await seedExercises(db as unknown as Parameters<typeof seedExercises>[0]);
+    // ข้อมูลแบบ R2 (โครงสร้าง 0003): ผู้ใช้ 2 คน · สถานที่ใช้งาน/ในกรุ/ลบแล้ว · ท่าของฉัน + คลัง
     const now = new Date("2026-11-20T10:00:00.000Z").toISOString();
+    await pg.query(
+      `insert into exercise(id, owner_user_id, name, name_th, search_terms, track_type, load_mode, is_unilateral, category, equipment, source_dataset, source_ref, license, attribution, created_at, updated_at, client_updated_at)
+       values ('11111111-1111-5111-8111-111111111111', null, 'Barbell Bench Press', 'บาร์เบลเบนช์เพรส', 'bench', 'weight_reps', 'external', false, 'chest', 'barbell', 'free-exercise-db', 'Barbell_Bench_Press', 'Unlicense', 'free-exercise-db', $1, $1, $1)`,
+      [now],
+    );
     const users = [randomUUID(), randomUUID()];
     for (const [i, u] of users.entries()) {
       await pg.query(`insert into "user"(id, name, email, created_at, updated_at) values ($1, $2, $3, $4, $4)`, [u, `QA ${i}`, `qa-mig-${i}@example.com`, now]);

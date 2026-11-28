@@ -188,20 +188,18 @@ test.describe("R3a เส้นทางหลัก + ออฟไลน์ (�
     await tick(page, l, 3).click();
     await expect(page.getByRole("button", { name: msg(l, "log.tick").replace("{n}", "3"), pressed: true })).toBeVisible();
 
-    // ท่าที่ 2: สร้างใหม่ตอนออฟไลน์จากจอเลือกท่า (ชนิดเวลา)
+    // ท่าที่ 2: สร้างใหม่ตอนออฟไลน์จากจอเลือกท่าผ่าน Quick-Create Sheet (CR5 D5 · ไม่หลุดจาก /log · ชนิดเวลา)
     await page.getByRole("button", { name: new RegExp(msg(l, "log.addExercise")) }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("searchbox").or(dialog.getByRole("textbox")).first().fill("QA water jug carry");
-    await dialog.getByRole("link", { name: /QA water jug carry/ }).click();
-    await expect(page).toHaveURL(/\/me\/exercises\/new/);
-    await expect(page.getByRole("textbox", { name: msg(l, "exerciseForm.name") })).toHaveValue("QA water jug carry");
-    await page.getByRole("radio", { name: msg(l, "exercise.track.duration") }).check().catch(async () => {
-      await page.getByText(msg(l, "exercise.track.duration"), { exact: true }).click();
-    });
-    // หมวด (ถ้ายังไม่เลือก)
-    const cat = page.getByRole("radio", { name: msg(l, "exercise.category.full_body") });
-    if (await cat.count()) await cat.first().check().catch(() => {});
-    await page.getByRole("button", { name: msg(l, "exerciseForm.saveAndAdd") }).click();
+    await dialog.getByRole("button", { name: /QA water jug carry/ }).click();
+    await expect(page).toHaveURL(/\/log$/);
+    const sheet = page.getByRole("dialog").last();
+    await expect(sheet.getByRole("textbox", { name: msg(l, "exerciseForm.name") })).toHaveValue("QA water jug carry");
+    await sheet.getByRole("radiogroup", { name: msg(l, "exercises.quickCreate.muscle") }).getByRole("radio", { name: msg(l, "exercise.category.full_body") }).click();
+    await sheet.getByRole("button", { name: new RegExp(msg(l, "exercises.quickCreate.more")) }).click();
+    await sheet.getByRole("radio", { name: new RegExp(`^${msg(l, "exercise.track.duration")}`) }).click();
+    await sheet.getByRole("button", { name: msg(l, "exercises.quickCreate.saveAndAdd") }).click();
     await expect(page).toHaveURL(/\/log$/);
     await expect(page.getByText("QA water jug carry").first()).toBeVisible();
     await enter(page, l, "duration", "45");
@@ -607,9 +605,11 @@ test.describe("R3a เลือกท่า D7 + เติมค่า (เก�
     let Q = "";
     let peers: CatEx[] = [];
     for (const q of ["row", "press", "raise", "squat", "curl", "fly"]) {
+      const qn = normalizeQuery(q);
+      if (ex.slice(0, 6).some((x) => rankExercise(cat.exercises.find((c) => c.id === x.id)!, qn) !== null)) continue;
       const found = searchExercises(cat.exercises, q) as CatEx[];
-      const tier0 = rankExercise(found[0], normalizeQuery(q));
-      peers = found.filter((e) => rankExercise(e, normalizeQuery(q)) === tier0);
+      const tier0 = rankExercise(found[0], qn);
+      peers = found.filter((e) => rankExercise(e, qn) === tier0);
       Q = q;
       if (peers.length > 2 && peers.at(-1)!.track_type === "weight_reps") break;
     }
