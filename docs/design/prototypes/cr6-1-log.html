@@ -1,0 +1,307 @@
+<title>Fat Cat Fit CR6.1 Prototype</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gaegu:wght@700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one phone column (max 480px) · sticky standard header · fixed bottom slot (tabs / keypad / rest) that overlays and never pushes content */
+:root{
+  --paper:#ffffff; --paper-2:#f4f4f5; --surface-2:#ebebed; --surface-3:#ffffff;
+  --ink:#111113; --ink-2:#4a4a52; --ink-3:#686870;
+  --line:rgb(17 17 19 / .09); --line-strong:rgb(17 17 19 / .16);
+  --accent:#f9a03a; --on-accent:#111113; --warn:#c0392b;
+  --font:"Noto Sans Thai",system-ui,sans-serif; --brand:"Gaegu","Noto Sans Thai",cursive;
+  --bar:56px; --pad-h:300px;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --paper:#1c1d21; --paper-2:#24252b; --surface-2:#2d2f36; --surface-3:#353740;
+  --ink:#ececf0; --ink-2:#c8cad3; --ink-3:#a7aab6;
+  --line:rgb(255 255 255 / .09); --line-strong:rgb(255 255 255 / .17); --warn:#f58a80; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#1c1d21; --paper-2:#24252b; --surface-2:#2d2f36; --surface-3:#353740;
+  --ink:#ececf0; --ink-2:#c8cad3; --ink-3:#a7aab6;
+  --line:rgb(255 255 255 / .09); --line-strong:rgb(255 255 255 / .17); --warn:#f58a80; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);font-family:var(--font);font-size:16px;-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:40;background:var(--paper)}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.app{max-width:480px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.num{font-variant-numeric:tabular-nums}
+
+/* Standard header (H1) */
+.hdr{position:sticky;top:env(safe-area-inset-top,0px);z-index:30;background:var(--paper);height:var(--bar);display:flex;align-items:center;gap:8px;margin:0 -16px;padding:0 16px;border-bottom:1px solid transparent;transition:border-color .15s}
+.hdr.scrolled{border-bottom-color:var(--line)}
+.brand{font-family:var(--brand);font-size:26px;line-height:1;font-weight:700}
+.slot{margin-left:auto;width:44px;height:44px;display:grid;place-items:center}
+.dots{display:flex;gap:4px}.dots i{width:6px;height:6px;border-radius:50%;background:var(--ink-3);animation:b .9s infinite}
+.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes b{0%,100%{opacity:.25}50%{opacity:1}}
+.title{font-size:28px;font-weight:700;margin:8px 0 16px;line-height:1.25}
+.empty{color:var(--ink-2);padding:40px 0;text-align:center}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;border-radius:14px;background:var(--ink);color:var(--paper);font-weight:600}
+.note{font-size:13px;color:var(--ink-3);line-height:1.55;background:var(--paper-2);border-radius:12px;padding:12px 14px;margin-top:16px}
+
+/* Bottom tabs */
+.tabs{position:fixed;inset:auto 0 0;z-index:20;background:var(--paper);border-top:1px solid var(--line);padding:8px max(8px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px))}
+.tabs ul{max-width:480px;margin:0 auto;padding:0;list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.tabs button{width:100%;min-height:52px;border-radius:12px;font-size:12px;color:var(--ink-3);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.tabs button[aria-current]{background:var(--paper-2);color:var(--ink);font-weight:600}
+.tabs svg{width:22px;height:22px}
+
+/* Log */
+.lbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:30;background:var(--paper);height:var(--bar);display:flex;align-items:center;gap:6px;margin:0 -16px;padding:0 16px;border-bottom:1px solid var(--line)}
+.icon-btn{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;margin-left:-10px}
+.clock{font-weight:600;color:var(--ink-2)}
+.finish{margin-left:auto;height:44px;padding:0 18px;border-radius:12px;background:var(--ink);color:var(--paper);font-weight:600}
+.sess{margin:14px 0 18px}.sess h1{font-size:22px;margin:0}.sess p{margin:2px 0 0;color:var(--ink-3);font-size:13px}
+.card{margin-bottom:24px}
+.exname{font-weight:700;font-size:17px;margin:0 0 6px;display:flex;align-items:baseline;gap:8px}
+.exname small{font-weight:400;color:var(--ink-3);font-size:13px}
+.grid{display:grid;grid-template-columns:44px 1fr 72px 64px 56px;column-gap:6px;align-items:center}
+.head{font-size:12px;color:var(--ink-3);font-weight:600;height:28px}
+.head span:nth-child(n+3){text-align:center}
+.row{height:56px;border-radius:12px;margin:0 -6px;padding:0 6px}
+.row.next{background:var(--paper-2)}
+.setlbl{font-weight:700;text-align:center}
+.setlbl.w{color:var(--ink-3)}
+.prev{color:var(--ink-3);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell{height:44px;border-radius:10px;background:var(--surface-2);font-size:18px;font-weight:600;text-align:center;border:2px solid transparent}
+.row.done .cell{background:transparent}
+.cell.ghost{color:var(--ink-3);font-weight:500}
+.cell.on{border-color:var(--ink);background:var(--surface-3)}
+.cell.on.fresh span{background:color-mix(in srgb,var(--ink) 14%,transparent);border-radius:4px;padding:0 3px}
+.tick{width:56px;height:56px;display:grid;place-items:center}
+.tick b{width:40px;height:40px;border-radius:11px;display:grid;place-items:center;border:2px solid var(--line-strong);color:var(--ink-3)}
+.tick.ok b{border-color:var(--ink);color:var(--ink)}
+.tick.lock b{opacity:.45;border-style:dashed}
+.tick.done b{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.add{height:44px;width:100%;border-radius:10px;color:var(--ink-2);font-weight:600;margin-top:4px}
+.spacer{height:calc(var(--pad-h) + 24px)}
+
+/* Bottom slot: keypad / rest (K1, K2) */
+.dock{position:fixed;inset:auto 0 0;z-index:35;background:var(--paper);border-top:1px solid var(--line-strong);transform:translateY(105%);transition:transform .22s cubic-bezier(.2,.8,.2,1);padding:0 max(8px,env(safe-area-inset-right,0px)) env(safe-area-inset-bottom,0px) max(8px,env(safe-area-inset-left,0px))}
+.dock.show{transform:none}
+@media (prefers-reduced-motion:reduce){.dock{transition:none}}
+.dock-in{max-width:480px;margin:0 auto}
+.pad-cap{height:36px;display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--ink-2);padding:0 8px}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:0 0 8px}
+.keys button{height:56px;border-radius:12px;background:var(--surface-2);font-size:22px;font-weight:600}
+.keys .fn{background:var(--paper-2);font-size:16px}
+.keys .go{background:var(--ink);color:var(--paper);font-size:16px}
+.rest{height:76px;display:flex;align-items:center;gap:8px;padding:0 8px}
+.rest .t{font-size:26px;font-weight:700;margin-right:auto}
+.rest .t small{display:block;font-size:12px;font-weight:500;color:var(--ink-3)}
+.rest button{height:44px;min-width:56px;border-radius:12px;background:var(--surface-2);font-weight:600;padding:0 12px}
+.toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + var(--bar) + 10px);transform:translateX(-50%);z-index:45;background:var(--ink);color:var(--paper);padding:10px 16px;border-radius:12px;font-size:14px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .15s;white-space:nowrap}
+.toast.show{opacity:1}
+[hidden]{display:none!important}
+</style>
+
+<div class="app" id="app"></div>
+<nav class="tabs" id="tabs" aria-label="เมนูหลัก"><ul id="tablist"></ul></nav>
+<div class="dock" id="dock" aria-hidden="true"><div class="dock-in" id="dockIn"></div></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const TABS=[["home","หน้าหลัก",'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>'],["history","ประวัติ",'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'],["progress","ความคืบหน้า",'<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>'],["me","ฉัน",'<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>']];
+const EMPTY={home:"วันนี้ยังไม่ได้ออกกำลังกาย",history:"ยังไม่มีประวัติ",progress:"ยังไม่มีข้อมูลความคืบหน้า",me:"บัญชี · หน่วย · ภาษา"};
+let tab="home", mode="tabs", loading=false;
+
+/* ---------- workout state ---------- */
+const S={
+  start:Date.now(),
+  ex:[
+    {name:"เบนช์เพรส",sub:"บาร์เบล · kg",unit:"kg",step:2.5,sets:[
+      {k:"W",prev:[20,10],v:[null,null],done:false},
+      {k:"1",prev:[50,8],v:[null,null],done:false},
+      {k:"2",prev:[50,8],v:[null,null],done:false},
+      {k:"3",prev:[50,6],v:[null,null],done:false}]},
+    {name:"ดัมเบลเคิร์ล",sub:"ดัมเบล · lb",unit:"lb",step:5,sets:[
+      {k:"1",prev:[25,12],v:[null,null],done:false},
+      {k:"2",prev:[25,10],v:[null,null],done:false},
+      {k:"3",prev:[25,10],v:[null,null],done:false}]}
+  ],
+  focus:null,   // {e,s,f}
+  draft:null,   // string being typed
+  fresh:false,  // next key replaces value
+  rest:null     // {end}
+};
+const firstOpen=e=>S.ex[e].sets.findIndex(x=>!x.done);
+const lastDone=e=>{const a=S.ex[e].sets;for(let i=a.length-1;i>=0;i--)if(a[i].done)return i;return -1};
+const fmt=n=>n==null?"":(Math.round(n*100)/100).toString();
+const label=(set,e)=>set.k==="W"?"W":set.k;
+
+/* ---------- render ---------- */
+function render(){
+  const app=$("#app");
+  if(mode==="tabs"){
+    app.innerHTML=`<header class="hdr" id="hdr"><span class="brand">Fat Cat Fit</span><span class="slot">${loading?'<span class="dots" aria-label="กำลังโหลด"><i></i><i></i><i></i></span>':''}</span></header>
+      <h1 class="title">${TABS.find(t=>t[0]===tab)[1]}</h1>
+      <p class="empty">${EMPTY[tab]}</p>
+      ${tab==="home"?'<button class="btn" id="startBtn">เริ่มออกกำลังกาย</button><p class="note">ต้นแบบ CR6.1 · สลับ 4 แท็บด้านล่างดูว่าชื่อ Fat Cat Fit และชื่อหน้าอยู่ที่เดิมทุกหน้า แล้วกด "เริ่มออกกำลังกาย" เพื่อลองหน้าจด · ข้อมูลในหน้านี้เป็นตัวอย่าง ไม่บันทึกที่ไหน</p>':''}`;
+    $("#tabs").hidden=false; renderTabs();
+    $("#startBtn")?.addEventListener("click",()=>{mode="log";window.scrollTo(0,0);render()});
+    hideDock();
+    return;
+  }
+  $("#tabs").hidden=true;
+  app.innerHTML=`<header class="lbar"><button class="icon-btn" id="back" aria-label="ย่อ"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></button><span class="clock num" id="clock">0:00</span><button class="finish" id="finish">จบ</button></header>
+    <div class="sess"><h1>อกและแขน</h1><p>ยิมตัวอย่าง</p></div>
+    ${S.ex.map((ex,e)=>cardHTML(ex,e)).join("")}
+    <div class="spacer"></div>`;
+  $("#back").onclick=()=>{mode="tabs";S.focus=null;render()};
+  $("#finish").onclick=()=>{const left=S.ex.reduce((n,x)=>n+x.sets.filter(s=>!s.done).length,0);toast(left?`ยังไม่ได้ติ๊ก ${left} เซ็ต · แอปจริงจะถามว่าตัดทิ้งไหม`:"จบเซสชัน")};
+  tickClock();
+  dockRender();
+}
+function cardHTML(ex,e){
+  const nxt=firstOpen(e), last=lastDone(e);
+  return `<section class="card" aria-label="${ex.name}"><h2 class="exname">${ex.name}<small>${ex.sub}</small></h2>
+   <div class="grid head"><span style="text-align:center">เซ็ต</span><span>ครั้งก่อน</span><span>${ex.unit.toUpperCase()}</span><span>ครั้ง</span><span></span></div>
+   ${ex.sets.map((st,s)=>rowHTML(ex,e,st,s,nxt,last)).join("")}
+   <button class="add" data-add="${e}">+ เพิ่มเซ็ต</button></section>`;
+}
+function rowHTML(ex,e,st,s,nxt,last){
+  const cls=["grid","row"]; if(st.done)cls.push("done"); if(s===nxt)cls.push("next");
+  const tk=st.done?(s===last?"done":"done locked"):(s===nxt?"ok":"lock");
+  const aria=st.done?(s===last?"ยกเลิกติ๊กเซ็ตนี้":"ติ๊กแล้ว"):(s===nxt?"ติ๊กเซ็ตนี้":"ยังติ๊กไม่ได้ ทำเซ็ตก่อนหน้าก่อน");
+  return `<div class="${cls.join(" ")}" id="r-${e}-${s}">
+    <span class="setlbl ${st.k==="W"?"w":""}">${label(st)}</span>
+    <span class="prev num">${st.prev[0]} × ${st.prev[1]}</span>
+    ${cellHTML(e,s,0,st)}${cellHTML(e,s,1,st)}
+    <button class="tick ${tk}" data-tick="${e}-${s}" aria-label="${aria}"><b><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></b></button>
+  </div>`;
+}
+function cellHTML(e,s,f,st){
+  const on=S.focus&&S.focus.e===e&&S.focus.s===s&&S.focus.f===f;
+  let txt, ghost=false;
+  if(on && S.draft!=null) txt=S.draft;
+  else if(st.v[f]!=null) txt=fmt(st.v[f]);
+  else {txt=String(st.prev[f]);ghost=true}
+  const c=["cell","num"]; if(ghost&&!(on&&S.draft!=null))c.push("ghost"); if(on)c.push("on"); if(on&&S.fresh)c.push("fresh");
+  return `<button class="${c.join(" ")}" data-cell="${e}-${s}-${f}" aria-label="${f?"ครั้ง":"น้ำหนัก"} เซ็ต ${st.k}: ${txt}"><span>${txt||"&nbsp;"}</span></button>`;
+}
+function renderTabs(){
+  $("#tablist").innerHTML=TABS.map(([k,l,p])=>`<li><button data-tab="${k}" ${k===tab?'aria-current="page"':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${k===tab?2.2:1.75}" stroke-linecap="round" stroke-linejoin="round">${p}</svg>${l}</button></li>`).join("");
+}
+/* update only one card in place: same DOM size, nothing else moves */
+function refreshCard(e){
+  const old=document.querySelector(`section.card:nth-of-type(${e+1})`);
+  const tmp=document.createElement("div"); tmp.innerHTML=cardHTML(S.ex[e],e);
+  old.replaceWith(tmp.firstElementChild);
+}
+
+/* ---------- dock ---------- */
+function dockRender(){
+  const d=$("#dockIn");
+  if(S.focus){
+    const ex=S.ex[S.focus.e], st=ex.sets[S.focus.s];
+    const field=S.focus.f?"ครั้ง":`น้ำหนัก (${ex.unit})`, step=S.focus.f?1:ex.step;
+    d.innerHTML=`<div class="pad-cap"><span>${ex.name} · เซ็ต ${st.k} · ${field}</span><span class="num">ทีละ ${step}</span></div>
+     <div class="keys" role="group" aria-label="แป้นตัวเลข">
+      ${["1","2","3"].map(k=>`<button data-k="${k}">${k}</button>`).join("")}<button class="fn" data-k="hide" aria-label="ซ่อนแป้น">⌄ ซ่อน</button>
+      ${["4","5","6"].map(k=>`<button data-k="${k}">${k}</button>`).join("")}<button class="fn" data-k="minus" aria-label="ลด ${step}">− ${step}</button>
+      ${["7","8","9"].map(k=>`<button data-k="${k}">${k}</button>`).join("")}<button class="fn" data-k="plus" aria-label="เพิ่ม ${step}">+ ${step}</button>
+      <button data-k="." ${S.focus.f?"disabled style=opacity:.35":""}>.</button><button data-k="0">0</button><button class="fn" data-k="del" aria-label="ลบ">⌫</button><button class="go" data-k="next">ถัดไป →</button>
+     </div>`;
+    showDock();
+  } else if(S.rest){
+    d.innerHTML=`<div class="rest"><span class="t num" id="restT">0:00<small>พัก</small></span><button data-r="-15">−15</button><button data-r="15">+15</button><button data-r="skip">ข้าม</button></div>`;
+    showDock(); tickRest();
+  } else hideDock();
+}
+function showDock(){const k=$("#dock");k.classList.add("show");k.setAttribute("aria-hidden","false")}
+function hideDock(){const k=$("#dock");k.classList.remove("show");k.setAttribute("aria-hidden","true")}
+
+/* ---------- editing ---------- */
+function focusCell(e,s,f){
+  commitDraft();
+  const prev=S.focus; S.focus={e,s,f}; S.draft=null; S.fresh=true;
+  if(prev && prev.e!==e) refreshCard(prev.e);
+  refreshCard(e); dockRender(); keepVisible(e,s);
+}
+function keepVisible(e,s){
+  // one smooth scroll, only if the keypad would cover the row
+  requestAnimationFrame(()=>{
+    const r=document.getElementById(`r-${e}-${s}`); if(!r)return;
+    const b=r.getBoundingClientRect(); const padTop=window.innerHeight-$("#dock").offsetHeight;
+    const topLimit=56+ (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sat"))||0);
+    if(b.bottom>padTop-8) window.scrollBy({top:b.bottom-padTop+16,behavior:"smooth"});
+    else if(b.top<topLimit+60) window.scrollBy({top:b.top-topLimit-70,behavior:"smooth"});
+  });
+}
+function cur(){const {e,s,f}=S.focus;return S.ex[e].sets[s].v[f]}
+function commitDraft(){
+  if(!S.focus||S.draft==null)return;
+  const {e,s,f}=S.focus; const n=S.draft===""?null:parseFloat(S.draft);
+  S.ex[e].sets[s].v[f]=Number.isFinite(n)?n:null; S.draft=null;
+}
+function key(k){
+  if(!S.focus)return;
+  const {e,s,f}=S.focus, ex=S.ex[e], st=ex.sets[s];
+  if(/^[0-9.]$/.test(k)){
+    if(k==="."&&f===1)return;
+    let d=S.fresh?"":(S.draft??fmt(st.v[f]));
+    if(k==="."&&d.includes("."))return;
+    if((d+k).replace(".","").length>5)return;
+    S.draft=(d===""&&k===".")?"0.":d+k; S.fresh=false;
+  } else if(k==="del"){
+    let d=S.fresh?"":(S.draft??fmt(st.v[f])); S.draft=d.slice(0,-1); S.fresh=false;
+  } else if(k==="minus"||k==="plus"){
+    commitDraft(); const step=f?1:ex.step; const base=st.v[f]??st.prev[f];
+    st.v[f]=Math.max(0,Math.round((base+(k==="plus"?step:-step))*100)/100); S.fresh=true;
+  } else if(k==="next"){
+    commitDraft();
+    if(f===0) return focusCell(e,s,1);
+    if(s+1<ex.sets.length) return focusCell(e,s+1,0);
+    return closePad();
+  } else if(k==="hide"){ return closePad(); }
+  refreshCard(e); const cap=document.querySelector(".pad-cap"); // dock stays as is
+}
+function closePad(){commitDraft();const e=S.focus?.e;S.focus=null;if(e!=null)refreshCard(e);dockRender()}
+
+/* ---------- ticking (T1–T3) ---------- */
+function tick(e,s){
+  const ex=S.ex[e], st=ex.sets[s];
+  if(st.done){
+    if(s!==lastDone(e)) return toast(`ยกเลิกได้เฉพาะเซ็ตล่าสุด (เซ็ต ${ex.sets[lastDone(e)].k})`);
+    st.done=false; refreshCard(e); return;
+  }
+  const n=firstOpen(e);
+  if(s!==n) return toast(`ทำเซ็ต ${ex.sets[n].k} ก่อน`);
+  if(S.focus&&S.focus.e===e&&S.focus.s===s) commitDraft();
+  st.v=st.v.map((x,i)=>x??st.prev[i]);
+  st.done=true;
+  const fe=S.focus?.e; S.focus=null; S.draft=null;
+  if(fe!=null&&fe!==e) refreshCard(fe);
+  refreshCard(e);
+  S.rest={end:Date.now()+90000}; dockRender();
+}
+
+/* ---------- timers / toast ---------- */
+function tickClock(){const c=$("#clock");if(!c)return;const t=Math.floor((Date.now()-S.start)/1000);c.textContent=`${Math.floor(t/60)}:${String(t%60).padStart(2,"0")}`}
+function tickRest(){const el=$("#restT");if(!el||!S.rest)return;const t=Math.max(0,Math.ceil((S.rest.end-Date.now())/1000));el.firstChild.textContent=`${Math.floor(t/60)}:${String(t%60).padStart(2,"0")}`;if(t===0){S.rest=null;if(!S.focus)dockRender()}}
+setInterval(()=>{tickClock();tickRest()},500);
+let tt;function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("show"),1800)}
+
+/* ---------- events ---------- */
+document.addEventListener("click",ev=>{
+  const b=ev.target.closest("button"); if(!b)return;
+  if(b.dataset.tab){ if(b.dataset.tab===tab)return; tab=b.dataset.tab; loading=true; render(); window.scrollTo(0,0); setTimeout(()=>{loading=false; if(mode==="tabs")render()},350); return;}
+  if(b.dataset.cell){const [e,s,f]=b.dataset.cell.split("-").map(Number); return focusCell(e,s,f);}
+  if(b.dataset.tick){const [e,s]=b.dataset.tick.split("-").map(Number); return tick(e,s);}
+  if(b.dataset.k){return key(b.dataset.k);}
+  if(b.dataset.add){const e=+b.dataset.add, a=S.ex[e].sets, l=a[a.length-1]; a.push({k:String(a.filter(x=>x.k!=="W").length+1),prev:[...l.prev],v:[null,null],done:false}); refreshCard(e); return;}
+  if(b.dataset.r){ if(b.dataset.r==="skip"){S.rest=null;dockRender();} else {S.rest.end+= +b.dataset.r*1000; tickRest();} }
+});
+// keep taps on keypad from stealing anything / zooming
+$("#dock").addEventListener("pointerdown",e=>{if(e.target.closest("button"))e.preventDefault()});
+document.addEventListener("keydown",e=>{
+  if(!S.focus)return;
+  const m={Backspace:"del",Enter:"next",Escape:"hide",Tab:"next"};
+  if(/^[0-9.]$/.test(e.key)){key(e.key);e.preventDefault()} else if(m[e.key]){key(m[e.key]);e.preventDefault()}
+});
+addEventListener("scroll",()=>{const h=$("#hdr");if(h)h.classList.toggle("scrolled",scrollY>4)},{passive:true});
+render();
+</script>
