@@ -169,18 +169,8 @@ async function watchShifts(page: Page) {
   });
 }
 const resetShifts = (page: Page) => page.evaluate(() => ((window as unknown as { __shifts: unknown[] }).__shifts.length = 0));
-const allShifts = (page: Page) => page.evaluate(() => (window as unknown as { __shifts: { value: number; recent: boolean; nodes: string[] }[] }).__shifts);
-/**
- * รายการ layout-shift ที่นับว่า "จอขยับ": ทุกรายการ ยกเว้นรายการที่ทุก source เป็นแค่ตัวเลขในกล่องขนาดคงที่ที่กว้างขึ้นตอนพิมพ์
- * (ค่าในปุ่มช่อง `span.min-w-4` · ป้ายขั้นในหัวแป้น `span.num.flex-none`) — แถว/กล่องไม่ขยับ · บันทึกเป็น annotation ให้เห็นในรายงาน
- */
-const TEXT_ONLY = /^SPAN\.(min-w-4 rounded-box px-1|num flex-none)/;
-async function shifts(page: Page) {
-  const all = await allShifts(page);
-  const textOnly = all.filter((e) => e.nodes.length > 0 && e.nodes.every((n) => TEXT_ONLY.test(n)));
-  if (textOnly.length) test.info().annotations.push({ type: "layout-shift (text width only)", description: JSON.stringify(textOnly) });
-  return all.filter((e) => !textOnly.includes(e));
-}
+/** layout-shift ทุกรายการ (รวม hadRecentInput) — เกณฑ์ 4 ต้องเป็น 0 ตามตัวอักษร ไม่มีข้อยกเว้น */
+const shifts = (page: Page) => page.evaluate(() => (window as unknown as { __shifts: { value: number; recent: boolean; nodes: string[] }[] }).__shifts);
 
 /** ตำแหน่ง (top บนจอ) ของแถวเซ็ตทุกแถว + scrollY + ความสูงหน้า */
 const layout = (page: Page) =>
@@ -601,6 +591,14 @@ test.describe("CR6.1 แป้นตัวเลขของแอป (เกณ
       await expect.poll(() => cellText(w1)).toBe("55");
       expect(await cellText(cell(sec, l, "reps").nth(0))).toBe("12");
       expect(await cellText(w0)).toBe("55");
+      // พิมพ์แล้วกด + ทันที (แตะแยกกันแบบนิ้วจริง ไม่รอ) → + จากค่าที่พิมพ์ล่าสุด · กด + รัว 2 ครั้ง = +2 ขั้น
+      await w1.click();
+      for (const k of ["6", "0"]) await padKey(page, l, k).click({ delay: 0 });
+      await padKey(page, l, "plus", "2.5").click({ delay: 0 });
+      await padKey(page, l, "plus", "2.5").click({ delay: 0 });
+      await expect.poll(() => cellText(w1), { message: "60 + 2.5 + 2.5" }).toBe("65");
+      await page.keyboard.press("Escape");
+      await enterValue(page, l, w1, "55");
       // แตะ ✓ ทันทีหลังพิมพ์ (ไม่ซ่อนแป้นก่อน) ก็ได้ค่าที่พิมพ์
       await cell(sec, l, "reps").nth(1).click();
       await page.keyboard.type("9", { delay: 0 });
@@ -945,6 +943,121 @@ test.describe("CR6.1 ส่วนหัวมาตรฐาน (เกณฑ์
 });
 
 // =====================================================================================================
+test.describe("CR6.1 สถานะการส่งเป็นชิปในแถบบน (QA รอบ 1 B2)", () => {
+  test.beforeEach(({}, info) => test.skip(info.project.name !== "mobile", "จอมือถือ"));
+
+  const chipOf = (page: Page) => page.locator("[data-app-bar] [role=status][aria-live=polite]");
+
+  test("ออฟไลน์: ชิปอยู่ในแถบบน (ไม่ทับเนื้อหา) ทั้ง /log และ 4 แท็บ · ⋯ เมนูเซสชัน แถวบนสุด แตะได้ · ไม่มีแถบสถานะเต็มที่อื่น · ชิปโผล่/หาย ไม่ขยับ", async ({ page, context, baseURL }) => {
+    const l: L = "th";
+    const { u, id } = await asUser(page, baseURL!, l);
+    await ensurePlace(u);
+    const b = await bench();
+    await watchShifts(page);
+    await page.goto("/");
+    await waitForAuthReady(page);
+    await waitForServiceWorker(page);
+    await waitForCachedPages(page, ["/", "/log", "/history", "/progress", "/me"]);
+    await waitLocalReady(page, id);
+    await startWith(page, l, [b]);
+    const sec = page.locator("section").first();
+    await sec.getByRole("button", { name: msg(l, "log.addSet"), exact: true }).click();
+    const before = await settle(page);
+    const barBox = (await page.locator("[data-app-bar]").boundingBox())!;
+    await resetShifts(page);
+    await context.setOffline(true);
+    const chip = chipOf(page);
+    await expect(chip).toContainText(msg(l, "offline.bar"));
+    const cb = (await chip.boundingBox())!;
+    expect(cb.y, "ชิปอยู่ในแถบ").toBeGreaterThanOrEqual(barBox.y);
+    expect(cb.y + cb.height, "ชิปอยู่ในแถบ").toBeLessThanOrEqual(barBox.y + barBox.height);
+    expect((await page.locator("[data-app-bar]").boundingBox())!, "แถบสูงเท่าเดิม").toEqual(barBox);
+    await expectStill(page, before, "ชิปออฟไลน์โผล่");
+    // ไม่มีแถบสถานะเต็มลอยทับเนื้อหา
+    const floating = await page.evaluate(() =>
+      Array.from(document.querySelectorAll<HTMLElement>("[role=status]"))
+        .filter((el) => !el.closest("[data-app-bar]") && !el.closest("[data-num-pad]") && el.innerText.trim() !== "" && el.getBoundingClientRect().height > 0)
+        .map((el) => el.innerText.slice(0, 40)),
+    );
+    expect(floating).toEqual([]);
+    // ⋯ เมนูเซสชัน + ✓ แถวบนสุด แตะได้ตอนออฟไลน์
+    await page.getByRole("button", { name: msg(l, "log.sessionMenu") }).click({ timeout: 5000 });
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await cell(sec, l, "weight").nth(0).click({ timeout: 5000 });
+    await expect(padEl(page)).toHaveAttribute("data-open", "1");
+    await hidePad(page, l);
+    // ชิปค้างส่ง: "จดไว้ในเครื่อง N" อยู่ในแถบ
+    await enterValue(page, l, cell(sec, l, "reps").nth(0), "5");
+    await enterValue(page, l, cell(sec, l, "weight").nth(0), "20");
+    await tickAt(sec, 0).click();
+    await expect(chip).toContainText(/\d/);
+    // 4 แท็บ: ชิปอยู่ในแถบหัว · h1 ไม่ถูกบัง
+    await page.getByRole("button", { name: msg(l, "log.minimize") }).click();
+    for (const p of ["/", "/history", "/progress", "/me"]) {
+      if (p !== "/") await page.getByRole("navigation").getByRole("link", { name: msg(l, `nav.${p === "/history" ? "history" : p === "/progress" ? "progress" : "me"}`) }).click();
+      await expect(page).toHaveURL(new RegExp(`${p === "/" ? "/$" : p}`));
+      const hc = chipOf(page);
+      await expect(hc, p).toContainText(/\S/);
+      const hb = (await page.locator("[data-app-header]").boundingBox())!;
+      const ccb = (await hc.boundingBox())!;
+      expect(ccb.y + ccb.height, `${p}: ชิปในแถบ`).toBeLessThanOrEqual(hb.y + hb.height);
+      const h1 = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
+      expect(h1.y, `${p}: h1 ใต้แถบ`).toBeGreaterThanOrEqual(hb.y + hb.height);
+      const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("h1") !== null, [h1.x + 5, h1.y + h1.height / 2]);
+      expect(hit, `${p}: h1 ไม่ถูกบัง`).toBe(true);
+    }
+    await context.setOffline(false);
+    await expect.poll(async () => ((await idbKv(page, id, "outbox")) as unknown[]).length, { timeout: 30_000 }).toBe(0);
+  });
+
+  test("ส่งล้ม (ออนไลน์) → ชิป 'ส่งเลย' กดได้ ส่งสำเร็จ · ส่งไม่ผ่าน → ชิปเปิดรายการ · 401 → ชิปพาไปเข้าสู่ระบบ — บนหน้าจด", async ({ page, baseURL }) => {
+    const l: L = "en";
+    const { u, id } = await asUser(page, baseURL!, l);
+    await ensurePlace(u);
+    const b = await bench();
+    await page.goto("/");
+    await waitLocalReady(page, id);
+    await startWith(page, l, [b]);
+    const sec = region(page, b.name);
+    const chip = chipOf(page);
+    // ส่งล้ม → retry_wait → ชิป "ส่งเลย"
+    let fail = true;
+    await page.route("**/api/sync/push", (route) => (fail ? route.fulfill({ status: 503, body: "" }) : route.continue()));
+    await enterValue(page, l, cell(sec, l, "weight").nth(0), "20");
+    await enterValue(page, l, cell(sec, l, "reps").nth(0), "5");
+    await tickAt(sec, 0).click();
+    const now = chip.getByRole("button", { name: new RegExp(esc(msg(l, "sync.bar.syncNow"))) });
+    await expect(now).toBeVisible({ timeout: 20_000 });
+    fail = false;
+    await now.click();
+    await expect.poll(async () => (await serverSets(id)).length, { timeout: 20_000 }).toBe(1);
+    await page.unroute("**/api/sync/push");
+    // ส่งไม่ผ่าน (rejected) → ชิปเปิดรายการ
+    await page.route("**/api/sync/push", async (route) => {
+      const body = route.request().postDataJSON() as { ops: { op_id: string }[] };
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ results: body.ops.map((o) => ({ op_id: o.op_id, status: "rejected", code: "invalid" })) }) });
+    });
+    await sec.getByRole("button", { name: msg(l, "log.addSet"), exact: true }).click();
+    await tickAt(sec, 1).click();
+    const view = chip.getByRole("button", { name: new RegExp(esc(msg(l, "sync.bar.view"))) });
+    await expect(view).toBeVisible({ timeout: 20_000 });
+    await view.click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.unroute("**/api/sync/push");
+    // 401 → ชิปเป็นลิงก์เข้าสู่ระบบ
+    await page.route("**/api/sync/push", (route) => route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ code: "unauthorized" }) }));
+    await sec.getByRole("button", { name: msg(l, "log.addSet"), exact: true }).click();
+    await tickAt(sec, 2).click();
+    const signIn = chip.getByRole("link", { name: new RegExp(esc(msg(l, "sync.bar.signIn"))) });
+    await expect(signIn).toBeVisible({ timeout: 20_000 });
+    await expect(signIn).toHaveAttribute("href", "/welcome");
+  });
+});
+
+// =====================================================================================================
 test.describe("CR6.1 หน้าตา 360 px Light/Dark TH/EN (เกณฑ์ 9 · UX 15.14)", () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "mobile", "จอมือถือ"));
 
@@ -1029,6 +1142,19 @@ test.describe("CR6.1 หน้าตา 360 px Light/Dark TH/EN (เกณฑ์
         await expect(page.getByRole("button", { name: msg(l, "log.rest.dismiss") })).toBeVisible({ timeout: 20_000 });
         await shot(page, `${l}-${theme}-7-rest-done`);
         await check("rest bar done");
+        // ชิปสถานะการส่งในแถบบน (ออฟไลน์ + ค้างส่ง)
+        await page.context().setOffline(true);
+        await tickAt(sec, 2).click();
+        await expect(page.locator("[data-app-bar] [role=status][aria-live=polite]")).toContainText(/\S/);
+        await shot(page, `${l}-${theme}-8-chip-log`);
+        await check("sync chip on /log");
+        await page.getByRole("button", { name: msg(l, "log.minimize") }).click();
+        await expect(page).toHaveURL(/\/$/);
+        await page.waitForLoadState("load");
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        await shot(page, `${l}-${theme}-9-chip-home`);
+        await check("sync chip on home");
+        await page.context().setOffline(false);
       });
     }
   }
