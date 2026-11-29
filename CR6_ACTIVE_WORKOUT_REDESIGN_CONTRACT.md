@@ -1,6 +1,6 @@
 # CR6_ACTIVE_WORKOUT_REDESIGN_CONTRACT.md
 
-> ร่าง 1 · 2026-11-29 · ผู้เขียน: Lead · สถานะ: **ตรวจ → รอ merge (v0.8.0)** · QA รอบสุดท้ายผ่าน (e2e 590/0) (boss อนุมัติ D0–D9 ตามข้อเสนอทั้งหมด 2026-11-29)
+> ร่าง 1 · 2026-11-29 · ผู้เขียน: Lead · สถานะ: **ปิดแล้ว (`v0.8.0` · PR #27 merged 2026-11-29)** · รอ boss ทดสอบบน production (ยังไม่ได้ทดสอบ) (boss อนุมัติ D0–D9 ตามข้อเสนอทั้งหมด 2026-11-29)
 > อ้างอิง: [PRD](docs/prd/PRD.md) E3 · [ADR 0003](docs/adr/0003-data-model.md) · [ADR 0004](docs/adr/0004-offline-sync.md) · [DESIGN](docs/design/DESIGN.md) · [UX](docs/design/UX.md) · [R3 contract](R3_LOGGING_CONTRACT.md) (D1, D2, D6) · [CR5 contract](CR5_CATALOG_UPGRADE_CONTRACT.md) (D4, D6, D7) · [PROCESS](PROCESS.md) · [TEAM](TEAM.md)
 > สเปกต้นทางของ boss: ไฟล์ `ux_ui_redesign_spec_prompt_fatcatfit.md` (อยู่นอก repo · ไม่ commit) — contract นี้สรุปเฉพาะสิ่งที่ทำจริง
 > branch: `cr6-active-workout` · รุ่นเมื่อปิดรอบ: **`v0.8.0`** (minor) · ต้องเสร็จก่อน: CR5 ✅ (`v0.7.0`) · รอบถัดไป: R3b ประวัติ + แก้ย้อนหลัง + ตั้งค่า (`v0.9.0`)
@@ -144,7 +144,7 @@
 
 ## สถานะ (Lead อัปเดตระหว่างรอบ)
 
-draft → boss อนุมัติ D0–D9 (2026-11-29) → กำลังทำ → ตรวจ → **รอ merge (v0.8.0)** · QA รอบสุดท้ายผ่าน (e2e 590/0) · Lead รันเกตก่อนเปิด PR → ปิด
+draft → boss อนุมัติ D0–D9 (2026-11-29) → กำลังทำ → ตรวจ → รอ merge → **ปิด (2026-11-29 · `v0.8.0` · PR #27 · merge `54af1cc`)** · รอ boss ทดสอบบน production ตาม "การทดสอบของ boss" (ยังไม่ได้ทดสอบ)
 
 ## บันทึกระหว่างรอบ
 
@@ -162,3 +162,4 @@ draft → boss อนุมัติ D0–D9 (2026-11-29) → กำลังท
 | 2026-11-29 | ตรวจซ้ำหลังแก้ | unit `npm test`: 90 ไฟล์ / 1398 เทสต์ ผ่านทั้งหมด (Lead รันเอง 09:07) · qa-test re-check e2e (`a45fc3f`) ครอบ H1 ข้ามการ bootstrap, เปลี่ยนชื่อสถานที่, อัปเกรด snapshot v0.7.0, ให้ยินยอมใหม่ 1 ครั้ง · **ผล e2e รอบสุดท้าย: รอ** |
 | 2026-11-29 | เตรียมรุ่น (ops-release) | `b9b4a82` `chore(release): v0.8.0` · `package.json` + `CHANGELOG.md` หัว `[0.8.0] - 2026-11-29` · ยังไม่มี tag `v0.8.0` (ทำหลัง merge) · CHANGELOG ยังมีช่องว่างบรรทัดในไฟล์ที่ยังไม่ commit (Lead ดู) |
 | 2026-11-29 | qa-test รอบสุดท้าย (HEAD `0c29868`) | **ผ่าน** เกณฑ์ 1–13 (ข้อ 8 ผ่านบางส่วน: ยังไม่มีตัวเลข "ปริมาณรวม" ในแอป → R5) · lint/typecheck/unit 1398/drizzle/catalog/build/docs-check ผ่าน · e2e 590 ผ่าน 0 ล้ม · N1 ("505") และ N2 แก้แล้ว (`0c29868`) |
+| 2026-11-29 | ปิดรอบ (secretary + Lead) | PR #27 merged 2026-11-29 04:59Z (merge `54af1cc`) · tag `v0.8.0` + GitHub Release (Latest) 2026-11-29 05:00Z · CI และ release บน main เขียว · Vercel production deploy สำเร็จ · `/api/health` ตอบ `{"ok":true}` (sin1) · migration `0007` รันตอน deploy ผ่าน `MIGRATE_ON_DEPLOY` · **boss ยังไม่ได้ทดสอบบนมือถือจริง (การทดสอบของ boss ยังไม่ทำ)** · ค้าง: ผู้รู้กฎหมายไทยตรวจถ้อยคำประกาศ v2026-11-29 พร้อมคำถาม PRD §9.4 (ข้อ 4 ง) · เกณฑ์ข้อ 8 (ปริมาณรวม) เลื่อนไป R5 |
