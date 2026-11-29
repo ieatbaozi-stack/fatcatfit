@@ -547,10 +547,11 @@ test.describe("CR5 เกณฑ์ 9 · สิทธิ์ข้อมูล par
 
     // A เริ่มเซสชันที่ placeA (ยังไม่จบ) แล้วพยายามลบ placeA → place_in_active_session
     const sesA = randomUUID();
-    const bkk = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+    const startedA = Date.now();
+    const bkk = new Date(startedA + 7 * 3600_000).toISOString().slice(0, 10);
     await push(a, [
       { entity: "place", id: randomUUID(), action: "upsert", data: { name: "A Second Gym" } },
-      { entity: "workout_session", id: sesA, action: "upsert", data: { place_id: placeA, started_at: new Date().toISOString(), ended_at: null, local_date: bkk, time_zone: "Asia/Bangkok" } },
+      { entity: "workout_session", id: sesA, action: "upsert", data: { place_id: placeA, started_at: new Date(startedA).toISOString(), ended_at: null, local_date: bkk, time_zone: "Asia/Bangkok" } },
     ]);
     const delActivePlace = await push(a, [{ entity: "place", id: placeA, action: "delete" }]);
     expect(delActivePlace[0]).toMatchObject({ status: "rejected", code: "place_in_active_session" });
