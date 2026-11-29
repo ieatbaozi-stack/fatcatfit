@@ -181,7 +181,7 @@ function SetRowImpl({
   // −/+ : ทีละขั้นจากค่าที่เห็นอยู่ (รวมตัวจางและค่าที่พิมพ์ค้าง) · ชนขอบช่วง = หยุดที่ขอบ
   function nudge(f: SetField, dir: 1 | -1) {
     const v = { ...eff, weight_unit: weightUnit };
-    const n = nudgedValue(getField(eff, f), dir, stepOf(f, eu, v), limitsOf(f, unitOf(v, f, eu)), decimalsOfField(f));
+    const n = nudgedValue(getField(eff, f), dir, stepOf(f, eu, v, track), limitsOf(f, unitOf(v, f, eu)), decimalsOfField(f));
     if (n !== null) change(f, n);
   }
   useEffect(() => {

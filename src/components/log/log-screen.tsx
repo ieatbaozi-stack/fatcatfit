@@ -511,7 +511,7 @@ export function LogScreen() {
     const f = activePad.target.field;
     const wu = weightUnits.get(padEx.exercise_id) ?? units.weight;
     const eu = { ...units, weight: wu };
-    const step = stepOf(f, eu, { ...EMPTY_SET_VALUES, weight_unit: wu });
+    const step = stepOf(f, eu, { ...EMPTY_SET_VALUES, weight_unit: wu }, padEx.track_type);
     const unit = unitOf({ ...EMPTY_SET_VALUES, weight_unit: wu }, f, eu);
     const lab = setLabels(padEx.sets).get(padSet.id) ?? "";
     const kind = padSet.set_kind === "warmup" ? t("setType.warmup") : padSet.set_kind === "drop" ? t("setType.drop") : padSet.set_kind === "failure" ? t("setType.failure") : t("setLabelN", { n: lab });

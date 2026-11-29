@@ -70,6 +70,8 @@ describe("หน่วยและก้าว (D6)", () => {
     expect(stepOf("weight", KG, v({ weight_input: 10, weight_unit: "lb" }))).toBe(5);
     expect(stepOf("reps", KG)).toBe(1);
     expect(stepOf("duration", KG)).toBe(15);
+    expect(stepOf("duration", KG, undefined, "duration")).toBe(15);
+    for (const t of ["distance_duration", "weight_duration", "incline_speed_duration"] as const) expect(stepOf("duration", KG, undefined, t)).toBe(60);
   });
 });
 

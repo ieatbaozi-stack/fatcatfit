@@ -32,14 +32,15 @@ export const columnsOf = (track: TrackType): readonly SetField[] => COLUMNS[trac
 export const needOf = (track: TrackType, load: LoadMode, f: SetField): FieldNeed => fieldRules(track, load)[f];
 
 /** ก้าว −/+ (D6: 2.5 kg / 5 lb · ครั้งละ 1 · เวลา 15 วิ · ระยะ/เร็ว 0.1 · ชัน 0.5) */
-export function stepOf(f: SetField, units: DisplayUnits, v?: SetValues): number {
+export function stepOf(f: SetField, units: DisplayUnits, v?: SetValues, track?: TrackType): number {
   switch (f) {
     case "weight":
       return (v?.weight_unit ?? units.weight) === "lb" ? 5 : 2.5;
     case "reps":
       return 1;
     case "duration":
-      return 15;
+      // ท่าเวลาล้วน 15 วิ · ช่องเวลาของท่าอื่น (ระยะ/น้ำหนัก/ชัน) 1 นาที (UX 15.8)
+      return track === undefined || track === "duration" ? 15 : 60;
     case "distance":
     case "speed":
       return 0.1;
