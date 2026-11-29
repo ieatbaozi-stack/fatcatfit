@@ -1,6 +1,6 @@
 # CR6.1 — แก้หน้าจดให้นิ่ง + ติ๊กเซ็ตตามลำดับ + ส่วนหัวมาตรฐาน (`v0.8.1`)
 
-> ร่าง 1 · 2026-11-29 · ผู้เขียน: Lead · สถานะ: **ตรวจ → รอ merge (`v0.8.1`)** (boss อนุมัติ T1–T3, K1, K2, H1 ตามข้อเสนอทั้งหมด 2026-11-29 หลังลองต้นแบบ)
+> ร่าง 1 · 2026-11-29 · ผู้เขียน: Lead · สถานะ: **ปิดแล้ว (`v0.8.1` · PR #29 merged 2026-11-29 · boss ทดสอบ iPhone ผ่าน 2026-11-30)** (boss อนุมัติ T1–T3, K1, K2, H1 ตามข้อเสนอทั้งหมด 2026-11-29 หลังลองต้นแบบ)
 > รอบก่อนหน้า: [CR6_ACTIVE_WORKOUT_REDESIGN_CONTRACT.md](CR6_ACTIVE_WORKOUT_REDESIGN_CONTRACT.md) (`v0.8.0`) · boss ทดสอบบน iPhone แล้วไม่ผ่าน
 
 ## ทำไมต้องมีรอบนี้
@@ -96,6 +96,8 @@ boss ทดสอบ `v0.8.0` บน iPhone (ทั้งใน Safari และ
 
 ## การทดสอบของ boss (บน production หลัง merge · เปิดจากไอคอนบนหน้าจอโฮม)
 
+**ผล 2026-11-30: boss ทดสอบแล้ว ผ่าน** (feedback เพิ่ม 11 ข้อ ไม่ใช่ข้อที่ค้างของ CR6.1 · ไปรอบ CR6.2)
+
 1. สลับ 4 แท็บ: ชื่อ Fat Cat Fit และชื่อหน้าอยู่ที่เดิมทุกหน้า ไม่จมใต้แถบบน
 2. เริ่มเซสชัน แตะช่องน้ำหนักเซ็ต 1 → แป้นของแอปขึ้น (ไม่ใช่คีย์บอร์ด iPhone) · กรอก ถัดไป กรอก
 3. ลองติ๊กเซ็ต 3 ก่อน → ต้องติ๊กไม่ได้ · ติ๊ก W → 1 → 2 ตามลำดับได้
@@ -110,7 +112,7 @@ boss ทดสอบ `v0.8.0` บน iPhone (ทั้งใน Safari และ
 
 ## สถานะ (Lead อัปเดตระหว่างรอบ)
 
-draft → boss อนุมัติครบ 2026-11-29 → กำลังทำ → **ตรวจ → รอ merge (`v0.8.1`)** — qa-test รอบ 2 ผ่านเกณฑ์ 1–10 (`5eb1f20`) · unit 1425/1425 · e2e 609 ผ่าน / 0 ล้ม / 83 ข้าม (ตาม Lead) · ไม่ต้องใช้ security-privacy · ops-release bump แล้ว (`2034947` `chore(release): v0.8.1`) · รอ Lead รันเกตเต็ม → push + เปิด PR
+draft → boss อนุมัติครบ 2026-11-29 → กำลังทำ → ตรวจ → รอ merge → **ปิด (2026-11-30 · `v0.8.1` · PR #29 merged 2026-11-29 · merge `8be4d5f` · tag + Release `v0.8.1`)** — qa-test รอบ 2 ผ่านเกณฑ์ 1–10 (`5eb1f20`) · CI e2e แก้เทสต์ `4b4040b` แล้วเขียว · ไม่ต้องใช้ security-privacy · ops-release bump (`2034947`) · **boss ทดสอบ iPhone 2026-11-30: ผ่าน** · feedback เพิ่ม 11 ข้อ → รอบถัดไป CR6.2 (`v0.8.2`)
 
 ## บันทึกระหว่างรอบ
 
@@ -126,3 +128,7 @@ draft → boss อนุมัติครบ 2026-11-29 → กำลังท�
 | 2026-11-29 | QA รอบ 2 (`5eb1f20`) | **ผ่าน** เกณฑ์ 1–10 · layout-shift = 0 ตามตัวอักษร · ชิปสถานะ · + หลังพิมพ์ · e2e `cr6-1-log-smooth.spec.ts` |
 | 2026-11-29 | เกต (Lead) | unit `npm test` 91 ไฟล์ / 1425 เทสต์ ผ่านทั้งหมด (secretary รันซ้ำ 18:43 +0700 บน `cr6-1-log-smooth`) · e2e 609 ผ่าน / 0 ล้ม / 83 ข้าม (ตาม Lead) · lint/typecheck/build/docs-check รอ Lead รันก่อน push |
 | 2026-11-29 | ตรวจเอกสารก่อนออกรุ่น (secretary) | ตรวจทุกไฟล์ในรายการ CLAUDE.md · ปรับสถานะ README, PROCESS, HANDOFF, VERSIONING, contract CR6 (ชี้มาที่รอบนี้), research (หมายเหตุว่า K1 แทนแนวทาง iOS) · ไม่แตะ CHANGELOG/package* (ops-release) |
+| 2026-11-29 | CI e2e บน PR #29 | ล้ม 1 + flaky 1 ใน `r3a-logging` (เทสต์แข่งเวลา ไม่ใช่บั๊กแอป) → QA แก้เทสต์ใน `4b4040b` → CI เขียว |
+| 2026-11-29 | ปิดรอบการ merge (Lead) | PR #29 merged 22:03 +0700 (`8be4d5f`) · tag + GitHub Release `v0.8.1` · workflow release บน main สำเร็จ · Vercel production deploy สำเร็จ · `/api/health` ok |
+| 2026-11-30 | boss ทดสอบ iPhone (เปิดจากหน้าจอโฮม) | **ผ่าน** · feedback เพิ่ม 11 ข้อ → รอบ CR6.2 (`v0.8.2`) ก่อน R3b |
+| 2026-11-30 | ตรวจเอกสารปิดรอบ (secretary) | ปิดสถานะ CR6.1 ใน contract · README, PROCESS, HANDOFF, VERSIONING, UX, contract CR6 · รายงาน [docs/reports/2026-11-30.md](docs/reports/2026-11-30.md) |

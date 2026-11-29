@@ -877,9 +877,11 @@ test.describe("R3a สิทธิ์ข้อมูล + ลบบัญชี 
     const [sa] = await sql<{ id: string }>("select id from workout_session where user_id=$1", [aId]);
     const [ea] = await sql<{ id: string }>("select id from session_exercise where user_id=$1", [aId]);
     const [ta] = await sql<{ id: string }>("select id from set_record where user_id=$1", [aId]);
-    const bkk = new Date(Date.now() + 7 * H).toISOString().slice(0, 10);
+    // local_date ต้องตรงกับ started_at ในเขตเวลา Bangkok (ไม่งั้น 00:00–01:00 น. ได้ invalid แทน id_conflict)
+    const startedB = Date.now() - H;
+    const bkk = new Date(startedB + 7 * H).toISOString().slice(0, 10);
     const res = await push(b, [
-      { entity: "workout_session", id: sa.id, action: "upsert", data: { place_id: placeB, started_at: new Date(Date.now() - H).toISOString(), ended_at: null, local_date: bkk, time_zone: "Asia/Bangkok" } },
+      { entity: "workout_session", id: sa.id, action: "upsert", data: { place_id: placeB, started_at: new Date(startedB).toISOString(), ended_at: null, local_date: bkk, time_zone: "Asia/Bangkok" } },
       { entity: "session_exercise", id: randomUUID(), action: "upsert", data: { session_id: sa.id, exercise_id: bench, position: 1 } },
       { entity: "set_record", id: randomUUID(), action: "upsert", data: { session_exercise_id: ea.id, position: 5, set_kind: "normal", completed_at: new Date().toISOString(), weight_input: 1, weight_unit: "kg", reps: 1, duration_s: null, distance_input: null, distance_unit: null, speed_input: null, speed_unit: null, incline_pct: null } },
       { entity: "set_record", id: ta.id, action: "delete" },
