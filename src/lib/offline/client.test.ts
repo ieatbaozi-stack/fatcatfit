@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   applySessionChange,
+  BOOTSTRAP_AFTER_APPLY_MS,
   checkActiveSession,
   closeOffline,
   deleteEntity,
@@ -460,5 +461,106 @@ describe("CR6: setExercisePref (user_exercise_pref)", () => {
     expect(rej[0]).toMatchObject({ reason: "parent_missing", item: { entity: "user_exercise_pref", display: { exercise_id: U(77) } } });
     expect(getLocalView().exercisePrefs.has(U(77))).toBe(false);
     expect(getSyncStatus().rejected).toBe(1);
+  });
+});
+
+describe("CR6 H1: ส่งแล้ว (applied/stale) ออกจากคิว → จอไม่กลับค่าเก่าก่อน bootstrap ถัดไป", () => {
+  const EX = "11111111-1111-5111-8111-111111111111";
+
+  /** รันนัด bootstrap หลังส่ง (นาฬิกาจำลอง: เวลาเดินถึง BOOTSTRAP_AFTER_APPLY_MS) */
+  async function runBootstrapTimer(h: ReturnType<typeof setup>) {
+    const t = h.timers.find((x) => x.ms === BOOTSTRAP_AFTER_APPLY_MS);
+    expect(t).toBeDefined();
+    h.timers.splice(h.timers.indexOf(t!), 1);
+    h.clock.t += BOOTSTRAP_AFTER_APPLY_MS;
+    t!.fn();
+    await settle();
+  }
+
+  it("ติ๊ก 30 kg → สลับเป็น lb → applied: ก่อน bootstrap ยัง lb (+ โน้ตไม่หาย) · หลัง bootstrap ยัง lb · ไม่ส่งซ้ำ", async () => {
+    const h = setup();
+    await initOffline(USER, h.deps);
+    await settle();
+    await setExercisePref(EX, { note: "เบาะ 3" });
+    await setExercisePref(EX, { weight_unit: "lb" });
+    const id = getLocalView().exercisePrefs.get(EX)!.id;
+    const bootBefore = h.server.bootstrapCalls;
+    await syncNow(); // applied → ออกจากคิว
+    expect(getSyncStatus().pending).toBe(0);
+    expect(getLocalView().ops).toHaveLength(0);
+    expect(h.server.bootstrapCalls).toBe(bootBefore); // ยังไม่ถึง 5 วิ
+    // ช่วงก่อน bootstrap (เดิม: กลับเป็น kg + โน้ตหาย ภายใน ~500 ms)
+    h.clock.t += 500;
+    expect(getLocalView().exercisePrefs.get(EX)).toEqual({ id, weight_unit: "lb", note: "เบาะ 3" });
+    expect(resolveWeightUnit(EX, getLocalView(), "kg")).toBe("lb");
+    // แก้ต่อในช่วงนี้ = ใช้ค่าที่จอแสดง (lb) ไม่ใช่ค่า snapshot เก่า
+    await setExercisePref(EX, { note: "เบาะ 4" });
+    expect(getLocalView().ops.at(-1)).toMatchObject({ id, data: { exercise_id: EX, weight_unit: "lb", note: "เบาะ 4" } });
+    await syncNow();
+    await runBootstrapTimer(h);
+    expect(h.server.bootstrapCalls).toBe(bootBefore + 1);
+    expect(getLocalView().exercisePrefs.get(EX)).toEqual({ id, weight_unit: "lb", note: "เบาะ 4" });
+    expect(h.server.count("user_exercise_pref")).toBe(1);
+    expect(h.server.row("user_exercise_pref", id)?.data).toMatchObject({ weight_unit: "lb", note: "เบาะ 4" });
+  });
+
+  it("ส่งแล้วปิดแอปก่อน bootstrap → เปิดใหม่ตอนออฟไลน์ยัง lb (เก็บคู่ snapshot ในเครื่อง) · bootstrap ถัดไปล้างของพับ", async () => {
+    const h = setup();
+    await initOffline(USER, h.deps);
+    await settle();
+    await setExercisePref(EX, { weight_unit: "lb" });
+    await syncNow();
+    closeOffline(); // ปิดแท็บก่อนนัด bootstrap
+    await resumeOfflineFromDevice(h.deps);
+    await settle();
+    expect(getLocalView().exercisePrefs.get(EX)?.weight_unit).toBe("lb");
+    expect(((await h.store.getKv<{ settled?: unknown[] }>("snapshot"))?.settled ?? []).length).toBe(1);
+    await initOffline(USER, h.deps); // ออนไลน์ → kick แล้ว bootstrap
+    await settle();
+    expect(getLocalView().exercisePrefs.get(EX)?.weight_unit).toBe("lb");
+    expect((await h.store.getKv<{ settled?: unknown[] }>("snapshot"))?.settled).toBeUndefined();
+  });
+
+  it("stale (อีกเครื่องแก้ทีหลัง) → คงค่าที่ผู้ใช้เห็นจน bootstrap แล้วใช้ค่าเซิร์ฟเวอร์ · ไม่เข้าส่งไม่ผ่าน", async () => {
+    const h = setup();
+    const SERVER_ID = U(901);
+    h.server.seed("user_exercise_pref", SERVER_ID, { exercise_id: EX, weight_unit: "kg", note: "อีกเครื่อง" }, "2099-01-01T00:00:00.000Z");
+    await initOffline(USER, h.deps);
+    await settle();
+    await setExercisePref(EX, { weight_unit: "lb" });
+    await syncNow();
+    expect(getSyncStatus()).toMatchObject({ pending: 0, rejected: 0 });
+    expect(getLocalView().exercisePrefs.get(EX)?.weight_unit).toBe("lb"); // ไม่กระพริบ
+    await runBootstrapTimer(h); // stale อย่างเดียวก็นัด bootstrap
+    expect(getLocalView().exercisePrefs.get(EX)).toEqual({ id: SERVER_ID, weight_unit: "kg", note: "อีกเครื่อง" });
+  });
+
+  it("bootstrap ที่ถามก่อน apply ถูกทิ้ง → ไม่ล้างของพับก่อนเวลา", async () => {
+    const h = setup();
+    await initOffline(USER, h.deps);
+    await settle();
+    await setExercisePref(EX, { weight_unit: "lb" });
+    // เปิด bootstrap ค้างไว้ แล้วส่งระหว่างรอ
+    const p = refreshSnapshot();
+    await syncNow();
+    await p;
+    expect(getLocalView().exercisePrefs.get(EX)?.weight_unit).toBe("lb");
+  });
+
+  it("place/exercise แบบเดียวกัน: เปลี่ยนชื่อแล้ว applied → ไม่กลับชื่อเก่าก่อน bootstrap", async () => {
+    const h = setup();
+    h.server.seed("place", U(10), { name: "ยิมเก่า", map_url: null, archived_at: null });
+    await initOffline(USER, h.deps);
+    await settle();
+    expect(getLocalView().places.map((x) => x.name)).toEqual(["ยิมเก่า"]);
+    await writeEntity("place", U(10), { name: "ยิมใหม่" });
+    await syncNow();
+    expect(getLocalView().ops).toHaveLength(0);
+    expect(getLocalView().places.map((x) => x.name)).toEqual(["ยิมใหม่"]);
+    await deleteEntity("place", U(10));
+    await syncNow();
+    expect(getLocalView().places).toEqual([]);
+    await runBootstrapTimer(h);
+    expect(getLocalView().places).toEqual([]);
   });
 });
