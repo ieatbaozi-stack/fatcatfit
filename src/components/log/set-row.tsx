@@ -7,7 +7,7 @@
 // - น้ำหนักแสดงเป็นหน่วยของท่า (D8): ค่าในฐานเปลี่ยนก็ต่อเมื่อผู้ใช้แก้เลขแถวนั้น
 // - ส้มของจอ = ✓ ที่ติ๊กแล้วเท่านั้น (UX 6) · ดาวสถิติเป็นเส้นดำ · ไม่สื่อด้วยสีอย่างเดียว
 
-import { memo, useEffect, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import type { TrackType } from "@/lib/data/shared/exercise-meta";
 import { SET_RANGES, type SetField } from "@/lib/data/shared/workout";
@@ -134,6 +134,8 @@ function SetRowImpl({
     setSeenSet(set);
     setOptimistic(null);
   }
+  // ค่าล่าสุดที่เพิ่ง commit (ตัวจัดการอ่านทันที ไม่รอวาดใหม่) · ล้างเมื่อเซ็ตในร่างเปลี่ยน
+  const latest = useRef<SetValues | null>(null);
   const [touched, setTouched] = useState<ReadonlySet<SetField>>(new Set());
   const checked = set.completed_at !== null;
   const track = ex.track_type;
@@ -171,6 +173,7 @@ function SetRowImpl({
     const errs = fieldErrors(next, track, ex.load_mode, eu, fmt);
     setTouched((s) => new Set(s).add(f));
     // เซ็ตที่ติ๊กแล้วต้องครบและถูกช่วงก่อนถึงจะเขียนลงคิว · แถวที่ยังไม่ติ๊กขอแค่ไม่นอกช่วง
+    latest.current = next;
     const commit = checked ? hasRequired(next, track, ex.load_mode) && errs.length === 0 : errs.length === 0;
     if (commit) {
       setLocal(null);
@@ -181,9 +184,14 @@ function SetRowImpl({
   // −/+ : ทีละขั้นจากค่าที่เห็นอยู่ (รวมตัวจางและค่าที่พิมพ์ค้าง) · ชนขอบช่วง = หยุดที่ขอบ
   function nudge(f: SetField, dir: 1 | -1) {
     const v = { ...eff, weight_unit: weightUnit };
-    const n = nudgedValue(getField(eff, f), dir, stepOf(f, eu, v, track), limitsOf(f, unitOf(v, f, eu)), decimalsOfField(f));
+    // ไม่มีค่าที่พิมพ์ค้าง → เริ่มจากค่าที่เพิ่ง commit (กดรัวไม่ตกค่าเก่า) · มีค่าค้าง = ค่าใน eff
+    const base = pad && pad.text !== null ? getField(eff, f) : (latest.current ? getField(latest.current, f) : null) ?? getField(eff, f);
+    const n = nudgedValue(base, dir, stepOf(f, eu, v, track), limitsOf(f, unitOf(v, f, eu)), decimalsOfField(f));
     if (n !== null) change(f, n);
   }
+  useEffect(() => {
+    latest.current = null;
+  }, [set]);
   useEffect(() => {
     const api: RowApi = { change, nudge };
     rows.set(set.id, api);
@@ -250,13 +258,14 @@ function SetRowImpl({
         onClick={() => onPad(ex.id, set.id, f)}
         className={cx(
           "num grid h-11 w-full min-w-0 cursor-pointer place-items-center rounded-hand border-2 px-1 text-center text-body",
-          isGhost || text === "–" ? "font-normal text-ink-3" : "font-semibold text-ink",
+          // เลือกอยู่ (พื้นไฮไลต์) ใช้ ink-2 ขึ้นไปเพื่อคอนทราสต์ ≥ 4.5:1 · ตัวจางปกติ ink-3
+          isGhost || text === "–" ? (on ? "font-normal text-ink-2" : "font-normal text-ink-3") : "font-semibold text-ink",
           // ติ๊กแล้ว: ช่องไม่มีพื้น (อ่านจาก ✓ ส้ม + ค่าหนา) · ยังไม่ติ๊ก: พื้น surface-2 · กำลังแก้: ขอบ ink 2px พื้น surface-3
-          checked && !on ? "bg-transparent" : "bg-surface-2",
-          on ? "border-ink bg-surface-3" : bad ? "border-warn" : "border-transparent",
+          on ? "bg-surface-3" : checked ? "bg-transparent" : "bg-surface-2",
+          on ? "border-ink" : bad ? "border-warn" : "border-transparent",
         )}
       >
-        <span className={cx("min-w-4 rounded-box px-1", on && pad.fresh && "bg-ink/15")}>{text === "" ? "\u00a0" : text}</span>
+        <span className={cx("block w-full min-w-0 truncate rounded-box px-2 text-left", on && pad.fresh && "bg-surface-2")}>{text === "" ? "\u00a0" : text}</span>
       </button>
     );
   };

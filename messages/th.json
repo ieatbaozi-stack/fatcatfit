@@ -936,7 +936,7 @@
       "caption": "{name} · {set} · {field}",
       "step": "ทีละ {step}",
       "next": "ถัดไป →",
-      "hide": "⌄ ซ่อน",
+      "hide": "ซ่อน",
       "hideLabel": "ซ่อนแป้นตัวเลข",
       "minus": "ลด {step}",
       "plus": "เพิ่ม {step}",

@@ -11,6 +11,7 @@ import { useFlash } from "@/components/catalog/flash";
 import { useCatalogStore } from "@/components/catalog/store";
 import { Cat } from "@/components/doodle";
 import { HEADER_PULL } from "@/components/nav/app-header";
+import { SyncChip } from "@/components/sync/sync-chip";
 import { useHideTabs } from "@/components/nav/tabs-visibility";
 import { sortActive } from "@/components/places/place-logic";
 import { useLocalView } from "@/components/sync/use-offline";
@@ -545,7 +546,7 @@ export function LogScreen() {
             <Icon name="down" size={26} />
           </button>
           <SessionClock draft={d} />
-          <span className="min-w-0 flex-1" />
+          <SyncChip />
           <button
             type="button"
             onClick={() => void onFinishTap()}

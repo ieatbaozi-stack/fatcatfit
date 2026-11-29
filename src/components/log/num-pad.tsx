@@ -6,6 +6,7 @@
 import { useEffect, type PointerEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { cx } from "@/components/ui/cx";
+import { Icon } from "@/components/ui/icon";
 
 export type PadAction = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "." | "del" | "minus" | "plus" | "next" | "hide";
 
@@ -83,14 +84,15 @@ export function NumPad({ open, caption, stepText, canMinus, canPlus, canDot, typ
       )}
     >
       <div className="flex h-9 items-center justify-between gap-3 px-2 text-caption text-ink-2">
-        <span className="min-w-0 truncate">{caption}</span>
-        <span className="num flex-none">{t("step", { step: stepText })}</span>
+        <span className="min-w-0 flex-1 truncate">{caption}</span>
+        <span className="num w-24 flex-none text-left tabular-nums">{t("step", { step: stepText })}</span>
       </div>
       <div role="group" aria-label={t("label")} className="grid grid-cols-4 gap-1.5 pb-2">
         {num("1")}
         {num("2")}
         {num("3")}
         <button type="button" aria-label={t("hideLabel")} className={KEY_FN} onPointerDown={keep} onClick={() => onAction("hide")}>
+          <Icon name="down" size={20} className="mr-1" />
           {t("hide")}
         </button>
         {num("4")}

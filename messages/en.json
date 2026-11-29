@@ -936,7 +936,7 @@
       "caption": "{name} · {set} · {field}",
       "step": "Step {step}",
       "next": "Next →",
-      "hide": "⌄ Hide",
+      "hide": "Hide",
       "hideLabel": "Hide number pad",
       "minus": "Decrease by {step}",
       "plus": "Increase by {step}",

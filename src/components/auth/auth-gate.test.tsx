@@ -69,7 +69,8 @@ describe("AuthGate", () => {
     expect(nav.replace).not.toHaveBeenCalled();
   });
 
-  it("ออฟไลน์ มี hint → แสดงหน้าแอปตามปกติ", () => {
+  it("ออฟไลน์ มี hint → แสดงหน้าแอปตามปกติ (หน้าที่ไม่มีแถบบนมาตรฐานใช้แถบเต็ม · แท็บใช้ชิปในแถบบน CR6.1)", () => {
+    nav.pathname = "/me/places";
     window.localStorage.setItem("fcf:auth", "ready");
     vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(false);
     vi.stubGlobal("fetch", vi.fn());

@@ -8,6 +8,7 @@ import { useTranslations } from "next-intl";
 import { cx } from "@/components/ui/cx";
 import { HandWord } from "@/components/ui/hand-word";
 import { LoadingDots } from "@/components/ui/loading-dots";
+import { SyncChip } from "@/components/sync/sync-chip";
 import { useTabPending } from "./tab-pending";
 
 /**
@@ -37,8 +38,10 @@ export function AppHeader() {
     >
       <div className="flex h-14 items-center gap-2">
         <HandWord className="text-section">{t("app.name")}</HandWord>
+        {/* สถานะการส่งเป็นชิปเล็กในแถบ (ไม่ทับเนื้อหา) */}
+        <SyncChip />
         {/* ช่องจุดโหลดตอนสลับแท็บ (ช่องคงที่ ไม่ขยับแถบ) */}
-        <span className="ml-auto grid size-11 place-items-center text-ink-3">
+        <span className="grid size-11 place-items-center text-ink-3">
           {pending ? (
             <span role="status" aria-label={t("ui.loading")} className="fcf-pending-pill">
               <LoadingDots size="md" />

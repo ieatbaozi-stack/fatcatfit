@@ -34,7 +34,7 @@ export function RestBar({ rest, hidden }: { rest: RestTimer; hidden: boolean }) 
     <div
       hidden={hidden}
       data-rest-bar
-      className={cx("pb-safe fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-120 rounded-t-card border-t border-line-strong bg-surface-3 shadow-elevated", hidden && "hidden")}
+      className={cx("pb-safe fixed inset-x-0 bottom-0 z-20 mx-auto w-full max-w-120 border-t border-line-strong bg-paper", hidden && "hidden")}
     >
       <div className="flex h-16 items-center gap-1.5 px-5">
         <p className="flex min-w-0 flex-1 items-baseline gap-2">
