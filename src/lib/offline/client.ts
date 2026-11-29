@@ -11,7 +11,7 @@
 //
 // จังหวะ sync (ADR 0004 ข้อ 5): เปิดแอป · online · visible/pageshow · หลังเขียน 1.5 วิ · ทุก 60 วิ ขณะมีค้าง · ก่อนออกจากระบบ
 // ดึง bootstrap: เปิดแอป (หลัง push) · หลัง push ที่มี applied/stale 5 วิ · visible อีกครั้งหลังห่าง > 5 นาที
-// รายการที่ส่งแล้ว (applied/stale) ของ place/exercise/user_exercise_pref ถูกพับไว้ใน `settled` (เก็บคู่กับ snapshot)
+// รายการที่ applied แล้วของ place/exercise/user_exercise_pref ถูกพับไว้ใน `settled` (เก็บคู่กับ snapshot)
 // จนกว่า bootstrap ที่ถามหลังส่งจะมาแทน — จอไม่กระพริบกลับค่าเก่าระหว่างออกจากคิวกับ bootstrap ถัดไป (CR6 H1)
 
 import type { BootstrapResponse, CatalogResponse } from "@/lib/data/shared/sync";
@@ -39,7 +39,7 @@ export const SIGN_OUT_FLUSH_MS = 5000;
 const SENT_KEEP_MS = 90 * 24 * 60 * 60 * 1000;
 
 /**
- * snapshot ในเครื่อง · settled = รายการที่เซิร์ฟเวอร์รับแล้วแต่ snapshot นี้ยังไม่รวม (ทับ snapshot ก่อนคิว)
+ * snapshot ในเครื่อง · settled = รายการที่เซิร์ฟเวอร์ applied แล้ว (ไม่รวม stale) แต่ snapshot นี้ยังไม่รวม (ทับ snapshot ก่อนคิว)
  * data = null ได้เมื่อยังไม่เคยดึง bootstrap สำเร็จแต่มี settled แล้ว
  */
 export type SnapshotRecord = { data: BootstrapResponse | null; fetched_at: number | null; settled?: OutboxOp[] };
@@ -125,7 +125,7 @@ type Ctx = {
   lastIssuedMs: number;
   /** นับรอบที่มี applied — ทิ้งคำตอบ bootstrap ที่ถามก่อน apply ล่าสุด */
   appliedEpoch: number;
-  /** รายการที่ส่งแล้ว (applied/stale) ที่ snapshot ยังไม่รวม — ล้างเมื่อได้ bootstrap ที่ถามหลังส่ง */
+  /** รายการที่ applied แล้วที่ snapshot ยังไม่รวม (ไม่รวม stale) — ล้างเมื่อได้ bootstrap ที่ถามหลังส่ง */
   settled: OutboxOp[];
   bootstrapTimer: unknown;
   bootstrapInflight: Promise<boolean> | null;
@@ -184,12 +184,13 @@ function rebuild(c: Ctx, patch: Partial<LocalView>) {
 
 /**
  * เซิร์ฟเวอร์ตอบ applied/stale (เรียกก่อนเอาออกจากคิว): พับเข้ามุมมอง + เก็บคู่ snapshot (ปิดแอปก่อน bootstrap ก็ไม่กลับค่าเก่า)
- * stale = เซิร์ฟเวอร์มีของใหม่กว่า — คงค่าที่ผู้ใช้เห็นอยู่ไว้จน bootstrap ถัดไปนำค่าเซิร์ฟเวอร์มาแทน (ไม่กระพริบไปค่า snapshot เก่า)
+ * stale = แพ้ LWW แล้ว → ไม่พับ (ทิ้งเหมือนเดิม) · นัด bootstrap ให้ค่าเซิร์ฟเวอร์มาแทน — ห้ามใช้ค่าที่แพ้เป็นฐานของการแก้ครั้งถัดไป
+ *   (ไม่งั้นแก้ต่อด้วย client_updated_at ใหม่กว่าจะทับค่าใหม่กว่าจากอีกเครื่อง / แถวที่ถูกลบที่อื่นโผล่กลับ)
  */
 function onSettled(c: Ctx, settled: { op: OutboxOp; status: "applied" | "stale" }[]) {
   if (c.closed) return;
   if (settled.some((s) => s.status === "applied")) c.appliedEpoch += 1;
-  const fold = settled.map((s) => s.op).filter((op) => FOLDED_ENTITIES.has(op.entity));
+  const fold = settled.filter((s) => s.status === "applied" && FOLDED_ENTITIES.has(s.op.entity)).map((s) => s.op);
   if (fold.length > 0) {
     const seen = new Set(fold.map((op) => op.op_id));
     c.settled = [...c.settled.filter((op) => !seen.has(op.op_id)), ...fold].sort((a, b) => a.seq - b.seq);

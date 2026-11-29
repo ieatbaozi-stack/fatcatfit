@@ -521,18 +521,43 @@ describe("CR6 H1: ส่งแล้ว (applied/stale) ออกจากคิ
     expect((await h.store.getKv<{ settled?: unknown[] }>("snapshot"))?.settled).toBeUndefined();
   });
 
-  it("stale (อีกเครื่องแก้ทีหลัง) → คงค่าที่ผู้ใช้เห็นจน bootstrap แล้วใช้ค่าเซิร์ฟเวอร์ · ไม่เข้าส่งไม่ผ่าน", async () => {
+  it("stale (อีกเครื่องแก้ทีหลัง) → ไม่พับ · แก้ต่อก่อน bootstrap ไม่ใช้ค่าที่แพ้เป็นฐาน · หลัง bootstrap ได้ค่าเซิร์ฟเวอร์ ไม่ทับค่าใหม่กว่า", async () => {
     const h = setup();
     const SERVER_ID = U(901);
-    h.server.seed("user_exercise_pref", SERVER_ID, { exercise_id: EX, weight_unit: "kg", note: "อีกเครื่อง" }, "2099-01-01T00:00:00.000Z");
+    h.server.seed("user_exercise_pref", SERVER_ID, { exercise_id: EX, weight_unit: "kg", note: "เบาะ 1" });
     await initOffline(USER, h.deps);
     await settle();
+    // อีกเครื่องแก้ทีหลัง (เครื่องนี้ยังไม่รู้)
+    h.server.seed("user_exercise_pref", SERVER_ID, { exercise_id: EX, weight_unit: "kg", note: "อีกเครื่อง" }, "2099-01-01T00:00:00.000Z");
     await setExercisePref(EX, { weight_unit: "lb" });
-    await syncNow();
+    await syncNow(); // stale
     expect(getSyncStatus()).toMatchObject({ pending: 0, rejected: 0 });
-    expect(getLocalView().exercisePrefs.get(EX)?.weight_unit).toBe("lb"); // ไม่กระพริบ
+    // ไม่พับค่าที่แพ้: มุมมอง = snapshot (ยังไม่ได้ bootstrap) · kv ไม่มี settled
+    expect(getLocalView().exercisePrefs.get(EX)?.weight_unit).toBe("kg");
+    expect((await h.store.getKv<{ settled?: unknown[] }>("snapshot"))?.settled).toBeUndefined();
+    // bootstrap ช้า (ปิดแอป/ออฟไลน์) → แก้ต่อ: ฐานต้องไม่ใช่ lb ที่แพ้
+    await setExercisePref(EX, { note: "เครื่องนี้" });
+    expect(getLocalView().ops.at(-1)).toMatchObject({ data: { weight_unit: "kg", note: "เครื่องนี้" } });
+    await syncNow(); // ยัง stale (2099 ใหม่กว่า) → ไม่ทับ
+    expect(h.server.row("user_exercise_pref", SERVER_ID)?.data).toMatchObject({ weight_unit: "kg", note: "อีกเครื่อง" });
     await runBootstrapTimer(h); // stale อย่างเดียวก็นัด bootstrap
     expect(getLocalView().exercisePrefs.get(EX)).toEqual({ id: SERVER_ID, weight_unit: "kg", note: "อีกเครื่อง" });
+  });
+
+  it("place ถูกลบที่อื่น (stale) → ไม่โผล่กลับจากการพับ · bootstrap แล้วหาย", async () => {
+    const h = setup();
+    h.server.seed("place", U(11), { name: "ยิม", map_url: null, archived_at: null });
+    await initOffline(USER, h.deps);
+    await settle();
+    // อีกเครื่องลบ (tombstone ใหม่กว่า)
+    h.server.seed("place", U(11), { name: "ยิม", map_url: null, archived_at: null }, "2099-01-01T00:00:00.000Z");
+    const row = h.server.row("place", U(11)) as { deleted?: boolean } | undefined;
+    if (row) row.deleted = true;
+    await writeEntity("place", U(11), { name: "ยิมเปลี่ยนชื่อ" });
+    await syncNow();
+    expect(getLocalView().places.map((x) => x.name)).not.toContain("ยิมเปลี่ยนชื่อ");
+    await runBootstrapTimer(h);
+    expect(getLocalView().places).toEqual([]);
   });
 
   it("bootstrap ที่ถามก่อน apply ถูกทิ้ง → ไม่ล้างของพับก่อนเวลา", async () => {
