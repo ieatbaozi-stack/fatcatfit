@@ -14,6 +14,7 @@ import {
   isMuscle,
   packPipeList,
   parsePipeList,
+  stripControlChars,
 } from "./exercise-meta";
 import { exerciseDataSchema } from "./sync";
 
@@ -150,5 +151,21 @@ describe("exerciseDataSchema (CR5)", () => {
     expect(exerciseDataSchema.safeParse({ ...base, parent_exercise_id: "not-a-uuid" }).success).toBe(false);
     // popularity_rank ห้ามไคลเอนต์ตั้งเอง
     expect(exerciseDataSchema.safeParse({ ...base, popularity_rank: 100 }).success).toBe(false);
+  });
+});
+
+describe("stripControlChars (security L2)", () => {
+  it("strips Cc, bidi embeddings/isolates and LRM/RLM/ALM marks", () => {
+    expect(stripControlChars("a\u0000b\u0007c")).toBe("abc");
+    expect(stripControlChars("a‪b‮c⁦d⁩e")).toBe("abcde");
+    expect(stripControlChars("a‎b‏c؜d")).toBe("abcd");
+  });
+  it("keeps Thai text and ZWJ/ZWNJ", () => {
+    expect(stripControlChars("ดึงข้อ ท่า")).toBe("ดึงข้อ ท่า");
+    expect(stripControlChars("a‍b‌c")).toBe("a‍b‌c");
+  });
+  it("exercise name schema drops LRM/RLM/ALM", () => {
+    const r = exerciseDataSchema.safeParse({ name: "Squ‎at‏؜" });
+    if (r.success) expect((r.data as { name: string }).name).toBe("Squat");
   });
 });

@@ -17,7 +17,10 @@ import {
   setField,
   setLabels,
   stepOf,
-  suggestNext,
+  convertWeight,
+  displayValues,
+  formatPrev,
+  rowModels,
   unitsFromProfile,
   valuesFromWire,
   visibleErrors,
@@ -73,7 +76,7 @@ describe("หน่วยและก้าว (D6)", () => {
 describe("ช่องตามชนิดการจด (UX 3)", () => {
   it("ทุกชนิดมีคอลัมน์ · ลู่วิ่ง 3 ช่อง", () => {
     for (const t of TRACK_TYPES) expect(columnsOf(t).length).toBeGreaterThan(0);
-    expect(columnsOf("incline_speed_duration")).toEqual(["incline", "speed", "duration"]);
+    expect(columnsOf("incline_speed_duration")).toEqual(["speed", "incline", "duration"]);
   });
   it("ช่องบังคับ: น้ำหนักตัว + ถ่วงเพิ่มว่างได้ · วิ่งไม่มีระยะได้ · ลู่ต้องครบ 3", () => {
     expect(hasRequired(v({ reps: 5 }), "weight_reps", "bodyweight_plus")).toBe(true);
@@ -88,9 +91,11 @@ describe("ช่องตามชนิดการจด (UX 3)", () => {
     expect(fieldKey("weight", "assisted")).toBe("weightAssist");
     expect(fieldKey("reps", "assisted")).toBe("reps");
   });
-  it("เลขเซ็ตนับเฉพาะเซ็ตปกติ · วอร์มอัพ = W", () => {
+  it("เลขเซ็ตนับเฉพาะเซ็ตปกติ · W D F เป็นตัวอักษร", () => {
     const l = setLabels([draftSet({ id: "a", position: 0, set_kind: "warmup" }), draftSet({ id: "b", position: 1 }), draftSet({ id: "c", position: 2 })]);
     expect([l.get("a"), l.get("b"), l.get("c")]).toEqual(["W", "1", "2"]);
+    const m = setLabels([draftSet({ id: "a", position: 0 }), draftSet({ id: "b", position: 1, set_kind: "drop" }), draftSet({ id: "c", position: 2, set_kind: "failure" }), draftSet({ id: "d", position: 3 })]);
+    expect([m.get("a"), m.get("b"), m.get("c"), m.get("d")]).toEqual(["1", "D", "F", "2"]);
   });
   it("setField ตั้งหน่วยตามที่แสดง · ล้างค่า = ล้างหน่วยด้วย", () => {
     const a = setField(EMPTY_SET_VALUES, "weight", 20, LB);
@@ -177,17 +182,42 @@ describe("เวลาพิมพ์ต่อจากขวา", () => {
 
 describe("ค่าเติม (UX 3 · D2)", () => {
   const last = [wire({ position: 0, set_kind: "warmup", weight_kg: 20, weight_input: 20, weight_unit: "kg", reps: 10 }), wire({ position: 1, weight_kg: 60, weight_input: 60, weight_unit: "kg", reps: 8 }), wire({ position: 2, weight_kg: 62.5, weight_input: 62.5, weight_unit: "kg", reps: 6 })];
-  it("ไม่มีเซ็ตในเซสชัน → เซ็ตปกติแรกของครั้งก่อน (ข้ามวอร์มอัพ)", () => {
-    expect(suggestNext({ sets: [], lastTime: last, units: KG })).toMatchObject({ weight_input: 60, reps: 8, weight_unit: "kg" });
+  it("ครั้งก่อน: แถว W จับคู่ W · แถวปกติ/D/F จับคู่เซ็ตที่ไม่ใช่ W ตามลำดับ", () => {
+    const sets = [draftSet({ id: "w", position: 0, set_kind: "warmup" }), draftSet({ id: "a", position: 1 }), draftSet({ id: "b", position: 2, set_kind: "drop" }), draftSet({ id: "c", position: 3 })];
+    const m = rowModels(sets, last, "kg", KG, "weight_reps");
+    expect(m.get("w")!.prev).toMatchObject({ weight_input: 20, reps: 10 });
+    expect(m.get("a")!.prev).toMatchObject({ weight_input: 60, reps: 8 });
+    expect(m.get("b")!.prev).toMatchObject({ weight_input: 62.5, reps: 6 });
+    expect(m.get("c")!.prev).toBeNull();
   });
-  it("มีเซ็ตปกติในเซสชัน → ค่าของเซ็ตปกติล่าสุด (ไม่ใช่วอร์มอัพ)", () => {
-    const sets = [draftSet({ id: "a", position: 0, weight_input: 62.5, weight_unit: "kg", reps: 8 }), draftSet({ id: "w", position: 1, set_kind: "warmup", weight_input: 20, weight_unit: "kg", reps: 5 })];
-    expect(suggestNext({ sets, lastTime: last, units: KG })).toMatchObject({ weight_input: 62.5, reps: 8 });
+  it("ตัวจาง: ไม่มีครั้งก่อนของแถว → ค่าจริงของแถวก่อนหน้า (กลุ่มเดียวกัน) → ไม่มีอะไรเลย = ว่าง ✓ กดไม่ได้", () => {
+    const sets = [draftSet({ id: "a", position: 0, weight_input: 70, weight_unit: "kg", reps: 5 }), draftSet({ id: "b", position: 1 }), draftSet({ id: "c", position: 2 })];
+    const m = rowModels(sets, undefined, "kg", KG, "weight_reps");
+    expect(m.get("b")!.ghost).toMatchObject({ weight_input: 70, reps: 5 });
+    expect(m.get("c")!.effective).toMatchObject({ weight_input: 70, reps: 5 });
+    const empty = rowModels([draftSet({ id: "x" })], undefined, "kg", KG, "weight_reps").get("x")!;
+    expect(hasRequired(empty.effective, "weight_reps", "external")).toBe(false);
   });
-  it("มีแต่วอร์มอัพในเซสชัน และไม่เคยทำ → ใช้ค่าวอร์มอัพ · ไม่มีอะไรเลย = ว่าง", () => {
-    const sets = [draftSet({ id: "w", set_kind: "warmup", weight_input: 20, weight_unit: "kg", reps: 5 })];
-    expect(suggestNext({ sets, lastTime: undefined, units: KG })).toMatchObject({ weight_input: 20 });
-    expect(suggestNext({ sets: [], lastTime: undefined, units: KG })).toEqual(EMPTY_SET_VALUES);
+  it("ตัวจางรายช่อง: พิมพ์น้ำหนักเอง ครั้งใช้ตัวจาง", () => {
+    const m = rowModels([draftSet({ id: "a", weight_input: 65, weight_unit: "kg" })], last, "kg", KG, "weight_reps").get("a")!;
+    expect(m.effective).toMatchObject({ weight_input: 65, weight_unit: "kg", reps: 8 });
+  });
+  it("ครั้งก่อนที่จดเป็น lb แปลงเป็นหน่วยของท่า · แถวที่จดเป็น lb แสดงเป็น kg (D8)", () => {
+    const lbLast = [wire({ position: 0, weight_kg: 45.359237, weight_input: 100, weight_unit: "lb", reps: 5 })];
+    expect(rowModels([draftSet({ id: "a" })], lbLast, "kg", KG, "weight_reps").get("a")!.prev).toMatchObject({ weight_input: 45.4, weight_unit: "kg" });
+    expect(displayValues(v({ weight_input: 100, weight_unit: "lb", reps: 5 }), "kg")).toMatchObject({ weight_input: 45.4, weight_unit: "kg", reps: 5 });
+    expect(convertWeight(45.4, "kg", "lb")).toBe(100.1);
+    expect(convertWeight(60, "kg", "kg")).toBe(60);
+  });
+  it("ลู่วิ่งไม่มีคอลัมน์ครั้งก่อน · ตัวจางมาจากครั้งก่อนในช่อง", () => {
+    const run = [wire({ position: 0, duration_s: 600, speed_mps: 2.7778, speed_input: 10, speed_unit: "kmh", incline_pct: 2 })];
+    const m = rowModels([draftSet({ id: "a" })], run, "kg", KG, "incline_speed_duration").get("a")!;
+    expect(m.ghost).toMatchObject({ duration_s: 600, speed_input: 10, incline_pct: 2 });
+    expect(formatPrev("incline_speed_duration", m.prev!, "en")).toEqual([]);
+  });
+  it("ข้อความครั้งก่อนต่อชนิด", () => {
+    expect(formatPrev("weight_reps", v({ weight_input: 60, reps: 8 }), "en")).toEqual(["60 × 8"]);
+    expect(formatPrev("distance_duration", v({ distance_input: 5, distance_unit: "km", duration_s: 1860 }), "en")).toEqual(["5 km", "31:00"]);
   });
   it("ครั้งก่อนจดเป็น lb แต่แสดง kg = แปลงจากค่ามาตรฐาน ปัด 1 ตำแหน่ง · ระยะปัด 2 · เร็วปัด 1", () => {
     const lbSet = wire({ weight_kg: 45.359237, weight_input: 100, weight_unit: "lb", reps: 5, distance_m: 5000, distance_input: 3.1, distance_unit: "mi", speed_mps: 2.7778, speed_input: 6.2, speed_unit: "mph", duration_s: 1800 });
@@ -220,5 +250,15 @@ describe("แสดงผล", () => {
     expect(estimatedDistance(v({ speed_input: 6, speed_unit: "kmh", duration_s: 1800 }), KG)).toBe(3);
     expect(estimatedDistance(v({ speed_input: 6, speed_unit: "mph", duration_s: 3600 }), LB)).toBe(6);
     expect(estimatedDistance(v({ speed_input: 6 }), KG)).toBeNull();
+  });
+});
+
+describe("ประสิทธิภาพ (ความเสี่ยง 40 ท่า × 5 เซ็ต)", () => {
+  it("คำนวณตัวจาง/ครั้งก่อนของ 40 ท่า × 5 เซ็ตเร็วพอ (< 200 ms)", () => {
+    const last = [wire({ position: 0, weight_kg: 60, weight_input: 60, weight_unit: "kg", reps: 8 })];
+    const sets = Array.from({ length: 5 }, (_, i) => draftSet({ id: `s${i}`, position: i }));
+    const t0 = performance.now();
+    for (let e = 0; e < 40; e++) rowModels(sets, last, "kg", KG, "weight_reps");
+    expect(performance.now() - t0).toBeLessThan(200);
   });
 });

@@ -5,17 +5,21 @@
 //   resumeOfflineFromDevice()      เปิดแอปตอนออฟไลน์ (ถาม /api/me ไม่ได้) → ใช้ user id ที่จำไว้ในเครื่อง
 //   writeEntity / deleteEntity     เขียนลงคิว (คืนผลทันทีหลังลงเครื่อง ไม่รอเซิร์ฟเวอร์)
 //   applySessionChange             เอาผลจาก session.ts (ร่าง + การเขียน) ลงเครื่อง
+//   setExercisePref                ค่าตั้งต่อท่า (หน่วย/โน้ต · CR6) ลงเครื่องแล้วเข้าคิว · resolveWeightUnit / uncheckedCount (บริสุทธิ์ re-export)
 //   subscribeSyncStatus / getSyncStatus · subscribeLocalView / getLocalView
 //   listRejected / discardRejected · syncNow · flushBeforeSignOut · closeOffline
 //
 // จังหวะ sync (ADR 0004 ข้อ 5): เปิดแอป · online · visible/pageshow · หลังเขียน 1.5 วิ · ทุก 60 วิ ขณะมีค้าง · ก่อนออกจากระบบ
-// ดึง bootstrap: เปิดแอป (หลัง push) · หลัง push ที่มี applied 5 วิ · visible อีกครั้งหลังห่าง > 5 นาที
+// ดึง bootstrap: เปิดแอป (หลัง push) · หลัง push ที่มี applied/stale 5 วิ · visible อีกครั้งหลังห่าง > 5 นาที
+// รายการที่ applied แล้วของ place/exercise/user_exercise_pref ถูกพับไว้ใน `settled` (เก็บคู่กับ snapshot)
+// จนกว่า bootstrap ที่ถามหลังส่งจะมาแทน — จอไม่กระพริบกลับค่าเก่าระหว่างออกจากคิวกับ bootstrap ถัดไป (CR6 H1)
 
 import type { BootstrapResponse, CatalogResponse } from "@/lib/data/shared/sync";
 import { getOfflineUserId, requestPersistentStorage, setOfflineUserId } from "@/pwa/offline-db";
 import { createSyncEngine, type FlushOutcome, type SyncEngine } from "./engine";
 import { openIdbStore } from "./idb-store";
 import { overlayMyExercises, overlayPlaces } from "./overlay";
+import { overlayExercisePrefs, planExercisePref, type ExercisePrefPatch, type ExercisePrefs } from "./prefs";
 import type { EnqueueResult } from "./queue";
 import { groupRejected, type RejectedGroup } from "./rejected";
 import { dropRowsFromDraft, finishSession, discardSession, parseDraft, resumeDecision, draftFromWire, type ActiveSessionDraft, type ResumeDecision, type SessionChange } from "./session";
@@ -24,6 +28,9 @@ import { EMPTY_STATUS, type OpDisplay, type OutboxEntity, type OutboxOp, type Sy
 import type { WireMyExercise, WirePlace } from "@/lib/data/shared/sync";
 import type { WireSession } from "@/lib/data/shared/workout";
 
+export { resolveWeightUnit, type ExercisePref, type ExercisePrefPatch, type ExercisePrefs, type WeightUnitChoice } from "./prefs";
+export { uncheckedCount } from "./session";
+
 export const WRITE_DEBOUNCE_MS = 1500;
 export const PERIODIC_FLUSH_MS = 60_000;
 export const BOOTSTRAP_AFTER_APPLY_MS = 5000;
@@ -31,7 +38,14 @@ export const BOOTSTRAP_STALE_MS = 5 * 60 * 1000;
 export const SIGN_OUT_FLUSH_MS = 5000;
 const SENT_KEEP_MS = 90 * 24 * 60 * 60 * 1000;
 
-export type SnapshotRecord = { data: BootstrapResponse; fetched_at: number };
+/**
+ * snapshot ในเครื่อง · settled = รายการที่เซิร์ฟเวอร์ applied แล้ว (ไม่รวม stale) แต่ snapshot นี้ยังไม่รวม (ทับ snapshot ก่อนคิว)
+ * data = null ได้เมื่อยังไม่เคยดึง bootstrap สำเร็จแต่มี settled แล้ว
+ */
+export type SnapshotRecord = { data: BootstrapResponse | null; fetched_at: number | null; settled?: OutboxOp[] };
+
+/** entity ที่มุมมองทับจาก snapshot (ต้องพับผลที่ส่งแล้วไว้จนกว่า bootstrap ถัดไป) */
+const FOLDED_ENTITIES: ReadonlySet<OutboxEntity> = new Set<OutboxEntity>(["place", "exercise", "user_exercise_pref"]);
 export type CatalogRecord = { data: CatalogResponse; fetched_at: number };
 
 /** สิ่งที่หน้าจอวาด: snapshot ทับด้วยคิว (+ ร่างเซสชันสำหรับหน้าจด) · ตัวเดิมจนกว่าจะเปลี่ยน (useSyncExternalStore) */
@@ -50,6 +64,8 @@ export type LocalView = {
   places: WirePlace[];
   /** ท่าของฉัน = snapshot ทับคิว */
   myExercises: WireMyExercise[];
+  /** CR6: ค่าตั้งต่อท่าของฉัน key = exercise_id = snapshot.exercise_prefs ทับคิว */
+  exercisePrefs: ExercisePrefs;
   activeSession: ActiveSessionDraft | null;
 };
 
@@ -62,6 +78,7 @@ const EMPTY_VIEW: LocalView = {
   ops: [],
   places: [],
   myExercises: [],
+  exercisePrefs: new Map(),
   activeSession: null,
 };
 
@@ -108,6 +125,8 @@ type Ctx = {
   lastIssuedMs: number;
   /** นับรอบที่มี applied — ทิ้งคำตอบ bootstrap ที่ถามก่อน apply ล่าสุด */
   appliedEpoch: number;
+  /** รายการที่ applied แล้วที่ snapshot ยังไม่รวม (ไม่รวม stale) — ล้างเมื่อได้ bootstrap ที่ถามหลังส่ง */
+  settled: OutboxOp[];
   bootstrapTimer: unknown;
   bootstrapInflight: Promise<boolean> | null;
   cleanup: (() => void)[];
@@ -137,6 +156,7 @@ function idsOf(b: BootstrapResponse | null): Set<string> {
   if (!b) return ids;
   for (const p of b.places) ids.add(p.id);
   for (const e of b.my_exercises) ids.add(e.id);
+  for (const p of b.exercise_prefs ?? []) ids.add(p.id);
   for (const list of [b.active_sessions ?? [], b.recent_sessions ?? []]) {
     for (const s of list) {
       ids.add(s.id);
@@ -152,11 +172,33 @@ function idsOf(b: BootstrapResponse | null): Set<string> {
 function rebuild(c: Ctx, patch: Partial<LocalView>) {
   const v = { ...c.view, ...patch };
   if ("ops" in patch || "snapshot" in patch) {
-    v.places = overlayPlaces(v.snapshot?.places ?? [], v.ops);
-    v.myExercises = overlayMyExercises(v.snapshot?.my_exercises ?? [], v.ops, c.userId);
+    // settled ก่อนคิว (overlay เรียงตาม seq อยู่แล้ว)
+    const ops = c.settled.length > 0 ? [...c.settled, ...v.ops] : v.ops;
+    v.places = overlayPlaces(v.snapshot?.places ?? [], ops);
+    v.myExercises = overlayMyExercises(v.snapshot?.my_exercises ?? [], ops, c.userId);
+    v.exercisePrefs = overlayExercisePrefs(v.snapshot?.exercise_prefs ?? [], ops);
   }
   c.view = v;
   if (ctx === c) setView(v);
+}
+
+/**
+ * เซิร์ฟเวอร์ตอบ applied/stale (เรียกก่อนเอาออกจากคิว): พับเข้ามุมมอง + เก็บคู่ snapshot (ปิดแอปก่อน bootstrap ก็ไม่กลับค่าเก่า)
+ * stale = แพ้ LWW แล้ว → ไม่พับ (ทิ้งเหมือนเดิม) · นัด bootstrap ให้ค่าเซิร์ฟเวอร์มาแทน — ห้ามใช้ค่าที่แพ้เป็นฐานของการแก้ครั้งถัดไป
+ *   (ไม่งั้นแก้ต่อด้วย client_updated_at ใหม่กว่าจะทับค่าใหม่กว่าจากอีกเครื่อง / แถวที่ถูกลบที่อื่นโผล่กลับ)
+ */
+function onSettled(c: Ctx, settled: { op: OutboxOp; status: "applied" | "stale" }[]) {
+  if (c.closed) return;
+  if (settled.some((s) => s.status === "applied")) c.appliedEpoch += 1;
+  const fold = settled.filter((s) => s.status === "applied" && FOLDED_ENTITIES.has(s.op.entity)).map((s) => s.op);
+  if (fold.length > 0) {
+    const seen = new Set(fold.map((op) => op.op_id));
+    c.settled = [...c.settled.filter((op) => !seen.has(op.op_id)), ...fold].sort((a, b) => a.seq - b.seq);
+    rebuild(c, { ops: c.view.ops });
+    const rec: SnapshotRecord = { data: c.view.snapshot, fetched_at: c.view.snapshotAt, settled: c.settled };
+    void c.store.setKv("snapshot", rec).catch((e: unknown) => c.engine.setStorageError(toStorageError(e).kind));
+  }
+  scheduleBootstrap(c, BOOTSTRAP_AFTER_APPLY_MS);
 }
 
 async function reloadOps(c: Ctx) {
@@ -238,6 +280,7 @@ async function open(userId: string, deps: OfflineDeps, verified: boolean): Promi
     snapshotIds: new Set(),
     lastIssuedMs: 0,
     appliedEpoch: 0,
+    settled: [],
     bootstrapTimer: null,
     bootstrapInflight: null,
     cleanup: [],
@@ -250,10 +293,7 @@ async function open(userId: string, deps: OfflineDeps, verified: boolean): Promi
     random: deps.random,
     setTimeout: deps.setTimeout,
     clearTimeout: deps.clearTimeout,
-    onApplied: () => {
-      c.appliedEpoch += 1;
-      scheduleBootstrap(c, BOOTSTRAP_AFTER_APPLY_MS);
-    },
+    onSettled: (settled) => onSettled(c, settled),
   });
   c.cleanup.push(c.engine.subscribe((s) => ctx === c && setStatus(s)));
   c.cleanup.push(c.engine.subscribe(() => void reloadOps(c)));
@@ -279,6 +319,7 @@ async function open(userId: string, deps: OfflineDeps, verified: boolean): Promi
     // อ่านไม่ได้ — เริ่มว่าง
   }
   c.snapshotIds = idsOf(snap?.data ?? null);
+  c.settled = Array.isArray(snap?.settled) ? snap.settled.filter((op) => op && FOLDED_ENTITIES.has(op.entity)) : [];
   rebuild(c, {
     ready: true,
     snapshot: snap?.data ?? null,
@@ -450,6 +491,22 @@ export async function writeEntity(
   return r;
 }
 
+/**
+ * ค่าตั้งต่อท่า (CR6 D6 D7 D8): รวม patch ทับค่าปัจจุบันแล้ว upsert ทั้ง 3 ช่อง (exercise_id weight_unit note) ลงคิว
+ * ใช้ id เดิมของท่านี้ในมุมมอง (snapshot ก่อน) ไม่มีจึงสร้าง UUID v4 · แก้ถี่ๆ ขณะยังไม่ส่ง = รวมเป็นรายการเดียว
+ * ไม่ผูกกับร่างเซสชัน (ตั้งได้แม้ไม่มีเซสชัน ไม่หายเมื่อยกเลิกการฝึก) · ok=false = ยังไม่เปิดฐาน/เขียนลงเครื่องไม่ได้
+ */
+export async function setExercisePref(exerciseId: string, patch: ExercisePrefPatch): Promise<{ ok: boolean }> {
+  const c = ctx;
+  if (!c) return { ok: false };
+  const plan = planExercisePref(c.view.exercisePrefs, exerciseId, patch, c.deps.uuid);
+  const ex = c.view.myExercises.find((e) => e.id === exerciseId) ?? c.view.catalog?.exercises.find((e) => e.id === exerciseId);
+  const display: OpDisplay = { exercise_id: exerciseId, ...(ex ? { exercise_name: ex.name, exercise_name_th: ex.name_th ?? null } : {}) };
+  const r = await enqueueOne(c, { entity: "user_exercise_pref", id: plan.id, action: "upsert", data: plan.data, create: plan.create, display });
+  if (r.ok) await afterWrite(c);
+  return { ok: r.ok };
+}
+
 /** ทำเครื่องหมาย exercise_deleted / place_deleted บนร่างเซสชันที่เล่นอยู่ทันทีเมื่อลบ (CR5 D7) */
 function markDeletedInDraft(draft: ActiveSessionDraft, entity: OutboxEntity, id: string): ActiveSessionDraft | null {
   if (entity === "exercise") {
@@ -586,14 +643,18 @@ export async function refreshSnapshot(): Promise<boolean> {
       if (!isBootstrap(body)) return false;
       if (epoch !== c.appliedEpoch) continue;
       if (c.closed || !c.verified) return false;
+      // ถามหลังรายการ settled ทุกตัวถูกส่งแล้ว (epoch ไม่เปลี่ยนระหว่างถาม) → bootstrap นี้รวมผลแล้ว ล้าง settled
       const rec: SnapshotRecord = { data: body, fetched_at: c.deps.now() };
+      c.settled = [];
+      c.snapshotIds = idsOf(body);
+      // ใส่มุมมองก่อนรอเขียนลงเครื่อง — settled ที่เข้ามาระหว่างรอจะเก็บคู่กับ snapshot ใหม่นี้ ไม่ใช่ตัวเก่า
+      rebuild(c, { snapshot: body, snapshotAt: rec.fetched_at });
       try {
         await c.store.setKv("snapshot", rec);
       } catch (e) {
         c.engine.setStorageError(toStorageError(e).kind);
       }
-      c.snapshotIds = idsOf(body);
-      rebuild(c, { snapshot: body, snapshotAt: rec.fetched_at, ops: await c.store.outboxAll().catch(() => c.view.ops) });
+      rebuild(c, { ops: await c.store.outboxAll().catch(() => c.view.ops) });
       if (body.catalog_version !== c.view.catalog?.catalog_version) void refreshCatalog();
       return true;
     }

@@ -3,6 +3,7 @@
 
 import { applySessionChange, getLocalView, type LocalView, type WriteResult } from "@/lib/offline/client";
 import {
+  EMPTY_SET_VALUES,
   addExercise,
   addSet,
   finishSession,
@@ -14,10 +15,10 @@ import {
   type SessionChange,
   type SetValues,
 } from "@/lib/offline/session";
-import { SET_RANGES, WORKOUT_LIMITS, type ExerciseSummary, type WireSet } from "@/lib/data/shared/workout";
+import { SET_RANGES, WORKOUT_LIMITS, isWorkingSet, type ExerciseSummary, type SetKind, type WireSet } from "@/lib/data/shared/workout";
 import type { WirePlace } from "@/lib/data/shared/sync";
 import { evaluateLive } from "./pr";
-import { formatSetValues, suggestNext, valuesFromWire, valuesOfDraft, type DisplayUnits } from "./set-logic";
+import { formatSetValues, valuesFromWire, valuesOfDraft, type DisplayUnits } from "./set-logic";
 
 // ---------------- เขียนร่างทีละงาน ----------------
 
@@ -57,19 +58,30 @@ export function startSession(place: Pick<WirePlace, "id" | "name">): Promise<Wri
   return applySessionChange({ draft: newSessionDraft({ id: newId(), placeId: place.id, placeName: place.name, now: Date.now() }), writes: [] });
 }
 
-/** แถวเซ็ตแนะนำของท่า (ค่าเติมตาม UX 3) — เต็มเพดานเซ็ตต่อท่า (D9) = ไม่เพิ่ม */
-export function withSuggestedRow(ch: SessionChange, exRowId: string, lastTime: readonly WireSet[] | undefined, units: DisplayUnits, now: number): SessionChange {
+/** แถวเซ็ตว่างหนึ่งแถว (CR6: ค่าจางคำนวณตอนวาดจาก ครั้งก่อน/แถวก่อนหน้า · ไม่เก็บลงร่าง) — เต็มเพดานเซ็ตต่อท่า (D9) = ไม่เพิ่ม */
+export function withEmptyRow(ch: SessionChange, exRowId: string, now: number): SessionChange {
   return chain(ch, (d) => {
     const e = d.exercises.find((x) => x.id === exRowId);
-    if (!e || e.sets.some((s) => s.completed_at === null) || e.sets.length >= WORKOUT_LIMITS.setsPerExercise) return noChange(d);
-    return addSet(d, exRowId, { id: newId(), values: suggestNext({ sets: e.sets, lastTime, units }) }, now);
+    if (!e || e.sets.length >= WORKOUT_LIMITS.setsPerExercise) return noChange(d);
+    return addSet(d, exRowId, { id: newId(), values: { ...EMPTY_SET_VALUES } }, now);
   });
+}
+
+/** ประเภทเซ็ตของแถวที่จะสร้างให้ตามครั้งก่อน (ลำดับ position เดิม · ไม่มีประวัติ = เซ็ตปกติ 1 แถว) */
+export function plannedKinds(lastSets: readonly WireSet[] | undefined): SetKind[] {
+  const kinds = [...(lastSets ?? [])].sort((a, b) => a.position - b.position).map((s) => s.set_kind);
+  return (kinds.length > 0 ? kinds : ["normal" as SetKind]).slice(0, WORKOUT_LIMITS.setsPerExercise);
+}
+
+/** แถวที่เหลือ (ตัวที่ 2 เป็นต้นไป) ของท่าที่เพิ่งสร้าง · ทุกแถวว่าง ยังไม่ติ๊ก */
+function withPlannedRows(ch: SessionChange, exRowId: string, kinds: readonly SetKind[], now: number): SessionChange {
+  return kinds.slice(1).reduce((acc, kind) => chain(acc, (d) => addSet(d, exRowId, { id: newId(), values: { ...EMPTY_SET_VALUES }, set_kind: kind }, now)), ch);
 }
 
 export type PickedExercise = { id: string; name: string; name_th: string | null; track_type: string; load_mode: string };
 
-/** เพิ่มท่าเข้าเซสชัน + แถวเซ็ตแรก (ค่าเติมจากครั้งก่อน) · ท่าที่มีอยู่แล้ว/เต็มเพดาน = null */
-export function addExerciseChange(d: ActiveSessionDraft, ex: PickedExercise, summary: Pick<ExerciseSummary, "last_sets"> | undefined, units: DisplayUnits, now: number): { change: SessionChange; rowId: string } | null {
+/** เพิ่มท่าเข้าเซสชัน + แถวเซ็ตตามครั้งก่อน (จำนวนและประเภทเท่าเดิม · ว่าง ตัวจางจากครั้งก่อน · ไม่มีประวัติ = 1 แถว)  · ท่าที่มีอยู่แล้ว/เต็มเพดาน = null */
+export function addExerciseChange(d: ActiveSessionDraft, ex: PickedExercise, now: number, lastSets?: readonly WireSet[]): { change: SessionChange; rowId: string } | null {
   if (d.exercises.length >= WORKOUT_LIMITS.exercisesPerSession) return null;
   const rowId = newId();
   const base = addExercise(
@@ -77,7 +89,9 @@ export function addExerciseChange(d: ActiveSessionDraft, ex: PickedExercise, sum
     { id: rowId, exercise_id: ex.id, exercise_name: ex.name, exercise_name_th: ex.name_th, track_type: ex.track_type as DraftExercise["track_type"], load_mode: ex.load_mode as DraftExercise["load_mode"] },
     now,
   );
-  return { change: withSuggestedRow(base, rowId, summary?.last_sets, units, now), rowId };
+  const kinds = plannedKinds(lastSets);
+  const first = chain(base, (dd) => addSet(dd, rowId, { id: newId(), values: { ...EMPTY_SET_VALUES }, set_kind: kinds[0] }, now));
+  return { change: withPlannedRows(first, rowId, kinds, now), rowId };
 }
 
 /**
@@ -89,19 +103,20 @@ export function swapExerciseChange(
   d: ActiveSessionDraft,
   targetRowId: string,
   picked: PickedExercise,
-  summary: Pick<ExerciseSummary, "last_sets"> | undefined,
-  units: DisplayUnits,
   now: number,
+  lastSets?: readonly WireSet[],
 ): { change: SessionChange; focusRowId: string; replacedInPlace: boolean } | null {
+  const kinds = plannedKinds(lastSets);
+  const newRowId = newId();
   const firstSet: DraftSet = {
-    ...suggestNext({ sets: [], lastTime: summary?.last_sets, units }),
+    ...EMPTY_SET_VALUES,
     id: newId(),
     position: 0,
-    set_kind: "normal",
+    set_kind: kinds[0],
     completed_at: null,
     queued: false,
   };
-  return swapExerciseInSession(
+  const res = swapExerciseInSession(
     d,
     targetRowId,
     {
@@ -111,10 +126,12 @@ export function swapExerciseChange(
       track_type: picked.track_type as DraftExercise["track_type"],
       load_mode: picked.load_mode as DraftExercise["load_mode"],
     },
-    newId(),
+    newRowId,
     firstSet,
     now,
   );
+  if (!res) return null;
+  return { ...res, change: withPlannedRows(res.change, newRowId, kinds, now) };
 }
 
 /** เปลี่ยนสถานที่ของเซสชัน (เมนู ⋯) — เข้าคิวด้วยถ้าเซสชันถูกส่งขึ้นไปแล้ว */
@@ -181,7 +198,7 @@ export function buildSummary(d: ActiveSessionDraft, now: number, summaries: Read
     const ev = evaluateLive(e, summaries.get(e.exercise_id));
     const pr = [...ev.values()].some((x) => x.records.length > 0);
     if (pr) prCount += 1;
-    const lastNormal = [...done].reverse().find((s) => s.set_kind === "normal") ?? done.at(-1)!;
+    const lastNormal = [...done].reverse().find((s) => isWorkingSet(s.set_kind)) ?? done.at(-1)!;
     exercises.push({
       name: e.exercise_name,
       nameTh: e.exercise_name_th,

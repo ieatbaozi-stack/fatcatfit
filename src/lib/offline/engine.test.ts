@@ -258,3 +258,38 @@ describe("สถานะ", () => {
     expect(h.engine.getStatus().phase).toBe("idle");
   });
 });
+
+describe("onSettled (CR6 H1)", () => {
+  it("เรียกด้วยรายการ applied/stale ก่อนเอาออกจากคิว · rejected/ไม่มีผลไม่อยู่ในรายการ · ผู้ฟังโยนแล้วคิวยังเดิน", async () => {
+    const server = createMockServer();
+    const store = createMemoryStore();
+    const seen: { ids: string[]; stillQueued: number }[] = [];
+    let n = 0;
+    server.setReject((op) => (op.id === "bad" ? "invalid" : null));
+    const engine = createSyncEngine({
+      store,
+      fetch: server.fetch,
+      now: () => Date.parse("2026-11-24T10:00:00Z"),
+      random: () => 0.5,
+      setTimeout: () => null,
+      clearTimeout: () => {},
+      onSettled: (list) => {
+        seen.push({ ids: list.map((s) => `${s.op.id}:${s.status}`), stillQueued: -1 });
+        void store.outboxAll().then((q) => (seen[seen.length - 1].stillQueued = q.length));
+        throw new Error("listener bug");
+      },
+    });
+    const w = (id: string) =>
+      store.enqueue(
+        { entity: "place", id, action: "upsert", data: { name: id }, create: true, client_updated_at: new Date(Date.parse("2026-11-24T10:00:00Z") + ++n).toISOString() },
+        { opId: crypto.randomUUID(), now: 0, knownInSnapshot: () => false },
+      );
+    await w("a");
+    await w("bad");
+    expect(await engine.flush()).toBe("drained");
+    expect(seen.map((s) => s.ids)).toEqual([["a:applied"]]);
+    expect(seen[0].stillQueued).toBe(2); // อ่านคิวตอนถูกเรียก = ยังไม่เอาออก
+    expect(await store.outboxAll()).toEqual([]);
+    expect((await store.rejectedAll()).map((r) => r.id)).toEqual(["bad"]);
+  });
+});

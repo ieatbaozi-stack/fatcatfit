@@ -46,6 +46,16 @@ export function createMockServer() {
       if (!parent) return { op_id: op.op_id, status: "rejected", code: "parent_missing" };
       if (parent.deleted) return { op_id: op.op_id, status: "stale" };
     }
+    if (!cur && op.entity === "user_exercise_pref") {
+      // ADR 0004 CR6 ข้อ 3: ท่าเดียวกันมีแถวอยู่แล้วด้วย id อื่น → รวมเข้าแถวเดิม (คง id เดิม) แบบ LWW
+      const same = [...rows.values()].find((r) => r.entity === op.entity && !r.deleted && r.data.exercise_id === op.data?.exercise_id);
+      if (same) {
+        if (op.client_updated_at < same.client_updated_at) return { op_id: op.op_id, status: "stale" };
+        same.data = { ...same.data, ...(op.data ?? {}) };
+        same.client_updated_at = op.client_updated_at;
+        return { op_id: op.op_id, status: "applied" };
+      }
+    }
     if (cur?.deleted) return { op_id: op.op_id, status: "stale" };
     if (cur && cur.client_updated_at > op.client_updated_at) return { op_id: op.op_id, status: "stale" };
     rows.set(k, { entity: op.entity, id: op.id, data: { ...(cur?.data ?? {}), ...(op.data ?? {}) }, client_updated_at: op.client_updated_at, deleted: false });
@@ -69,6 +79,13 @@ export function createMockServer() {
         active_sessions: [],
         recent_sessions: [],
         exercise_summaries: [],
+        exercise_prefs: live("user_exercise_pref").map((r) => ({
+          id: r.id,
+          exercise_id: String(r.data.exercise_id),
+          weight_unit: (r.data.weight_unit ?? null) as "kg" | "lb" | null,
+          note: (r.data.note ?? null) as string | null,
+          updated_at: r.client_updated_at,
+        })),
         catalog_version: "v1",
         server_time: new Date().toISOString(),
       } as BootstrapResponse;
@@ -95,6 +112,10 @@ export function createMockServer() {
     /** จำนวนแถวที่ยังไม่ถูกลบของ entity */
     count: (entity: string) => [...rows.values()].filter((r) => r.entity === entity && !r.deleted).length,
     row: (entity: string, id: string) => rows.get(key(entity, id)),
+    /** ใส่แถวตรงๆ (จำลองข้อมูลที่อีกเครื่องส่งไว้แล้ว) */
+    seed: (entity: string, id: string, data: Record<string, unknown>, client_updated_at = "2026-01-01T00:00:00.000Z") => {
+      rows.set(key(entity, id), { entity, id, data, client_updated_at, deleted: false });
+    },
     requests,
     get bootstrapCalls() {
       return bootstrapCalls;

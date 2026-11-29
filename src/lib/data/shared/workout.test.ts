@@ -168,7 +168,9 @@ describe("รูปข้อมูลของ set_record", () => {
   });
   it("ต้องมี completed_at และ set_kind ที่รู้จัก", () => {
     expect(setRecordDataSchema.safeParse({ ...base, completed_at: undefined, reps: 5 }).success).toBe(false);
-    expect(setRecordDataSchema.safeParse({ ...base, set_kind: "drop", reps: 5 }).success).toBe(false);
+    expect(setRecordDataSchema.safeParse({ ...base, set_kind: "superset", reps: 5 }).success).toBe(false);
+    // CR6: drop / failure รับเพิ่ม
+    for (const k of ["normal", "drop", "failure"]) expect(setRecordDataSchema.safeParse({ ...base, set_kind: k, reps: 5 }).success).toBe(true);
     expect(setRecordDataSchema.safeParse({ ...base, set_kind: "warmup", reps: 5 }).success).toBe(true);
   });
   it("ยอมรับช่องที่เซิร์ฟเวอร์ตั้ง (สะท้อนจาก bootstrap)", () => {

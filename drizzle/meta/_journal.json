@@ -50,6 +50,13 @@
       "when": 1795875975880,
       "tag": "0006_cr5_catalog_upgrade",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795897797187,
+      "tag": "0007_cr6_set_kind_exercise_pref",
+      "breakpoints": true
     }
   ]
 }

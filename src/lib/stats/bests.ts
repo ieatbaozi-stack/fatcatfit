@@ -1,5 +1,5 @@
 import type { LoadMode, TrackType } from "../data/shared/exercise-meta";
-import type { ExerciseBests } from "../data/shared/workout";
+import { isWorkingSet, type ExerciseBests, type SetKind } from "../data/shared/workout";
 
 // สถิติ (PR) — คำนวณจากข้อมูล ไม่เก็บเป็นแฟลก (ADR 0003 ข้อ 4 · contract R3 D3) · ฟังก์ชันบริสุทธิ์ ใช้ร่วมไคลเอนต์/เซิร์ฟเวอร์
 // - ผู้เรียกกรองเซ็ต/เซสชันที่ลบแล้ว และเซ็ตที่สำเนา track_type/load_mode ไม่ตรงท่าปัจจุบันออกก่อน · ฟังก์ชันนี้ข้ามเซ็ตวอร์มอัพให้เอง
@@ -13,7 +13,7 @@ export type StatSet = {
   id: string;
   completed_at: string;
   position: number;
-  set_kind: "normal" | "warmup";
+  set_kind: SetKind;
   weight_kg: number | null;
   reps: number | null;
   duration_s: number | null;
@@ -96,7 +96,7 @@ const loadOf = (k: StatKind, s: StatSet) => (k.load_mode === "bodyweight_plus" ?
 
 /** เซ็ตนี้ชนะตัววัดไหนบ้าง เทียบกับ `prior` (ไม่รวมเซ็ตนี้) · วอร์มอัพไม่ชนะอะไร */
 export function recordsFor(kind: StatKind, prior: ExerciseBests, s: StatSet): RecordMetric[] {
-  if (s.set_kind === "warmup") return [];
+  if (!isWorkingSet(s.set_kind)) return [];
   const out: RecordMetric[] = [];
   switch (kind.track_type) {
     case "weight_reps": {
@@ -134,7 +134,7 @@ export function recordsFor(kind: StatKind, prior: ExerciseBests, s: StatSet): Re
 
 /** เพิ่มเซ็ตเข้าสถิติ (คืนอ็อบเจ็กต์ใหม่ · ไม่แก้ของเดิม) · วอร์มอัพไม่นับ */
 export function addSetToBests(kind: StatKind, b: ExerciseBests, s: StatSet): ExerciseBests {
-  if (s.set_kind === "warmup") return b;
+  if (!isWorkingSet(s.set_kind)) return b;
   const n: ExerciseBests = { ...b };
   const fromPts = <T>(dir: Dir, pts: Pt[], y: number | null, x: number | null, mk: (y: number, x: number) => T, cur: T[]): T[] =>
     y === null || x === null ? cur : addToFrontier(dir, pts, y, x).map((p) => mk(p.y, p.x));
@@ -178,11 +178,11 @@ export type SetEvaluation = { set: StatSet; records: RecordMetric[]; celebrate: 
 
 /**
  * ประเมินเซ็ตของท่าหนึ่งในเซสชันหนึ่ง (เรียงตาม position, completed_at, id)
- * - `history` = เซ็ตของท่าเดียวกันจากเซสชันก่อนหน้า (ที่ไม่ลบ) · ไม่มีเซ็ต normal เลย = ครั้งแรกที่ทำท่านี้ → ไม่ฉลองและไม่มีดาวทั้งเซสชัน
+ * - `history` = เซ็ตของท่าเดียวกันจากเซสชันก่อนหน้า (ที่ไม่ลบ) · ไม่มีเซ็ตทำงานเลย = ครั้งแรกที่ทำท่านี้ → ไม่ฉลองและไม่มีดาวทั้งเซสชัน
  * - แต่ละเซ็ตเทียบกับ history + เซ็ตก่อนหน้าในเซสชัน · `records` ไม่ว่าง = ได้ดาว · `celebrate` จริงไม่เกิน 1 เซ็ตต่อท่าต่อเซสชัน (เซ็ตแรกที่ชนะ)
  */
 export function evaluateSession(kind: StatKind, history: readonly StatSet[], sessionSets: readonly StatSet[]): SetEvaluation[] {
-  const hasHistory = history.some((s) => s.set_kind !== "warmup");
+  const hasHistory = history.some((s) => isWorkingSet(s.set_kind));
   let bests = computeBests(kind, history);
   let celebrated = false;
   return [...sessionSets].sort(bySetOrder).map((set) => {

@@ -1,11 +1,11 @@
 import "server-only";
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
-import { exercise, place, profile, sessionExercise, setRecord, workoutSession } from "@/db/schema";
+import { exercise, place, profile, sessionExercise, userExercisePref, setRecord, workoutSession } from "@/db/schema";
 import type { AppDb } from "@/db/types";
 import { getCatalogVersion } from "@/lib/data/server/catalog";
 import { isDefaultUnit, isMovementPattern, isMuscle, parsePipeList, type LoadMode, type TrackType } from "@/lib/data/shared/exercise-meta";
 import type { BootstrapResponse, WireMyExercise, WirePlace, WireProfile } from "@/lib/data/shared/sync";
-import type { ExerciseSummary, WireSession, WireSessionExercise, WireSet } from "@/lib/data/shared/workout";
+import { isWorkingSet, type ExerciseSummary, type SetKind, type WireExercisePref, type WireSession, type WireSessionExercise, type WireSet } from "@/lib/data/shared/workout";
 import { addSetToBests, emptyBests, type StatSet } from "@/lib/stats/bests";
 
 // GET /api/bootstrap (ADR 0004 ข้อ 2 · R3a: + has_history / has_sessions / active_sessions / recent_sessions / exercise_summaries)
@@ -117,7 +117,7 @@ type Acc = {
 
 export async function getBootstrap(db: AppDb, userId: string, now: Date): Promise<BootstrapResponse> {
   // อ่านข้อมูลของผู้ใช้ทีละตารางแบบ flat index scan (ไม่มี join ซ้ำซ้อน)
-  const [[p], allPlaceRows, exRows, sessionRows, seRows, setRows, catalogVersion] = await Promise.all([
+  const [[p], allPlaceRows, exRows, sessionRows, seRows, setRows, prefRows, catalogVersion] = await Promise.all([
     db.select().from(profile).where(eq(profile.userId, userId)).limit(1),
     db.select().from(place).where(eq(place.userId, userId)).orderBy(asc(place.createdAt), asc(place.id)),
     db.select().from(exercise).where(and(eq(exercise.ownerUserId, userId), isNull(exercise.deletedAt))).orderBy(asc(exercise.name), asc(exercise.id)),
@@ -128,6 +128,11 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
       .where(and(eq(sessionExercise.userId, userId), isNull(sessionExercise.deletedAt)))
       .orderBy(asc(sessionExercise.position), asc(sessionExercise.createdAt), asc(sessionExercise.id)),
     db.select().from(setRecord).where(and(eq(setRecord.userId, userId), isNull(setRecord.deletedAt))),
+    db
+      .select()
+      .from(userExercisePref)
+      .where(and(eq(userExercisePref.userId, userId), isNull(userExercisePref.deletedAt)))
+      .orderBy(asc(userExercisePref.exerciseId)),
     getCatalogVersion(db),
   ]);
 
@@ -215,8 +220,8 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
       a.lastAt = r.completedAt;
       a.lastSe = se.id;
     }
-    // ตัดค่าเซ็ต normal ที่ซ้ำกันก่อนส่งเข้า addSetToBests (ผลเท่าเดิมทุกประการ แต่ลดการคำนวณ frontier มหาศาล)
-    if (r.setKind !== "warmup") {
+    // ตัดค่าเซ็ตทำงาน (normal/drop/failure) ที่ซ้ำกันก่อนส่งเข้า addSetToBests (ผลเท่าเดิมทุกประการ แต่ลดการคำนวณ frontier มหาศาล)
+    if (isWorkingSet(r.setKind as SetKind)) {
       const key = `${r.weightKg ?? ""}|${r.reps ?? ""}|${r.durationS ?? ""}|${r.distanceM ?? ""}|${r.inclinePct ?? ""}`;
       if (!a.seen.has(key)) {
         a.seen.add(key);
@@ -224,7 +229,7 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
           id: "",
           completed_at: "",
           position: 0,
-          set_kind: "normal",
+          set_kind: r.setKind as SetKind,
           weight_kg: r.weightKg,
           reps: r.reps,
           duration_s: r.durationS,
@@ -316,6 +321,15 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
     }))
     .sort((x, y) => (x.exercise_id < y.exercise_id ? -1 : 1));
 
+  // CR6: ค่าตั้งต่อท่า (รวมของท่าที่ถูก Soft Delete) · ไม่ส่ง deleted_at / client_updated_at
+  const exercisePrefs: WireExercisePref[] = prefRows.map((r) => ({
+    id: r.id,
+    exercise_id: r.exerciseId,
+    weight_unit: r.weightUnit as WireExercisePref["weight_unit"],
+    note: r.note,
+    updated_at: iso(r.updatedAt),
+  }));
+
   return {
     profile: wireProfile,
     places,
@@ -323,6 +337,7 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
     active_sessions: buildWireSessions(activeRows, seBySession, setsBySe, placeNames, deletedPlaceIds, deletedExIds),
     recent_sessions: buildWireSessions(recentRows, seBySession, setsBySe, placeNames, deletedPlaceIds, deletedExIds),
     exercise_summaries: exerciseSummaries,
+    exercise_prefs: exercisePrefs,
     catalog_version: catalogVersion,
     server_time: iso(now),
   };

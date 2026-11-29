@@ -12,6 +12,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { CATEGORIES, DEFAULT_UNITS, EQUIPMENT, LOAD_MODES, MOVEMENT_PATTERNS, TRACK_TYPES, sqlList } from "../../lib/data/shared/exercise-meta";
@@ -332,7 +333,8 @@ export const setRecord = pgTable(
     // ค่าครั้งก่อน/สถิติ
     index("set_record_user_id_completed_at_idx").on(t.userId, t.completedAt),
     check("set_record_position_check", sql`${t.position} BETWEEN 0 AND 1000`),
-    check("set_record_set_kind_check", sql`${t.setKind} IN ('normal', 'warmup')`),
+    // CR6 (migration 0007): เพิ่ม drop / failure · ค่าเดียวกับ SET_KINDS ใน workout.ts
+    check("set_record_set_kind_check", sql`${t.setKind} IN ('normal', 'warmup', 'drop', 'failure')`),
     // ค่า / หน่วย / ค่ามาตรฐาน ต้องมาครบชุดหรือว่างทั้งชุด
     check(
       "set_record_weight_set_check",
@@ -362,5 +364,38 @@ export const setRecord = pgTable(
       sql`${t.speedUnit} IS NULL OR (${t.speedUnit} = 'kmh' AND ${t.speedInput} BETWEEN 0.1 AND 40) OR (${t.speedUnit} = 'mph' AND ${t.speedInput} BETWEEN 0.1 AND 25)`,
     ),
     check("set_record_incline_check", sql`${t.inclinePct} IS NULL OR ${t.inclinePct} BETWEEN 0 AND 40`),
+  ],
+);
+
+// ---------------- CR6: ค่าตั้งต่อคนต่อท่า (ADR 0003 ข้อ 3.3 · contract CR6 D6 D7 D8) ----------------
+// ท่าคลังเป็นแถวกลางที่ทุกคนใช้ร่วม จึงเก็บหน่วย/โน้ตของคนหนึ่งลง exercise ไม่ได้ · exercise_id ว่าเป็นท่าคลังหรือท่าของ me ตรวจในโค้ด
+
+export const userExercisePref = pgTable(
+  "user_exercise_pref",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    // เปลี่ยนไม่ได้หลัง insert
+    exerciseId: uuid("exercise_id")
+      .notNull()
+      .references(() => exercise.id, { onDelete: "cascade" }),
+    // null = ยังไม่เคยเลือก
+    weightUnit: text("weight_unit"),
+    // ข้อความที่ผู้ใช้พิมพ์ — ห้ามลงล็อก
+    note: text("note"),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
+    clientUpdatedAt: instant("client_updated_at").notNull(),
+    deletedAt: instant("deleted_at"),
+  },
+  (t) => [
+    unique("user_exercise_pref_id_user_id_unique").on(t.id, t.userId),
+    // 1 แถวที่ใช้งานต่อ (ผู้ใช้, ท่า) — tombstone ไม่ขวางการสร้างแถวใหม่
+    uniqueIndex("user_exercise_pref_user_exercise_active_idx").on(t.userId, t.exerciseId).where(sql`${t.deletedAt} IS NULL`),
+    index("user_exercise_pref_user_id_updated_at_idx").on(t.userId, t.updatedAt),
+    check("user_exercise_pref_weight_unit_check", sql`${t.weightUnit} IS NULL OR ${t.weightUnit} IN ('kg', 'lb')`),
+    check("user_exercise_pref_note_check", sql`${t.note} IS NULL OR char_length(${t.note}) BETWEEN 1 AND 200`),
   ],
 );

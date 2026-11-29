@@ -137,6 +137,18 @@ describe("planEnqueue — สร้างแล้วลบก่อนส่ง
       "place:p1:delete",
     ]);
   });
+
+  it("CR6: ท่าใหม่ที่มี pref ในคิวอ้างถึง ลบก่อนส่ง → คง upsert ของท่าไว้ (pref ไม่ติด parent_missing) · pref แก้ซ้ำรวมเป็นรายการเดียว", async () => {
+    const s = await run([
+      up("exercise", "ex1", { name: "Custom" }, true),
+      up("user_exercise_pref", "pf1", { exercise_id: "ex1", weight_unit: "lb", note: null }, true),
+      up("user_exercise_pref", "pf1", { exercise_id: "ex1", weight_unit: "kg", note: null }),
+      del("exercise", "ex1"),
+    ]);
+    const all = await s.outboxAll();
+    expect(all.map((o) => `${o.entity}:${o.id}:${o.action}`)).toEqual(["exercise:ex1:upsert", "user_exercise_pref:pf1:upsert", "exercise:ex1:delete"]);
+    expect(all[1].data).toEqual({ exercise_id: "ex1", weight_unit: "kg", note: null });
+  });
 });
 
 describe("selectBatch / backoff", () => {

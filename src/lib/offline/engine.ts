@@ -27,6 +27,11 @@ export interface EngineDeps {
   clearTimeout: (h: unknown) => void;
   /** มีรายการ applied ในรอบนี้ (ผู้เรียกดึง bootstrap ใหม่) */
   onApplied?: () => void;
+  /**
+   * รายการที่เซิร์ฟเวอร์ตอบ applied/stale ในชุดนี้ — เรียก *ก่อน* เอาออกจากคิว (ผู้เรียกพับค่าเข้ามุมมองได้โดยจอไม่กระพริบกลับค่าเก่า)
+   * ห้ามโยน · ไม่รอ
+   */
+  onSettled?: (ops: { op: OutboxOp; status: "applied" | "stale" }[]) => void;
   /** มีรายการถูกปฏิเสธใหม่ */
   onRejected?: (items: RejectedItem[]) => void;
   timeoutMs?: number;
@@ -185,11 +190,13 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
     const reject: Settlement["reject"] = [];
     const missing: OutboxOp[] = [];
     let applied = false;
+    const settledOps: { op: OutboxOp; status: "applied" | "stale" }[] = [];
     for (const op of batch) {
       const r = byOp.get(op.op_id);
       if (!r) missing.push(op);
       else if (r.status === "applied" || r.status === "stale") {
         remove.push(op.seq);
+        settledOps.push({ op, status: r.status });
         if (r.status === "applied") applied = true;
       } else if (r.status === "rejected") {
         const item: RejectedItem = {
@@ -205,6 +212,13 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         };
         reject.push({ seq: op.seq, item });
       } else missing.push(op);
+    }
+    if (settledOps.length > 0) {
+      try {
+        deps.onSettled?.(settledOps);
+      } catch {
+        // ผู้ฟังพัง — คิวต้องเดินต่อ
+      }
     }
     await settle({ remove, reject, retry: retryAll(missing, now, "no_result") });
     if (applied) deps.onApplied?.();

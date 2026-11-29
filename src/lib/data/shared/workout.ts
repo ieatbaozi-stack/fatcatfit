@@ -1,17 +1,18 @@
 import { z } from "zod";
 import { weightToKg, distanceToMeters, speedToMps, type WeightUnit, type DistanceUnit, type SpeedUnit } from "./units";
-import type { LoadMode, TrackType } from "./exercise-meta";
+import { stripControlChars, type LoadMode, type TrackType } from "./exercise-meta";
 
 // รูปบนสายของ entity R3a: workout_session / session_exercise / set_record (contract R3 "API & ชนิดข้อมูล" · ADR 0003 ข้อ 2)
 // ไคลเอนต์ส่ง `_input` + `_unit` เท่านั้น — `_kg` `_m` `_mps` เซิร์ฟเวอร์คำนวณด้วย `computeSetDerived` (ไคลเอนต์ใช้ตัวเดียวกันแสดงผลในเครื่อง)
 
-export const WORKOUT_ENTITIES = ["workout_session", "session_exercise", "set_record"] as const;
+export const WORKOUT_ENTITIES = ["workout_session", "session_exercise", "set_record", "user_exercise_pref"] as const;
 export type WorkoutEntity = (typeof WORKOUT_ENTITIES)[number];
 
 /** code ปฏิเสธเพิ่มของ R3/CR5 (ADR 0004 ข้อ 4) — รวมเข้า `PushRejectCode` ใน sync.ts */
 export type WorkoutRejectCode = "parent_missing" | "exercise_has_history" | "place_has_history" | "place_in_active_session";
 
-export const SET_KINDS = ["normal", "warmup"] as const;
+/** CR6: เพิ่ม drop / failure (migration 0007) · เซ็ตทำงาน = ทุกชนิดที่ไม่ใช่ warmup (`isWorkingSet`) */
+export const SET_KINDS = ["normal", "warmup", "drop", "failure"] as const;
 export type SetKind = (typeof SET_KINDS)[number];
 
 export const WEIGHT_UNITS = ["kg", "lb"] as const;
@@ -38,6 +39,8 @@ export const WORKOUT_LIMITS = {
   sessionsTotal: 20_000,
   sessionExercisesTotal: 150_000,
   setsTotal: 500_000,
+  /** CR6: ค่าตั้งต่อท่า ต่อคน นับแถวที่ลบแล้วด้วย (1,164 ท่าคลัง + ท่าของฉัน 2,000 + เผื่อ) */
+  exercisePrefsTotal: 5000,
 } as const;
 
 // ---------------- ตัวช่วยตรวจ ----------------
@@ -335,4 +338,32 @@ export type ExerciseSummary = {
   /** เซ็ตของครั้งล่าสุดที่ทำท่านี้ (ใช้เติมค่า) */
   last_sets: WireSet[];
   bests: ExerciseBests;
+};
+
+/** เซ็ตทำงาน (CR6 D4) = ไม่ใช่ warmup — จุดเดียวที่แยก warmup ออก (สถิติ/PR/ปริมาณ/จำนวนเซ็ต) · ห้ามกรองด้วย `=== "normal"` */
+export const isWorkingSet = (kind: SetKind): boolean => kind !== "warmup";
+
+// ---------------- CR6: user_exercise_pref (ADR 0003 ข้อ 3.3 · ADR 0004 ส่วน CR6) ----------------
+
+/** ตัดอักขระควบคุม/bidi + trim ก่อนนับ 1..200 · ว่างหลังตัด = invalid (ไคลเอนต์ส่ง null เมื่อล้าง) */
+export const PREF_NOTE_MAX = 200;
+export const userExercisePrefDataSchema = z.strictObject({
+  ...serverManaged,
+  exercise_id: exerciseRef,
+  weight_unit: z.enum(WEIGHT_UNITS).nullable(),
+  note: z
+    .string()
+    .transform(stripControlChars)
+    .pipe(z.string().trim().min(1).max(PREF_NOTE_MAX))
+    .nullable(),
+});
+export type UserExercisePrefData = z.infer<typeof userExercisePrefDataSchema>;
+
+/** ค่าตั้งต่อท่าใน bootstrap (เฉพาะ deleted_at IS NULL) */
+export type WireExercisePref = {
+  id: string;
+  exercise_id: string;
+  weight_unit: "kg" | "lb" | null;
+  note: string | null;
+  updated_at: string;
 };

@@ -24,7 +24,7 @@ export const COLUMNS: Record<TrackType, readonly SetField[]> = {
   duration: ["duration"],
   distance_duration: ["distance", "duration"],
   weight_duration: ["weight", "duration"],
-  incline_speed_duration: ["incline", "speed", "duration"],
+  incline_speed_duration: ["speed", "incline", "duration"],
 };
 
 export const columnsOf = (track: TrackType): readonly SetField[] => COLUMNS[track];
@@ -240,20 +240,6 @@ export const valuesOfDraft = (s: DraftSet): SetValues => ({
   incline_pct: s.incline_pct,
 });
 
-/**
- * ค่าของแถวถัดไป (UX 3): เซ็ตปกติล่าสุดในเซสชันนี้ → เซ็ตปกติแรกของครั้งก่อน (ข้ามวอร์มอัพ · D2) → เซ็ตสุดท้ายในเซสชัน (วอร์มอัพ) → ว่าง
- * `lastTime` = เซ็ตของครั้งล่าสุดที่ทำท่านี้ (exercise_summaries[].last_sets)
- */
-export function suggestNext(args: { sets: readonly DraftSet[]; lastTime: readonly WireSet[] | undefined; units: DisplayUnits }): SetValues {
-  const ordered = [...args.sets].sort((a, b) => a.position - b.position);
-  const prevNormal = [...ordered].reverse().find((s) => s.set_kind === "normal");
-  if (prevNormal) return valuesOfDraft(prevNormal);
-  const first = [...(args.lastTime ?? [])].sort((a, b) => a.position - b.position).find((s) => s.set_kind === "normal");
-  if (first) return valuesFromWire(first, args.units);
-  const last = ordered.at(-1);
-  return last ? valuesOfDraft(last) : { ...EMPTY_SET_VALUES };
-}
-
 // ---------------- แสดงผล ----------------
 
 export type Locale = "th" | "en";
@@ -343,10 +329,129 @@ export function fieldKey(f: SetField, load: LoadMode): FieldKey {
   return load === "bodyweight_plus" ? "weightPlus" : load === "assisted" ? "weightAssist" : "weight";
 }
 
-/** เลขเซ็ตที่แสดง: นับเฉพาะเซ็ตปกติ · วอร์มอัพ = "W" (D2) · key = id เซ็ต */
+/** ป้ายเซ็ต (UX 15.5): วอร์มอัพ "W" · ดรอป "D" · จนหมดแรง "F" · ปกติ = เลขเรียง (นับเฉพาะเซ็ตปกติ) · key = id เซ็ต */
 export function setLabels(sets: readonly DraftSet[]): Map<string, string> {
   const out = new Map<string, string>();
   let n = 0;
-  for (const s of [...sets].sort((a, b) => a.position - b.position)) out.set(s.id, s.set_kind === "warmup" ? "W" : String(++n));
+  for (const s of [...sets].sort((a, b) => a.position - b.position)) {
+    out.set(s.id, s.set_kind === "warmup" ? "W" : s.set_kind === "drop" ? "D" : s.set_kind === "failure" ? "F" : String(++n));
+  }
   return out;
 }
+
+// ---------------- CR6: หน่วยรายท่า · ตัวจาง · ครั้งก่อน ----------------
+
+/** แปลงน้ำหนักข้ามหน่วย ปัด 1 ตำแหน่ง (D8) */
+export function convertWeight(n: number, from: "kg" | "lb", to: "kg" | "lb"): number {
+  if (from === to) return n;
+  return round(to === "kg" ? n * KG_PER_LB : n / KG_PER_LB, 1);
+}
+
+/** ค่าที่แสดงของแถว: น้ำหนักแปลงเป็นหน่วยปัจจุบันของท่า (ค่าในฐานไม่เปลี่ยน · D8) */
+export function displayValues(v: SetValues, weightUnit: "kg" | "lb"): SetValues {
+  if (v.weight_input === null) return v;
+  const from = v.weight_unit ?? weightUnit;
+  if (from === weightUnit) return v.weight_unit === weightUnit ? v : { ...v, weight_unit: weightUnit };
+  return { ...v, weight_input: convertWeight(v.weight_input, from, weightUnit), weight_unit: weightUnit };
+}
+
+/** ใช้เฉพาะช่องของชนิดการจดนี้ (ช่องอื่น = null) */
+export function onlyColumns(v: SetValues, track: TrackType): SetValues {
+  const cols = COLUMNS[track];
+  const out: SetValues = { ...EMPTY_SET_VALUES };
+  if (cols.includes("weight")) Object.assign(out, { weight_input: v.weight_input, weight_unit: v.weight_input === null ? null : v.weight_unit });
+  if (cols.includes("reps")) out.reps = v.reps;
+  if (cols.includes("duration")) out.duration_s = v.duration_s;
+  if (cols.includes("distance")) Object.assign(out, { distance_input: v.distance_input, distance_unit: v.distance_input === null ? null : v.distance_unit });
+  if (cols.includes("speed")) Object.assign(out, { speed_input: v.speed_input, speed_unit: v.speed_input === null ? null : v.speed_unit });
+  if (cols.includes("incline")) out.incline_pct = v.incline_pct;
+  return out;
+}
+
+/** เติมช่องที่ว่างของ `actual` ด้วย `ghost` (ทีละช่อง · น้ำหนัก/ระยะ/ความเร็วเอาหน่วยไปด้วย) */
+export function fillFrom(actual: SetValues, ghost: SetValues): SetValues {
+  const pick = <K extends keyof SetValues>(k: K, ...also: (keyof SetValues)[]): Partial<SetValues> => {
+    const src = actual[k] !== null ? actual : ghost;
+    const out: Partial<SetValues> = { [k]: src[k] };
+    for (const a of also) Object.assign(out, { [a]: src[a] });
+    return out;
+  };
+  return {
+    ...pick("weight_input", "weight_unit"),
+    ...pick("reps"),
+    ...pick("duration_s"),
+    ...pick("distance_input", "distance_unit"),
+    ...pick("speed_input", "speed_unit"),
+    ...pick("incline_pct"),
+  } as SetValues;
+}
+
+/** เซ็ตของครั้งก่อนแยกกลุ่ม (D2): วอร์มอัพ / เซ็ตทำงาน (ปกติ · D · F) เรียงตามลำดับ · ค่าแปลงเป็นหน่วยของท่าตอนนี้ */
+export function previousByGroup(lastSets: readonly WireSet[] | undefined, units: DisplayUnits, track: TrackType): { warm: SetValues[]; work: SetValues[] } {
+  const ordered = [...(lastSets ?? [])].sort((a, b) => a.position - b.position);
+  const conv = (s: WireSet) => onlyColumns(valuesFromWire(s, units), track);
+  return {
+    warm: ordered.filter((s) => s.set_kind === "warmup").map(conv),
+    work: ordered.filter((s) => s.set_kind !== "warmup").map(conv),
+  };
+}
+
+export type RowModel = {
+  /** ครั้งก่อนที่จับคู่กับแถวนี้ (null = ไม่มี) */
+  prev: SetValues | null;
+  /** ตัวจางต่อช่อง (null = ไม่มี) */
+  ghost: SetValues;
+  /** ค่าที่จะใช้จริงถ้ากด ✓ = ที่พิมพ์ไว้ ทับด้วยตัวจาง */
+  effective: SetValues;
+};
+
+/**
+ * ค่าแสดงของทุกแถวในท่า (D2): `ครั้งก่อน` = เซ็ตลำดับเดียวกันของครั้งล่าสุด จับคู่ในกลุ่มเดียวกัน
+ * ตัวจาง = ครั้งก่อนของแถว → ไม่มีใช้ค่าจริงของแถวก่อนหน้าในกลุ่มเดียวกันของเซสชันนี้ → ว่าง
+ */
+export function rowModels(sets: readonly DraftSet[], lastSets: readonly WireSet[] | undefined, weightUnit: "kg" | "lb", units: DisplayUnits, track: TrackType): Map<string, RowModel> {
+  const eu: DisplayUnits = { ...units, weight: weightUnit };
+  const prev = previousByGroup(lastSets, eu, track);
+  const out = new Map<string, RowModel>();
+  const seen = { warm: 0, work: 0 };
+  const lastEff: { warm: SetValues | null; work: SetValues | null } = { warm: null, work: null };
+  for (const s of [...sets].sort((a, b) => a.position - b.position)) {
+    const g = s.set_kind === "warmup" ? "warm" : "work";
+    const p = prev[g][seen[g]] ?? null;
+    seen[g] += 1;
+    const base = p ?? lastEff[g];
+    const ghost = base ? onlyColumns(fillFrom(EMPTY_SET_VALUES, p ? fillFrom(p, base) : base), track) : { ...EMPTY_SET_VALUES };
+    const own = onlyColumns(displayValues(valuesOfDraft(s), weightUnit), track);
+    const effective = fillFrom(own, ghost);
+    lastEff[g] = effective;
+    out.set(s.id, { prev: p, ghost, effective });
+  }
+  return out;
+}
+
+/** ครั้งก่อนเป็นข้อความสั้น (ไม่ใส่หน่วยที่ตรงกับหัวคอลัมน์) · หลายค่า = หลายบรรทัด (UX 15.3) */
+export function formatPrev(track: TrackType, v: SetValues, locale: string): string[] {
+  const w = v.weight_input !== null ? fmtNum(v.weight_input, locale) : "–";
+  const reps = v.reps !== null ? fmtNum(v.reps, locale, 0) : "–";
+  const t = v.duration_s !== null ? formatClock(v.duration_s) : "–";
+  switch (track) {
+    case "weight_reps":
+      return [`${w} × ${reps}`];
+    case "reps_only":
+      return [reps];
+    case "duration":
+      return [t];
+    case "distance_duration":
+      return [v.distance_input !== null ? `${fmtNum(v.distance_input, locale)} ${unitLabel(v.distance_unit ?? "km")}` : "–", t];
+    case "weight_duration":
+      return [v.weight_input !== null ? `${w} ${v.weight_unit ?? ""}`.trim() : "–", t];
+    case "incline_speed_duration":
+      return [];
+  }
+}
+
+/** หน่วยน้ำหนักถัดไปเมื่อสลับ */
+export const otherUnit = (u: "kg" | "lb"): "kg" | "lb" => (u === "kg" ? "lb" : "kg");
+
+/** รับ "," เป็นทศนิยม · ตัดช่องว่าง */
+export const normalizeNumberText = (text: string): string => text.replace(/\s/g, "").replace(",", ".");

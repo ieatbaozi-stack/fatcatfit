@@ -116,14 +116,23 @@ const outbox = async (page: Page, userId: string) => ((await idbRead(page, userI
 
 const tick = (page: Page, l: L, n: string | number) => page.getByRole("button", { name: msg(l, "log.tick").replace("{n}", String(n)), exact: true });
 
-/** แตะช่องค่าแล้วพิมพ์ */
+/** CR6: ✓ กดไม่ได้ = aria-disabled (ปุ่มยังรับแตะเพื่อพาไปช่องที่ต้องกรอก · UX 15.4) */
+const expectTickBlocked = (loc: ReturnType<typeof tick>) => expect(loc).toHaveAttribute("aria-disabled", "true");
+const expectTickReady = (loc: ReturnType<typeof tick>) => expect(loc).toHaveAttribute("aria-disabled", "false");
+
+/** ช่องกรอกในแถว (CR6 Inline matrix · UX 15.3) — ป้ายเริ่มด้วยชื่อช่อง · แถวล่าสุด = last */
+const fieldInput = (page: Page, l: L, field: string) => page.getByRole("textbox", { name: new RegExp(`^${msg(l, `log.field.${field}`).replace(/[+−%]/g, "\\$&")}`) });
+
+/** CR6: แตะช่องในแถวแล้วพิมพ์ (เซฟทุก onChange) → ⌄ ซ่อนแป้นพิมพ์ (แทน editor + ปุ่ม "เสร็จ" เดิม) */
 async function enter(page: Page, l: L, field: string, value: string) {
-  const head = msg(l, `log.field.${field}`);
-  await page.getByRole("button", { name: new RegExp(`^${head.replace(/[+−]/g, "\\$&")} `) }).last().click();
-  const input = page.getByRole("textbox", { name: new RegExp(`^${head.replace(/[+−]/g, "\\$&")}`) });
+  const input = fieldInput(page, l, field).last();
+  await input.click();
   await input.fill(value);
-  await page.getByRole("button", { name: msg(l, "log.done"), exact: true }).click();
+  await page.getByRole("button", { name: msg(l, "log.kb.hide"), exact: true }).click();
 }
+
+/** CR6: ✓ แล้วไม่เพิ่มแถวถัดไปเอง (Lead ตัดสิน 2026-11-29) → + เพิ่มเซ็ต ของท่าล่าสุด (ตัวจางจากแถวก่อนหน้า) */
+const addSet = (page: Page, l: L) => page.getByRole("button", { name: msg(l, "log.addSet"), exact: true }).last().click();
 
 async function pickBySearch(page: Page, term: string, name: RegExp) {
   const dialog = page.getByRole("dialog");
@@ -177,14 +186,16 @@ test.describe("R3a เส้นทางหลัก + ออฟไลน์ (�
     await pickBySearch(page, "bench press", /Barbell Bench Press - Medium Grip/);
 
     // ไม่เคยทำ = ช่องว่าง ✓ ปิด
-    await expect(tick(page, l, 1)).toBeDisabled();
+    await expectTickBlocked(tick(page, l, 1));
     await enter(page, l, "weight", "20");
     await enter(page, l, "reps", "10");
     await tick(page, l, 1).click();
-    // เซ็ตถัดไปเติมค่าจากเซ็ตก่อน → ✓ ได้เลย
-    await expect(tick(page, l, 2)).toBeEnabled();
+    // เซ็ตถัดไป (+ เพิ่มเซ็ต) เติมค่าจากเซ็ตก่อน → ✓ ได้เลย
+    await addSet(page, l);
+    await expectTickReady(tick(page, l, 2));
     await tick(page, l, 2).click();
-    await expect(tick(page, l, 3)).toBeEnabled();
+    await addSet(page, l);
+    await expectTickReady(tick(page, l, 3));
     await tick(page, l, 3).click();
     await expect(page.getByRole("button", { name: msg(l, "log.tick").replace("{n}", "3"), pressed: true })).toBeVisible();
 
@@ -203,18 +214,20 @@ test.describe("R3a เส้นทางหลัก + ออฟไลน์ (�
     await expect(page).toHaveURL(/\/log$/);
     await expect(page.getByText("QA water jug carry").first()).toBeVisible();
     await enter(page, l, "duration", "45");
-    await tick(page, l, 1).click();
-    await expect(tick(page, l, 2)).toBeEnabled();
-    await tick(page, l, 2).click();
+    // ทุกท่ากางพร้อมกัน (D1) → ปุ่ม "ติ๊กเซ็ต 1" มีทั้ง 2 ท่า · ท่าใหม่อยู่ล่างสุด
+    await tick(page, l, 1).last().click();
+    await addSet(page, l);
+    await expectTickReady(tick(page, l, 2).last());
+    await tick(page, l, 2).last().click();
     // รอให้การเขียนลง IndexedDB เสร็จก่อน reload (กัน reload ตัดจังหวะ transaction บนเครื่อง CI ที่ช้า)
-    await expect(page.getByRole("button", { name: msg(l, "log.tick").replace("{n}", "2"), pressed: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: msg(l, "log.tick").replace("{n}", "2"), pressed: true }).last()).toBeVisible();
     await expect(page.getByText(msg(l, "sync.bar.offlinePending").replace("{count}", "9"))).toBeVisible();
 
     // ปิดแอปกลางคัน (โหลดทั้งหน้าตอนออฟไลน์) → ร่างอยู่ครบ
     await page.reload();
     await expect(page).toHaveURL(/\/log$/);
     await expect(page.getByText("QA water jug carry").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: msg(l, "log.tick").replace("{n}", "2"), pressed: true })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: msg(l, "log.tick").replace("{n}", "2"), pressed: true })).toHaveCount(2); // ทั้ง 2 ท่ากางอยู่ (D1) · ท่าละ 2 เซ็ตที่ติ๊ก
     await expect(page.getByText(msg(l, "sync.bar.offlinePending").replace("{count}", "9"))).toBeVisible(); // เซสชัน 1 + ท่าในเซสชัน 2 + เซ็ต 5 + ท่าของฉัน 1
     expect(sent.ops, "ไม่มีอะไรถึงเซิร์ฟเวอร์ตอนออฟไลน์").toEqual([]);
     console.log(`[qa] push attempts while offline: ${sent.attempts}`);
@@ -261,8 +274,9 @@ test.describe("R3a เส้นทางหลัก + ออฟไลน์ (�
     await expect.poll(async () => (await outbox(page, id)).map((o) => o.entity).sort()).toEqual(["session_exercise", "workout_session"]);
     // ทิ้งเซสชัน → คิวว่าง
     await page.getByRole("button", { name: msg(l, "log.sessionMenu") }).click();
-    await page.getByRole("button", { name: msg(l, "log.discard") }).click();
-    await page.getByRole("button", { name: msg(l, "log.discardConfirm") }).click();
+    // CR6: "ยกเลิกการฝึก" มีทั้งท้ายรายการและในแผ่น → กดในแผ่น (dialog)
+    await page.getByRole("dialog").getByRole("button", { name: msg(l, "log.discard") }).click();
+    await page.getByRole("dialog").getByRole("button", { name: msg(l, "log.discardConfirm") }).click();
     await expect(page).toHaveURL(/\/$/);
     await expect.poll(() => outbox(page, id)).toEqual([]);
     await context.setOffline(false);
@@ -391,7 +405,7 @@ test.describe("R3a ตัวจับเวลาพักจอดับ (เ�
     await pickBySearch(page, run.name, new RegExp(run.name.replace(/[()]/g, ".")));
     await enter(page, l, "distance", "2");
     await enter(page, l, "duration", "1200");
-    await tick(page, l, 1).click();
+    await tick(page, l, 1).last().click(); // ทุกท่ากางพร้อมกัน (D1) · ท่าคาร์ดิโออยู่ล่างสุด
     await page.clock.runFor(1000);
     await expect(restClock(page, l)).toHaveCount(0);
 
@@ -491,7 +505,8 @@ test.describe("R3a กลับมาทำต่อ D5 (เกณฑ์ 13)", (
     await page.getByRole("button", { name: msg(l, "log.resume.continue") }).click();
     await expect(page).toHaveURL(/\/log$/);
     await expect(page.getByRole("button", { name: msg(l, "log.tick").replace("{n}", "1"), pressed: true })).toBeVisible();
-    // ✓ เซ็ตถัดไป (ค่าเติมจากเซ็ตก่อน) → ขึ้นเซสชันเดิม
+    // ✓ เซ็ตถัดไป (+ เพิ่มเซ็ต · ตัวจางจากเซ็ตก่อน) → ขึ้นเซสชันเดิม
+    await addSet(page, l);
     await tick(page, l, 2).click();
     await expect.poll(async () => (await counts(id)).t, { timeout: 20_000 }).toBe(2);
     expect((await counts(id)).s).toBe(1);
@@ -551,6 +566,10 @@ test.describe("R3a ส่งไม่ผ่าน / 401 / ออกจากร�
     // ออกจากระบบขณะมีคิว: ส่งไม่ได้ (push ล้ม) → ถาม → ทิ้งแล้วออก
     await page.goto("/log");
     await context.setOffline(true);
+    // เซ็ตที่ถูกปฏิเสธถูกทิ้งไปแล้ว (ไม่มีตัวจางให้) → กรอกเองแล้ว ✓
+    await addSet(page, l);
+    await enter(page, l, "weight", "20");
+    await enter(page, l, "reps", "10");
     await page.getByRole("button", { name: /^Complete set \d+$/, pressed: false }).last().click();
     await expect.poll(async () => (await outbox(page, id)).length).toBeGreaterThan(0);
     await page.route("**/api/sync/push", (route) => route.abort("connectionreset"));
@@ -633,21 +652,26 @@ test.describe("R3a เลือกท่า D7 + เติมค่า (เก�
     const names = await recent.getByRole("button").allTextContents();
     for (const [i, k] of [5, 4, 3, 2, 1].entries()) expect(names[i], `recent #${i}`).toContain(ex[k].name);
     expect(names.join("|")).not.toContain(ex[0].name);
-    // แตะ 2: ท่าล่าสุด → แถวแรกเติมจากเซ็ตปกติแรกของครั้งก่อน (ข้ามวอร์มอัพ)
+    // แตะ 2: ท่าล่าสุด → CR6 สร้างแถวตามครั้งก่อน (W · 1 · 2) · เซ็ต 1 ตัวจาง = เซ็ตปกติแรกของครั้งก่อน (ข้ามวอร์มอัพ · D2)
     await recent.getByRole("button").first().click();
-    await expect(page.getByRole("button", { name: /^Weight 12\.5 kg$/ })).toBeVisible();
-    await expect(page.getByRole("button", { name: /^Reps 8$/ })).toBeVisible();
+    await expect(fieldInput(page, l, "weight")).toHaveCount(3);
+    await expect(fieldInput(page, l, "weight").nth(0)).toHaveAttribute("placeholder", "4");
+    await expect(fieldInput(page, l, "weight").nth(1)).toHaveAttribute("placeholder", "12.5");
+    await expect(fieldInput(page, l, "reps").nth(1)).toHaveAttribute("placeholder", "8");
     // แตะ 3: ✓
     await tick(page, l, 1).click();
     await expect(page.getByRole("button", { name: msg(l, "log.tick").replace("{n}", "1"), pressed: true })).toBeVisible();
-    // เซ็ตถัดไปเติมจากเซ็ตก่อน
-    await expect(page.getByRole("button", { name: /^Weight 12\.5 kg$/ })).toHaveCount(2);
+    await expect(fieldInput(page, l, "weight").nth(1)).toHaveValue("12.5");
+    // เซ็ตถัดไปเติมจากเซ็ตลำดับเดียวกันของครั้งก่อน (D2)
+    await expect(fieldInput(page, l, "weight").nth(2)).toHaveAttribute("placeholder", "15");
+    await expect(fieldInput(page, l, "reps").nth(2)).toHaveAttribute("placeholder", "6");
 
     // ค้างส่ง (ออฟไลน์) ก็นับเป็นล่าสุด: ex[0] ขึ้นบนสุด
     await context.setOffline(true);
     await page.getByRole("button", { name: new RegExp(msg(l, "log.addExercise")) }).click();
     await pickBySearch(page, ex[0].name, new RegExp(`^${ex[0].name}`));
-    await tick(page, l, 1).click(); // ex[0] เคยทำ → เติม 10 × 5
+    await tick(page, l, 1).last().click(); // ex[0] เคยทำ → เติม 10 × 5 (ทุกท่ากางพร้อมกัน · ท่าใหม่ล่างสุด)
+    await expect(tick(page, l, 1).last()).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("button", { name: new RegExp(msg(l, "log.addExercise")) }).click();
     await expect(recent.getByRole("button").first()).toContainText(ex[0].name);
     await expect(recent.getByRole("button").nth(1)).toContainText(ex[5].name);
@@ -667,18 +691,28 @@ test.describe("R3a เลือกท่า D7 + เติมค่า (เก�
     await waitLocalReady(page, id);
     await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
     await pickBySearch(page, "bench press", /Bench Press - Medium Grip|เบนช์เพรส กริปกลาง/);
-    await expect(tick(page, l, 1)).toBeDisabled();
+    await expectTickBlocked(tick(page, l, 1));
+    // ✓ ที่กดไม่ได้ แตะแล้วพาไปช่องบังคับช่องแรก (ไม่ติ๊กให้ · UX 15.4)
+    await tick(page, l, 1).click({ force: true }); // aria-disabled = Playwright ถือว่ากดไม่ได้ แต่ผู้ใช้แตะได้
+    await expect(fieldInput(page, l, "weight")).toBeFocused();
+    await expect(tick(page, l, 1)).toHaveAttribute("aria-pressed", "false");
     await enter(page, l, "weight", "1000.01");
     await enter(page, l, "reps", "10");
     await expect(page.getByRole("alert").filter({ hasText: msg(l, "log.range.weightMax").replace("{max}", "1,000").replace("{unit}", "kg").slice(0, 8) })).toBeVisible();
-    await expect(tick(page, l, 1)).toBeDisabled();
+    await expectTickBlocked(tick(page, l, 1));
+    await tick(page, l, 1).click({ force: true });
+    await expect(tick(page, l, 1)).toHaveAttribute("aria-pressed", "false");
+    // CR6 ช่อง type=text: เครื่องหมายลบพิมพ์ไม่ได้ (ตัดทิ้ง) → ค่าติดลบเข้าแถวไม่ได้
     await enter(page, l, "weight", "-5");
-    await expect(tick(page, l, 1)).toBeDisabled();
+    await expect(fieldInput(page, l, "weight")).not.toHaveValue(/-/);
     await enter(page, l, "weight", "0");
+    // ครั้งเป็นจำนวนเต็ม: ทศนิยมพิมพ์ไม่ได้ (ค่าที่เก็บไม่มีเศษ)
     await enter(page, l, "reps", "1.5");
-    await expect(tick(page, l, 1)).toBeDisabled();
+    await expect(fieldInput(page, l, "reps")).not.toHaveValue(/[.,]/);
+    await enter(page, l, "reps", "0");
+    await expectTickBlocked(tick(page, l, 1));
     await enter(page, l, "reps", "1");
-    await expect(tick(page, l, 1)).toBeEnabled();
+    await expectTickReady(tick(page, l, 1));
     // แตะ ✓ รัวๆ = เซ็ตเดียว
     await tick(page, l, 1).dblclick();
     await expect.poll(async () => (await counts(id)).t, { timeout: 20_000 }).toBe(1);
@@ -787,15 +821,20 @@ test.describe("R3a หน้าตา 360 px TH/EN สว่าง/มืด (�
         await tick(page, l, 1).click();
         await expect(restClock(page, l)).toBeVisible();
         await check("log+rest+offline-bar");
-        // ใช้มือเดียว: ปุ่มหลัก (✓ ถัดไป · เพิ่มท่า · จบ) อยู่ครึ่งล่างของจอ
+        // ใช้มือเดียว: ✓ ของเซ็ตถัดไปอยู่ในระยะนิ้วโป้ง · CR6 (UX 15.1): ปุ่มจบย้ายไปแถบบนติดจอ (ไกลนิ้ว กดพลาดยาก) โดยตั้งใจ
+        await addSet(page, l);
         const vh = page.viewportSize()!.height;
-        for (const b of [tick(page, l, 2), page.getByRole("button", { name: msg(l, "log.finish"), exact: true })]) {
-          const bb = (await b.boundingBox())!;
-          expect(bb.y + bb.height / 2, "อยู่ในระยะนิ้วโป้ง (ต่ำกว่า 1/4 บนของจอ)").toBeGreaterThan(vh * 0.25);
-        }
+        const bb = (await tick(page, l, 2).boundingBox())!;
+        expect(bb.y + bb.height / 2, "อยู่ในระยะนิ้วโป้ง (ต่ำกว่า 1/4 บนของจอ)").toBeGreaterThan(vh * 0.25);
+        const fin = (await page.getByRole("button", { name: msg(l, "log.finish"), exact: true }).boundingBox())!;
+        expect(fin.y + fin.height, "จบ อยู่ในแถบบน").toBeLessThanOrEqual(120);
         await context.setOffline(false);
         await expect(page.getByText(msg(l, "sync.bar.done"))).toBeVisible({ timeout: 20_000 });
         await page.getByRole("button", { name: msg(l, "log.finish"), exact: true }).click();
+        // เซ็ต 2 ยังไม่ติ๊ก → dialog A (UX 15.10) · ตรวจหน้าตา dialog ด้วย
+        await expect(page.getByRole("alertdialog")).toBeVisible();
+        await check("finish-dialog");
+        await page.getByRole("button", { name: msg(l, "log.finishDlg.dropAndFinish"), exact: true }).click();
         await expect(page.getByText(msg(l, "log.summary.title"))).toBeVisible();
         await check("summary");
       });

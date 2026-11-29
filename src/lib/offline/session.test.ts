@@ -17,6 +17,7 @@ import {
   swapExerciseInSession,
   uncheckSet,
   updateSet,
+  uncheckedCount,
   type ActiveSessionDraft,
   type DraftSet,
 } from "./session";
@@ -339,5 +340,46 @@ describe("swapExerciseInSession (CR5 D6)", () => {
     }
     expect(d.exercises).toHaveLength(WORKOUT_LIMITS.exercisesPerSession);
     expect(swapExerciseInSession(d, U(10), replacement, U(50), firstSet, 200)).toBeNull();
+  });
+});
+
+describe("CR6: ประเภทเซ็ต drop/failure + uncheckedCount", () => {
+  const now = at("2026-11-29T10:00:00Z");
+
+  it("addSet / updateSet / checkSet ส่ง set_kind drop และ failure ผ่าน zod · เปลี่ยนชนิดเซ็ตที่ติ๊กแล้ว = upsert ใหม่", () => {
+    const d0 = bench(newSessionDraft({ id: U(1), placeId: U(2), placeName: "ยิม", now, timeZone: "Asia/Bangkok" }), now);
+    const d1 = addSet(d0, U(10), { id: U(21), values: { ...EMPTY_SET_VALUES, weight_input: 15, weight_unit: "kg", reps: 12 }, set_kind: "drop" }, now).draft!;
+    expect(d1.exercises[0].sets[1].set_kind).toBe("drop");
+    const c = checkSet(d1, U(10), U(21), now + 1000);
+    const w = c.writes.find((x) => x.entity === "set_record")!;
+    expect(w.data).toMatchObject({ set_kind: "drop" });
+    expect(setRecordDataSchema.safeParse(w.data).success).toBe(true);
+    const u = updateSet(c.draft!, U(10), U(21), { set_kind: "failure" }, now + 2000);
+    expect(u.writes).toHaveLength(1);
+    expect(u.writes[0].data).toMatchObject({ set_kind: "failure" });
+    expect(setRecordDataSchema.safeParse(u.writes[0].data).success).toBe(true);
+    // แถวที่ยังไม่ติ๊ก เปลี่ยนชนิด = ร่างเท่านั้น ไม่ส่ง
+    expect(updateSet(c.draft!, U(10), U(20), { set_kind: "warmup" }, now + 3000).writes).toEqual([]);
+  });
+
+  it("draftFromWire / parseDraft คง drop/failure", () => {
+    const d0 = bench(newSessionDraft({ id: U(1), placeId: U(2), placeName: "ยิม", now, timeZone: "Asia/Bangkok" }), now);
+    const d1 = updateSet(d0, U(10), U(20), { set_kind: "failure" }, now).draft!;
+    expect(parseDraft(JSON.parse(JSON.stringify(d1)))!.exercises[0].sets[0].set_kind).toBe("failure");
+  });
+
+  it("uncheckedCount นับเซ็ตที่ยังไม่ติ๊กทุกท่า · finishSession ไม่ส่งเซ็ตเหล่านั้น (พฤติกรรมเดิม)", () => {
+    let d = bench(newSessionDraft({ id: U(1), placeId: U(2), placeName: "ยิม", now, timeZone: "Asia/Bangkok" }), now);
+    expect(uncheckedCount(d)).toBe(1);
+    d = addSet(d, U(10), { id: U(21), values: EMPTY_SET_VALUES }, now).draft!;
+    d = addExercise(d, { id: U(11), exercise_id: U(98), exercise_name: "Row", exercise_name_th: null, track_type: "weight_reps", load_mode: "external" }, now).draft!;
+    d = addSet(d, U(11), { id: U(30), values: EMPTY_SET_VALUES, set_kind: "warmup" }, now).draft!;
+    expect(uncheckedCount(d)).toBe(3);
+    d = checkSet(d, U(10), U(20), now + 1000).draft!;
+    expect(uncheckedCount(d)).toBe(2);
+    const f = finishSession(d, now + 5000);
+    expect(f.draft).toBeNull();
+    expect(f.writes.map((x) => `${x.entity}:${x.action}`)).toEqual(["workout_session:upsert"]);
+    expect(uncheckedCount(newSessionDraft({ id: U(1), placeId: U(2), placeName: "ยิม", now }))).toBe(0);
   });
 });

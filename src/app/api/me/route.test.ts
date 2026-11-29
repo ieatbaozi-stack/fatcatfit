@@ -151,8 +151,8 @@ describe("GET /api/me", () => {
     expect(rows.map((r) => r.noticeVersion).sort()).toEqual(["2000-01-01", PRIVACY_NOTICE_VERSION].sort());
   });
 
-  it("เวอร์ชันประกาศเป็นวันที่ 2026-11-20 (R1.5 ทาง ก.)", () => {
-    expect(PRIVACY_NOTICE_VERSION).toBe("2026-11-20");
+  it("เวอร์ชันประกาศเป็นวันที่ 2026-11-29 (CR6 L1)", () => {
+    expect(PRIVACY_NOTICE_VERSION).toBe("2026-11-29");
   });
 });
 

@@ -59,6 +59,7 @@ function hasPendingReference(ops: OutboxOp[], entity: OutboxEntity, id: string):
     return ops.some(
       (op) =>
         (op.entity === "session_exercise" && op.action === "upsert" && op.data?.exercise_id === id) ||
+        (op.entity === "user_exercise_pref" && op.action === "upsert" && op.data?.exercise_id === id) ||
         (op.entity === "exercise" && op.id !== id && op.action === "upsert" && op.data?.parent_exercise_id === id),
     );
   }

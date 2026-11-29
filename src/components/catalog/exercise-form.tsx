@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { addExerciseChange, mutateSession } from "@/components/log/session-logic";
-import { unitsFromProfile } from "@/components/log/set-logic";
 import { useHideTabs } from "@/components/nav/tabs-visibility";
 import { useLocalView } from "@/components/sync/use-offline";
 import { Button, TextButton } from "@/components/ui/button";
@@ -242,8 +241,7 @@ function FormBody({ base, initial, mine, addToSession, duplicated }: BodyProps) 
     if (!(await write({ ...toPushData(values), archived_at: base?.archived_at ?? null }, "save"))) return;
     if (addToSession && values.track) {
       // สร้างจากหน้าจด: เพิ่มท่าใหม่เข้าเซสชันที่เล่นอยู่ แล้วกลับหน้าจด
-      const units = unitsFromProfile(view.snapshot?.profile);
-      await mutateSession((d, now) => addExerciseChange(d, { id, name: values.name.trim(), name_th: null, track_type: values.track as string, load_mode: showsLoadMode(values.track) ? values.loadMode : "external" }, undefined, units, now)?.change ?? null);
+      await mutateSession((d, now) => addExerciseChange(d, { id, name: values.name.trim(), name_th: null, track_type: values.track as string, load_mode: showsLoadMode(values.track) ? values.loadMode : "external" }, now)?.change ?? null);
       router.replace("/log");
       return;
     }

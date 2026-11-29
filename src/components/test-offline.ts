@@ -29,6 +29,7 @@ export const snapshotOf = (over: Partial<BootstrapResponse> = {}): BootstrapResp
   active_sessions: [],
   recent_sessions: [],
   exercise_summaries: [],
+  exercise_prefs: [],
   catalog_version: "1",
   server_time: AT,
   ...over,
