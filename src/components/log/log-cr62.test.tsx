@@ -70,9 +70,9 @@ describe("StartButton (P3)", () => {
 
   it("ข้อมูลสถานที่ยังไม่พร้อม = ปุ่มกดไม่ได้ และมีหน้ารอบล็อกจอ", () => {
     m.store.status = "loading";
-    const { container } = renderWithIntl(<StartButton />);
+    renderWithIntl(<StartButton />);
     expect((screen.getByRole("button", { name: "เริ่ม" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(container.querySelector("[data-loading-screen]")).not.toBeNull();
+    expect(document.querySelector("[data-loading-screen]")).not.toBeNull();
   });
 });
 

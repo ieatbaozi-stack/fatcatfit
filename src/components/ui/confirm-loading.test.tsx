@@ -78,8 +78,8 @@ describe("LoadingScreen (P1)", () => {
   );
 
   it("ก่อน 200 ms ไม่เห็นแมวแต่บล็อกการแตะ · ครบ 200 ms เห็นแมววิ่งกลางจอ + กำลังโหลด…", () => {
-    const { container, rerender } = render(wrap(<LoadingScreen active />));
-    expect(container.querySelector('[data-loading-screen="pending"]')).not.toBeNull();
+    const { rerender } = render(wrap(<LoadingScreen active />));
+    expect(document.querySelector('[data-loading-screen="pending"]')).not.toBeNull();
     expect(screen.queryByRole("status")).toBeNull();
     tick(LOADING_SHOW_AFTER_MS - 1);
     expect(screen.queryByRole("status")).toBeNull();
@@ -94,29 +94,29 @@ describe("LoadingScreen (P1)", () => {
   });
 
   it("โหลดเร็วกว่า 200 ms = ไม่เคยเห็นแมว (ไม่กะพริบ)", () => {
-    const { container, rerender } = render(wrap(<LoadingScreen active />));
+    const { rerender } = render(wrap(<LoadingScreen active />));
     tick(100);
     rerender(wrap(<LoadingScreen active={false} />));
     tick(1000);
     expect(screen.queryByRole("status")).toBeNull();
-    expect(container.querySelector("[data-loading-screen]")).toBeNull();
+    expect(document.querySelector("[data-loading-screen]")).toBeNull();
   });
 
   it("แสดงแล้วอยู่อย่างน้อย 400 ms แม้ข้อมูลพร้อมแล้ว", () => {
-    const { container, rerender } = render(wrap(<LoadingScreen active />));
+    const { rerender } = render(wrap(<LoadingScreen active />));
     tick(LOADING_SHOW_AFTER_MS + 10);
     expect(screen.getByRole("status")).toBeTruthy();
     rerender(wrap(<LoadingScreen active={false} />));
-    expect(container.querySelector("[data-loading-screen]")).not.toBeNull();
+    expect(document.querySelector("[data-loading-screen]")).not.toBeNull();
     tick(LOADING_MIN_SHOWN_MS - 20);
-    expect(container.querySelector("[data-loading-screen]")).not.toBeNull();
+    expect(document.querySelector("[data-loading-screen]")).not.toBeNull();
     tick(30);
-    expect(container.querySelector("[data-loading-screen]")).toBeNull();
+    expect(document.querySelector("[data-loading-screen]")).toBeNull();
   });
 
   it("ไม่ active ตั้งแต่แรก (ออฟไลน์ที่มีข้อมูลในเครื่อง) = ไม่มีหน้ารอเลย", () => {
-    const { container } = renderWithIntl(<LoadingScreen active={false} />);
-    expect(container.querySelector("[data-loading-screen]")).toBeNull();
+    renderWithIntl(<LoadingScreen active={false} />);
+    expect(document.querySelector("[data-loading-screen]")).toBeNull();
   });
 
   it("เกิน 10 วิ = ข้อความ + ปุ่มลองใหม่ · กดลองใหม่เรียก onRetry", () => {
@@ -129,6 +129,28 @@ describe("LoadingScreen (P1)", () => {
     fireEvent.click(screen.getByRole("button", { name: "ลองใหม่" }));
     expect(retry).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("เนื้อหาข้างหลัง inert + aria-busy ตั้งแต่ 200 ms แรก และปลดเมื่อหน้ารอหาย · ปุ่มข้างหลังโฟกัสไม่ได้", () => {
+    document.body.innerHTML = '<main id="main"><div id="page"><button id="behind">behind</button></div><nav><a href="#x" id="tab">tab</a></nav></main>';
+    const main = document.getElementById("main")!;
+    const { rerender } = render(wrap(<LoadingScreen active />));
+    expect(main.hasAttribute("inert")).toBe(true);
+    expect(main.getAttribute("aria-busy")).toBe("true");
+    tick(LOADING_SHOW_AFTER_MS + LOADING_MIN_SHOWN_MS + 50);
+    expect(main.hasAttribute("inert")).toBe(true);
+    rerender(wrap(<LoadingScreen active={false} />));
+    tick(LOADING_MIN_SHOWN_MS + 10);
+    expect(main.hasAttribute("inert")).toBe(false);
+    expect(main.hasAttribute("aria-busy")).toBe(false);
+  });
+
+  it("ล้มแบบ leaveTabs: เนื้อหา inert แต่แถบแท็บยังใช้ได้", () => {
+    document.body.innerHTML = '<main id="main"><div id="page"><button>behind</button></div><nav id="tabs"><a href="#x">tab</a></nav></main>';
+    render(wrap(<LoadingScreen active={false} failed leaveTabs />));
+    expect(document.getElementById("page")!.hasAttribute("inert")).toBe(true);
+    expect(document.getElementById("tabs")!.hasAttribute("inert")).toBe(false);
+    expect(document.getElementById("main")!.hasAttribute("inert")).toBe(false);
   });
 
   it("ล้ม = แมว confused · ออฟไลน์ไม่มีข้อมูล = แมว offline", () => {

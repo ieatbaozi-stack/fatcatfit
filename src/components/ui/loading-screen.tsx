@@ -5,11 +5,49 @@
 // - เกิน 10 วิ หรือโหลดล้ม → ข้อความ + ปุ่มลองใหม่ (ไม่ค้างแมวไปตลอด)
 // - ออฟไลน์ที่มีข้อมูลในเครื่อง = ผู้เรียกส่ง active=false ตั้งแต่แรก จึงไม่ติดหน้ารอ
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
 import { Cat } from "@/components/doodle";
 import { Button } from "./button";
 import { cx } from "./cx";
+
+/** นับจำนวนหน้ารอที่กำลังกั้นแต่ละ element (หลายหน้ารอพร้อมกันไม่ปลด inert ของกันและกัน) */
+const inertCount = new WeakMap<Element, number>();
+
+function setInert(el: Element, on: boolean) {
+  const n = (inertCount.get(el) ?? 0) + (on ? 1 : -1);
+  inertCount.set(el, Math.max(0, n));
+  if (on && n === 1) {
+    el.setAttribute("inert", "");
+    el.setAttribute("aria-busy", "true");
+  } else if (!on && n <= 0) {
+    el.removeAttribute("inert");
+    el.removeAttribute("aria-busy");
+  }
+}
+
+/** เนื้อหาหลังหน้ารอ (#main) ห้ามรับโฟกัส/screen reader · keep = เว้นองค์ประกอบนี้ไว้ (แถบแท็บตอนล้ม) */
+function useInertBehind(on: boolean, keepTabs: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    const main = document.getElementById("main");
+    if (!main) return;
+    const targets: Element[] = [];
+    const keep = keepTabs ? main.querySelector("nav") : null;
+    if (!keep) targets.push(main);
+    else {
+      // inert พี่น้องของ nav ทุกชั้นจนถึง main (nav เองยังใช้ได้)
+      for (let node: Element = keep; node !== main && node.parentElement; node = node.parentElement) {
+        for (const sib of Array.from(node.parentElement.children)) if (sib !== node) targets.push(sib);
+      }
+    }
+    targets.forEach((el) => setInert(el, true));
+    return () => targets.forEach((el) => setInert(el, false));
+  }, [on, keepTabs]);
+}
+
+const subscribe = () => () => {};
 
 export const LOADING_SHOW_AFTER_MS = 200;
 export const LOADING_MIN_SHOWN_MS = 400;
@@ -83,21 +121,24 @@ export function LoadingScreen({
     [],
   );
 
+  const mounted = useSyncExternalStore(subscribe, () => true, () => false);
   const error = failed || (active && timedOut);
   const visible = error || (shown && (active || hold));
-  if (!visible && !active) return null;
+  useInertBehind(mounted && (visible || active), error && leaveTabs);
+  if (!mounted || (!visible && !active)) return null;
+  const portal = (node: ReactNode) => createPortal(node, document.body);
 
-  // 200 ms แรก: บล็อกการแตะแบบโปร่งใส (ยังไม่เห็นแมว)
+  // 200 ms แรก: บล็อกการแตะแบบโปร่งใส (ยังไม่เห็นแมว) · เนื้อหาข้างหลัง inert อยู่แล้ว
   if (!visible)
-    return (
+    return portal(
       <div
         aria-hidden="true"
         data-loading-screen="pending"
         className="fixed inset-0 z-50"
-      />
+      />,
     );
 
-  return (
+  return portal(
     <div
       data-loading-screen={error ? "error" : "loading"}
       role={error ? "alert" : "status"}
@@ -134,6 +175,6 @@ export function LoadingScreen({
           <p className="text-body">{t("loadingScreen")}</p>
         </>
       )}
-    </div>
+    </div>,
   );
 }
