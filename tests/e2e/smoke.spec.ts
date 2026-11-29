@@ -9,6 +9,12 @@ import { collectErrors, expectNoHorizontalOverflow, msg, PAGES, TABS, TOKENS } f
 const bodyBg = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 const nav = (page: Page) => page.getByRole("navigation", { name: msg("th", "nav.label") });
 
+/** CR6.2 P1: ระหว่างรอข้อมูล หน้ารอโหลดทับจอและ #main เป็น inert (Tab ไม่ถึงโดยตั้งใจ) → รอให้พร้อมก่อนไล่ Tab */
+async function waitAppReady(page: Page) {
+  await expect(page.locator("[data-loading-screen]")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator("#main")).not.toHaveAttribute("inert", "");
+}
+
 test.describe("smoke", () => {
   test("เปิดแอปแล้วสลับครบ 4 แท็บ โดยไม่มี error และไม่ล้นจอ", async ({ page }) => {
     const errors = collectErrors(page);
@@ -116,6 +122,7 @@ test.describe("smoke", () => {
   test("คีย์บอร์ดอย่างเดียว: Tab ไปถึงทุกปุ่ม/ลิงก์ และทุกอันมีกรอบ focus", async ({ page }) => {
     for (const path of PAGES) {
       await page.goto(path);
+      await waitAppReady(page);
       const expected = await page.evaluate(() => {
         const els = Array.from(
           document.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex='-1'])"),
@@ -147,6 +154,7 @@ test.describe("smoke", () => {
 
   test("คีย์บอร์ดอย่างเดียว: ลิงก์ข้ามไปเนื้อหา · เปลี่ยนแท็บด้วย Enter · สลับโหมดด้วย Space", async ({ page }) => {
     await page.goto("/");
+    await waitAppReady(page);
     await page.keyboard.press("Tab");
     const skip = page.getByRole("link", { name: msg("th", "a11y.skipToContent"), exact: true });
     await expect(skip).toBeFocused();

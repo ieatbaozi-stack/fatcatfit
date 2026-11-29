@@ -59,3 +59,37 @@ export const tickN = (scope: Page | Locator, l: L, n: string | number) =>
 
 /** ✓ ของแถวลำดับ i (0 = บนสุด) ในท่า */
 export const tickAt = (sec: Locator, i: number) => sec.locator("[data-set-wrap]").nth(i).locator("button[aria-pressed]");
+
+// ---------------- CR6.2: กล่องยืนยัน (P3 P6 P7 P12) · ปุ่มจบท้ายรายการ ----------------
+
+/** กล่องยืนยันชิ้นกลาง (แผ่นล่าง role=dialog) */
+export const confirmBox = (page: Page) => page.getByRole("dialog");
+
+/** แตะ "เริ่ม" → กล่องยืนยัน → "เริ่มเลย" → หน้าจด (P3) */
+export async function startSession(page: Page, l: L) {
+  await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+  await confirmBox(page).getByRole("button", { name: msg(l, "log.startConfirm.ok"), exact: true }).click();
+  await expect(page).toHaveURL(/\/log$/);
+}
+
+/** ปุ่ม "จบการฝึก" ท้ายรายการ (P7) */
+export const finishBtn = (page: Page, l: L) => page.getByRole("button", { name: msg(l, "log.finishWorkout"), exact: true });
+
+/** จบการฝึก: แตะปุ่มท้ายรายการ → ยืนยัน "จบการฝึก" ในกล่อง */
+export async function finishAndConfirm(page: Page, l: L) {
+  await finishBtn(page, l).click();
+  await confirmBox(page).getByRole("button", { name: msg(l, "log.finishConfirm.ok"), exact: true }).click();
+}
+
+/** ถอนติ๊ก (P6): แตะ ✓ ของแถวที่ติ๊กล่าสุด → ยืนยัน "เอาติ๊กออก" */
+export async function untick(page: Page, l: L, tickBtn: Locator) {
+  await tickBtn.click();
+  await confirmBox(page).getByRole("button", { name: msg(l, "log.untickConfirm.ok"), exact: true }).click();
+  await expect(tickBtn).toHaveAttribute("aria-pressed", "false");
+}
+
+/** ข้ามพัก (P12): แตะ "ข้าม" → ยืนยัน "ข้าม" */
+export async function skipRest(page: Page, l: L) {
+  await page.locator("[data-rest-skip]").click();
+  await confirmBox(page).getByRole("button", { name: msg(l, "log.rest.skipConfirm.ok"), exact: true }).click();
+}

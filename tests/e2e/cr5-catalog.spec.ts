@@ -12,7 +12,7 @@ import {
   waitForServiceWorker,
 } from "./helpers";
 import { applySession, residue, signUp, sql, userIdOf, type TestUser } from "./support/auth";
-import { cell, enterValue, tickN } from "./support/log-pad";
+import { cell, enterValue, finishAndConfirm, startSession, tickN } from "./support/log-pad";
 import { audit, contrast } from "./support/design-audit";
 
 // CR5 คลังท่าอัปเกรด + Soft Delete มาตรฐานเดียว (CR5_CATALOG_UPGRADE_CONTRACT.md เกณฑ์ 4–9)
@@ -236,7 +236,7 @@ test.describe("CR5 เกณฑ์ 5 · Quick-Create 3 ช่อง (ออน�
     await installOffline(page, id);
 
     // 1) ออนไลน์: เริ่มเล่น → ค้นชื่อเครื่องเฉพาะยิม → + สร้างท่าใหม่ → กรอก 3 ช่อง → เพิ่มเข้าเซสชันทันที
-    await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+    await startSession(page, l);
     await expect(page).toHaveURL(/\/log$/);
     const picker = page.getByRole("dialog");
     const machineQuery = "Booty Builder V8";
@@ -308,7 +308,7 @@ test.describe("CR5 เกณฑ์ 5 · Quick-Create 3 ช่อง (ออน�
 test.describe("CR5 เกณฑ์ 6 · Auto-Swap ท่าทดแทน (ออฟไลน์ 100%)", () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "mobile", "จอมือถือ 360px"));
 
-  test("Case A (0 เซ็ต) = แทนที่ในตำแหน่งเดิม · Case B (≥ 1 เซ็ต) = คงท่าเดิมและเพิ่มต่อท้าย (ออฟไลน์)", async ({ page, context, baseURL }) => {
+  test("Case A (0 เซ็ต) = แทนที่ในตำแหน่งเดิม · Case B (≥ 1 เซ็ต) = CR6.2 P5 ไม่มีเมนูสลับ ท่าเดิมและเซ็ตคงอยู่ (ออฟไลน์)", async ({ page, context, baseURL }) => {
     const l: L = "th";
     const { u, id } = await asUser(page, baseURL!, l, "dark");
     await ensurePlace(u);
@@ -316,7 +316,7 @@ test.describe("CR5 เกณฑ์ 6 · Auto-Swap ท่าทดแทน (อ�
 
     // ตัดเน็ต 100%
     await context.setOffline(true);
-    await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+    await startSession(page, l);
     const picker = page.getByRole("dialog");
     await picker.getByRole("searchbox").fill("v-squat");
     await picker.getByRole("button", { name: /Squat \(V-Squat Machine\)|วีสควอท/ }).first().click();
@@ -340,32 +340,30 @@ test.describe("CR5 เกณฑ์ 6 · Auto-Swap ท่าทดแทน (อ�
     await expect(page.getByText(/Squat \(V-Squat Machine\)|วีสควอท \(เครื่อง\)/)).toHaveCount(0);
     await expect(page.getByText(/Hack Squat \(Machine\)|แฮคสควอท \(เครื่อง\)/).first()).toBeVisible();
 
-    // Case B: ≥ 1 completed set → ติ๊ก 1 เซ็ต → สลับท่าทดแทน → คงท่าเดิม + เพิ่มท่าทดแทนต่อท้าย
+    // Case B: ≥ 1 completed set → CR6.2 P5 (boss อนุมัติ 2026-11-30): เมนู ⋮ ไม่มี "สลับท่าทดแทน" + บอกเหตุผล → ท่าเดิมและเซ็ตที่ติ๊กคงอยู่
     await enter(page, l, "weight", "80");
     await enter(page, l, "reps", "10");
     await tick(page, l, 1).click();
     await expect(page.getByRole("button", { name: msg(l, "log.tick").replace("{n}", "1"), pressed: true })).toBeVisible();
 
     await menuOf("Hack Squat \\(Machine\\)|แฮคสควอท \\(เครื่อง\\)").click();
-    await page.getByRole("button", { name: msg(l, "log.swap.action") }).click();
-    const swapPicker2 = page.getByRole("dialog", { name: msg(l, "log.swap.title") });
-    const simSection2 = swapPicker2.locator("section[aria-labelledby=similar-heading]");
-    await simSection2.getByRole("button", { name: /Leg Press|เลกเพรส|Hack Squat \(Reverse\)|รีเวิร์สแฮคสควอท/ }).first().click();
-
-    await expect(page.getByRole("status").filter({ hasText: msg(l, "log.swap.appended") })).toBeVisible();
-    // ท่าเดิมยังอยู่พร้อมเซ็ตที่ติ๊ก 1 เซ็ต และท่าใหม่ต่อท้าย (CR6: ทุกท่ากางพร้อมกัน · D1)
+    const menu2 = page.getByRole("dialog");
+    await expect(menu2.getByRole("button", { name: msg(l, "log.swap.action") })).toHaveCount(0);
+    await expect(menu2).toContainText(msg(l, "log.swap.lockedHint"));
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // ท่าเดิมยังอยู่พร้อมเซ็ตที่ติ๊ก 1 เซ็ต (ไม่ถูกแทนที่)
     const kept = page.getByRole("region", { name: /^(Hack Squat \(Machine\)|แฮคสควอท \(เครื่อง\))$/ });
     await expect(kept).toBeVisible();
-    await expect(kept.getByRole("button", { name: msg(l, "log.tick").replace("{n}", "1"), pressed: true })).toHaveCount(1);
-    await expect(page.locator('[id^="ex-"]')).toHaveCount(2);
+    await expect(kept.locator("button[aria-pressed=true]")).toHaveCount(1);
+    await expect(page.locator('[id^="ex-"]')).toHaveCount(1);
     await expect(page.locator('[id^="ex-"]').first().getByRole("region")).toHaveAccessibleName(/^(Hack Squat \(Machine\)|แฮคสควอท \(เครื่อง\))$/);
 
     // กลับมาออนไลน์ → sync ครบ 1 ท่าที่เล่น + 1 เซ็ต (ไม่ส่งท่าที่ถูกแทนที่)
     await context.setOffline(false);
     await expect(page.getByText(msg(l, "sync.bar.done"))).toBeVisible({ timeout: 25_000 });
-    await page.getByRole("button", { name: msg(l, "log.finish"), exact: true }).click();
-    // ท่าทดแทนมีแถวที่ยังไม่ติ๊ก → dialog ถามตัดออก (CR6 Auto-Discard)
-    await page.getByRole("button", { name: msg(l, "log.finishDlg.dropAndFinish"), exact: true }).click();
+    // CR6.2 P7: จบต้องยืนยันทุกครั้ง
+    await finishAndConfirm(page, l);
     await expect(page.getByText(msg(l, "log.summary.title"))).toBeVisible();
     await u.api.dispose();
   });
@@ -471,7 +469,7 @@ test.describe("CR5 เกณฑ์ 7 · Soft Delete มาตรฐานเด�
     await expect(page.getByRole("dialog").getByRole("button", { name: /ท่าเฉพาะเครื่องยิม/ })).toHaveCount(0);
     await page.getByRole("dialog").getByRole("button", { name: msg(l, "log.picker.close") }).click();
 
-    await page.getByRole("button", { name: msg(l, "log.finish"), exact: true }).click();
+    await finishAndConfirm(page, l); // CR6.2 P7: จบต้องยืนยันทุกครั้ง
     await expect(page.getByText(msg(l, "log.summary.title"))).toBeVisible();
     await expect(page.getByText(msg(l, "exercise.deletedBadge")).first()).toBeVisible();
     await page.getByRole("button", { name: msg(l, "log.summary.done") }).click();
@@ -513,7 +511,7 @@ test.describe("CR5 เกณฑ์ 8 · MuscleMap + Studio Minimal 360px Light/D
 
         // 3) /log Picker + Quick-Create 3-field Sheet
         await page.goto("/");
-        await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+        await startSession(page, l);
         await expect(page.getByRole("dialog")).toBeVisible();
         await page.getByRole("dialog").getByRole("searchbox").fill("CR5 Audit Machine");
         await expectDesignCR5(page, l, theme, "log-picker-nomatch");
