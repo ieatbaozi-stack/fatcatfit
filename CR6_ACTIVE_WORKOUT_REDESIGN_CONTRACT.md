@@ -1,6 +1,6 @@
 # CR6_ACTIVE_WORKOUT_REDESIGN_CONTRACT.md
 
-> ร่าง 1 · 2026-11-29 · ผู้เขียน: Lead · สถานะ: **ปิดแล้ว (`v0.8.0` · PR #27 merged 2026-11-29)** · รอ boss ทดสอบบน production (ยังไม่ได้ทดสอบ) (boss อนุมัติ D0–D9 ตามข้อเสนอทั้งหมด 2026-11-29)
+> ร่าง 1 · 2026-11-29 · ผู้เขียน: Lead · สถานะ: **ปิดแล้ว (`v0.8.0` · PR #27 merged 2026-11-29)** · **boss ทดสอบบน iPhone แล้ว 2026-11-29: ไม่ผ่าน** (จอดีดขณะกรอก · ติ๊ก ✓ ข้ามเซ็ตได้ · ส่วนหัวไม่คงที่และจมใต้แถบสถานะเมื่อเปิดจากหน้าจอโฮม) → รอบแก้ CR6.1 (boss อนุมัติ D0–D9 ตามข้อเสนอทั้งหมด 2026-11-29)
 > อ้างอิง: [PRD](docs/prd/PRD.md) E3 · [ADR 0003](docs/adr/0003-data-model.md) · [ADR 0004](docs/adr/0004-offline-sync.md) · [DESIGN](docs/design/DESIGN.md) · [UX](docs/design/UX.md) · [R3 contract](R3_LOGGING_CONTRACT.md) (D1, D2, D6) · [CR5 contract](CR5_CATALOG_UPGRADE_CONTRACT.md) (D4, D6, D7) · [PROCESS](PROCESS.md) · [TEAM](TEAM.md)
 > สเปกต้นทางของ boss: ไฟล์ `ux_ui_redesign_spec_prompt_fatcatfit.md` (อยู่นอก repo · ไม่ commit) — contract นี้สรุปเฉพาะสิ่งที่ทำจริง
 > branch: `cr6-active-workout` · รุ่นเมื่อปิดรอบ: **`v0.8.0`** (minor) · ต้องเสร็จก่อน: CR5 ✅ (`v0.7.0`) · รอบถัดไป: R3b ประวัติ + แก้ย้อนหลัง + ตั้งค่า (`v0.9.0`)
@@ -144,7 +144,7 @@
 
 ## สถานะ (Lead อัปเดตระหว่างรอบ)
 
-draft → boss อนุมัติ D0–D9 (2026-11-29) → กำลังทำ → ตรวจ → รอ merge → **ปิด (2026-11-29 · `v0.8.0` · PR #27 · merge `54af1cc`)** · รอ boss ทดสอบบน production ตาม "การทดสอบของ boss" (ยังไม่ได้ทดสอบ)
+draft → boss อนุมัติ D0–D9 (2026-11-29) → กำลังทำ → ตรวจ → รอ merge → **ปิด (2026-11-29 · `v0.8.0` · PR #27 · merge `54af1cc`)** · **boss ทดสอบบน iPhone แล้ว 2026-11-29: ไม่ผ่าน** (จอดีดขณะกรอก · ติ๊ก ✓ ข้ามเซ็ตได้ · ส่วนหัวไม่คงที่และจมใต้แถบสถานะเมื่อเปิดจากหน้าจอโฮม) → รอบแก้ CR6.1
 
 ## บันทึกระหว่างรอบ
 

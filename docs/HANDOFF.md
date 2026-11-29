@@ -5,7 +5,7 @@
 ## สถานะตอนนี้ (Lead อัปเดตเมื่อสถานะเปลี่ยน)
 
 - รุ่นล่าสุดบน production: **v0.8.0** (CR6 หน้าจด Active Workout + หน่วย `kg`/`lb` รายท่า · PR #27 merged 2026-11-29 · tag + Release `v0.8.0` (Latest) · migration `0007` รันตอน deploy · contract: [CR6_ACTIVE_WORKOUT_REDESIGN_CONTRACT.md](../CR6_ACTIVE_WORKOUT_REDESIGN_CONTRACT.md))
-- **รอ boss ทดสอบ v0.8.0 บน production** (ตาม "การทดสอบของ boss" ใน contract · ยังไม่ได้ทดสอบ)
+- **boss ทดสอบบน iPhone แล้ว 2026-11-29: ไม่ผ่าน** (จอดีดขณะกรอก · ติ๊ก ✓ ข้ามเซ็ตได้ · ส่วนหัวไม่คงที่และจมใต้แถบสถานะเมื่อเปิดจากหน้าจอโฮม) → รอบแก้ CR6.1 · ระหว่าง CR6.1 ห้ามแตะหน้าจด `/log` และส่วนหัว/แท็บ (`src/components/nav/**`, `src/app/(app)/**`)
 - ก่อนหน้า: v0.7.0 (CR5 · PR #26 merged 2026-11-28) · v0.6.0 (R3a · PR #24)
 - ถัดไป: **R3b (`v0.9.0`)** แท็บประวัติ + แก้ย้อนหลัง + ตั้งค่าหน่วย/เวลาพัก (ยังไม่มี contract) → **R4 (`v0.10.0`)** เทมเพลต + ร่างกาย → **R5 (`v0.11.0`)** ความคืบหน้า → **R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
 - Thin wrappers ของ Antigravity subagents อยู่ที่ `.agents/agents/*.md` และตาราง routing อยู่ที่ [.agents/MODEL_ROUTING.md](../.agents/MODEL_ROUTING.md)
