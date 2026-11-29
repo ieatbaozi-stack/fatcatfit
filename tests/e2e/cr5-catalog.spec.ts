@@ -12,6 +12,7 @@ import {
   waitForServiceWorker,
 } from "./helpers";
 import { applySession, residue, signUp, sql, userIdOf, type TestUser } from "./support/auth";
+import { cell, enterValue, tickN } from "./support/log-pad";
 import { audit, contrast } from "./support/design-audit";
 
 // CR5 คลังท่าอัปเกรด + Soft Delete มาตรฐานเดียว (CR5_CATALOG_UPGRADE_CONTRACT.md เกณฑ์ 4–9)
@@ -101,15 +102,12 @@ async function installOffline(page: Page, userId: string) {
   await waitLocalReady(page, userId);
 }
 
-const tick = (page: Page, l: L, n: string | number) => page.getByRole("button", { name: msg(l, "log.tick").replace("{n}", String(n)), exact: true });
+// CR6.1: ✓ ทุกสถานะของแถวป้าย n · ช่องตัวเลขเป็นปุ่ม + แป้นของแอป (support/log-pad.ts)
+const tick = (page: Page, l: L, n: string | number) => tickN(page, l, n);
 
-/** CR6: พิมพ์ลงช่องในแถวโดยตรง (Inline matrix · เซฟทุก onChange) → ⌄ ซ่อนแป้นพิมพ์ */
+/** CR6.1: แตะช่องในแถว → กดเลขบนแป้นของแอป → ⌄ ซ่อน (เก็บค่า) */
 async function enter(page: Page, l: L, field: string, value: string) {
-  const head = msg(l, `log.field.${field}`);
-  const input = page.getByRole("textbox", { name: new RegExp(`^${head.replace(/[+−%]/g, "\\$&")}`) }).last();
-  await input.click();
-  await input.fill(value);
-  await page.getByRole("button", { name: msg(l, "log.kb.hide"), exact: true }).click();
+  await enterValue(page, l, cell(page, l, field).last(), value);
 }
 
 async function expectDesignCR5(page: Page, l: L, theme: Theme, where: string, opts: { allowOneOrange?: boolean } = {}) {

@@ -4,6 +4,7 @@ import { expect, test } from "./fixtures";
 import { expectNoHorizontalOverflow, msg, presetTheme, setLocale, TOKENS, waitForAuthReady, waitForCachedPages, waitForServiceWorker } from "./helpers";
 import { applySession, signUp, sql, userIdOf, type TestUser } from "./support/auth";
 import { audit, contrast } from "./support/design-audit";
+import { cell, enterValue, hidePad, padKey, tickAt, tickN } from "./support/log-pad";
 
 // CR6 Active Workout ใหม่ (CR6_ACTIVE_WORKOUT_REDESIGN_CONTRACT.md เกณฑ์ 3–7, 9–11, 13 ส่วน e2e · UX 15) — qa-test
 // จอมือถือ 360 px · ผู้ใช้สร้างใหม่ต่อเทสต์ · ชื่อสมมติ · ข้อความอ่านจาก messages/*.json
@@ -129,16 +130,16 @@ async function serverSets(userId: string) {
 // ---------------- ตัวช่วยของจอใหม่ ----------------
 
 const region = (page: Page, name: string) => page.getByRole("region", { name: new RegExp(`^${esc(name)}$`) });
-const tick = (scope: Page | Locator, l: L, n: string | number) => scope.getByRole("button", { name: msg(l, "log.tick").replace("{n}", String(n)), exact: true });
-const input = (scope: Page | Locator, l: L, field: string) => scope.getByRole("textbox", { name: new RegExp(`^${esc(msg(l, `log.field.${field}`))}`) });
+// CR6.1: ✓ ทุกสถานะของแถวป้าย n (ติ๊กได้/ติ๊กล่าสุด/ติ๊กแล้ว) · ช่องตัวเลขเป็นปุ่ม + แป้นของแอป (support/log-pad.ts)
+const tick = (scope: Page | Locator, l: L, n: string | number) => tickN(scope, l, n);
+const input = (scope: Page | Locator, l: L, field: string) => cell(scope, l, field);
 const badge = (scope: Page | Locator) => scope.getByRole("button", { name: /\. Tap to change type or delete\.$|· แตะเพื่อเปลี่ยนประเภทหรือลบ$/ });
-const hideKb = (page: Page, l: L) => page.getByRole("button", { name: msg(l, "log.kb.hide"), exact: true }).click();
+const hideKb = (page: Page, l: L) => hidePad(page, l);
 const finishBtn = (page: Page, l: L) => page.getByRole("button", { name: msg(l, "log.finish"), exact: true });
+const padState = (page: Page) => page.locator("[data-num-pad]");
 
 async function type(page: Page, l: L, loc: Locator, value: string) {
-  await loc.click();
-  await loc.fill(value);
-  await hideKb(page, l);
+  await enterValue(page, l, loc, value);
 }
 
 async function startWith(page: Page, l: L, names: string[]) {
@@ -188,7 +189,7 @@ const pinned = (loc: Locator) =>
 test.describe("CR6 โครงจอ · ปุ่มไม่ลอย (เกณฑ์ 3) · matrix 6 ชนิด (เกณฑ์ 4)", () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "mobile", "จอมือถือ"));
 
-  test("จบอยู่แถบบนติดจอ · + เพิ่มเซ็ต/+ เพิ่มท่า/ยกเลิกการฝึก ไม่ fixed/sticky · คีย์บอร์ดเปิด (viewport 500) แถวที่พิมพ์ + แถบช่วยอยู่ในจอ", async ({ page, baseURL }) => {
+  test("จบอยู่แถบบนติดจอ · + เพิ่มเซ็ต/+ เพิ่มท่า/ยกเลิกการฝึก ไม่ fixed/sticky · แป้นเปิด (จอเตี้ย 500) แถวที่แตะอยู่เหนือแป้น", async ({ page, baseURL }) => {
     const l: L = "en";
     const { u, id } = await asUser(page, baseURL!, l);
     await ensurePlace(u);
@@ -210,18 +211,17 @@ test.describe("CR6 โครงจอ · ปุ่มไม่ลอย (เก�
       expect(await pinned(b), (await b.textContent()) ?? "").toEqual([]);
     }
 
-    // คีย์บอร์ดเปิด: ลดความสูง viewport แล้วแตะช่องน้ำหนักของแถวล่างสุด
+    // CR6.1: จอเตี้ย (500) แตะช่องน้ำหนักของแถวล่างสุด → แป้นของแอปลอยทับด้านล่าง (fixed) · แถวที่แตะเลื่อนขึ้นพ้นแป้น
     await page.setViewportSize({ width: 360, height: 500 });
     const last = input(region(page, curl.name), l, "weight").last();
     await last.tap();
-    const bar = page.getByRole("toolbar", { name: msg(l, "log.kb.toolbar") });
-    await expect(bar).toBeVisible();
-    expect(await pinned(bar), "แถบช่วยกรอกอยู่ในการ์ด ไม่ลอย").toEqual([]);
-    await page.waitForTimeout(300);
+    await expect(padState(page)).toHaveAttribute("data-open", "1");
+    expect(await pinned(padState(page)), "แป้นลอยทับ (fixed) ไม่ดันเนื้อหา").toEqual([expect.stringContaining(":fixed")]);
+    await page.waitForTimeout(700);
     const ib = (await last.boundingBox())!;
-    const bb = (await bar.boundingBox())!;
-    expect(ib.y + ib.height, "ช่องที่พิมพ์อยู่เหนือขอบล่าง").toBeLessThanOrEqual(500);
-    expect(bb.y + bb.height, "แถบช่วยอยู่เหนือขอบล่าง").toBeLessThanOrEqual(500);
+    const bb = (await padState(page).boundingBox())!;
+    expect(ib.y + ib.height, "ช่องที่แตะอยู่เหนือขอบบนแป้น").toBeLessThanOrEqual(bb.y);
+    expect(bb.y + bb.height, "แป้นอยู่ในจอ").toBeLessThanOrEqual(500.5);
     const fb = (await finishBtn(page, l).boundingBox())!;
     expect(fb.y, "จบ ยังอยู่บนสุด").toBeLessThan(80);
     expect(fb.y).toBeGreaterThanOrEqual(0);
@@ -229,7 +229,7 @@ test.describe("CR6 โครงจอ · ปุ่มไม่ลอย (เก�
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
-  test("ครบ 6 track_type: คอลัมน์ตาม D3 · inputmode · ช่อง/✓ ≥ 44 · แถว ≥ 48 · ไม่มี modal", async ({ page, baseURL }) => {
+  test("ครบ 6 track_type: คอลัมน์ตาม D3 · ช่องเป็นปุ่ม (ไม่มี input) · ช่อง/✓ ≥ 44 · แถว ≥ 48 · ไม่มี modal", async ({ page, baseURL }) => {
     const l: L = "en";
     const { u, id } = await asUser(page, baseURL!, l);
     await ensurePlace(u);
@@ -246,6 +246,8 @@ test.describe("CR6 โครงจอ · ปุ่มไม่ลอย (เก�
     await waitLocalReady(page, id);
     await startWith(page, l, Object.values(ex).map((e) => e.name));
 
+    // CR6.1 K1: ไม่มีช่องพิมพ์ในตารางเซ็ต (เดิมตรวจ inputmode decimal/numeric ของ <input>)
+    expect(await page.locator("[data-set-wrap] input").count()).toBe(0);
     const expected: Record<string, { head: RegExp; fields: [string, "decimal" | "numeric"][]; play?: boolean }> = {
       weight_reps: { head: /^Set\s*Previous\s*KG\s*Reps/, fields: [["weight", "decimal"], ["reps", "numeric"]] },
       reps_only: { head: /^Set\s*Previous\s*Reps/, fields: [["reps", "numeric"]] },
@@ -263,8 +265,8 @@ test.describe("CR6 โครงจอ · ปุ่มไม่ลอย (เก�
       for (const [f, mode] of exp.fields) {
         const box = input(sec, l, f).first();
         await expect(box, `${track}.${f}`).toBeVisible();
-        await expect(box).toHaveAttribute("inputmode", mode);
-        await expect(box).toHaveAttribute("type", "text");
+        await expect(box, `${track}.${f} (${mode})`).toHaveAttribute("type", "button");
+        await expect(box).toHaveAttribute("aria-controls", "log-num-pad");
         const b = (await box.boundingBox())!;
         expect(b.height, `${track}.${f} height`).toBeGreaterThanOrEqual(44);
         expect(b.width, `${track}.${f} width`).toBeGreaterThanOrEqual(44);
@@ -274,8 +276,9 @@ test.describe("CR6 โครงจอ · ปุ่มไม่ลอย (เก�
       expect(Math.min(t.width, t.height), `${track} ✓`).toBeGreaterThanOrEqual(44);
       const row = (await sec.locator("[data-set-wrap] .grid").first().boundingBox())!;
       expect(row.height, `${track} row`).toBeGreaterThanOrEqual(48);
-      // แตะช่อง = กรอกในแถว ไม่มี modal
+      // แตะช่อง = แป้นของแอป ไม่มี modal
       await input(sec, l, exp.fields[0][0]).first().tap();
+      await expect(padState(page)).toHaveAttribute("data-open", "1");
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await hideKb(page, l);
     }
@@ -302,23 +305,28 @@ test.describe("CR6 1-Tap · คีย์บอร์ด · แถวตามค
     // แถวสร้างตามครั้งก่อน: จำนวน + ประเภทเท่าเดิม ยังไม่ติ๊ก (Lead ตัดสิน 2026-11-29)
     await expect.poll(() => labels(sec)).toEqual(["W", "1", "2"]);
     await expect(sec.getByRole("button", { pressed: true })).toHaveCount(0);
-    await expect(input(sec, l, "weight").nth(0)).toHaveAttribute("placeholder", "40");
-    await expect(input(sec, l, "weight").nth(1)).toHaveAttribute("placeholder", "60");
-    await expect(input(sec, l, "weight").nth(2)).toHaveAttribute("placeholder", "62.5");
+    // ตัวจาง (ค่าแนะนำ) แสดงในช่อง + อ่านออกเสียง "Suggested …"
+    for (const [i, v] of ["40", "60", "62.5"].entries()) {
+      await expect(input(sec, l, "weight").nth(i)).toHaveText(v);
+      await expect(input(sec, l, "weight").nth(i)).toHaveAccessibleName(new RegExp(`: ${esc(msg(l, "log.ghost").replace("{value}", v))}$`));
+    }
     await expect(sec.getByLabel(msg(l, "log.prev").replace("{value}", "60 × 8"))).toBeVisible();
     // ท่าไม่เคยเล่น = 1 แถวว่าง
     await expect.poll(() => labels(region(page, fresh.name))).toEqual(["1"]);
 
+    // CR6.1 T1: ติ๊กตามลำดับ W → 1 (ติ๊ก 1 ก่อน W ไม่ได้ ดู cr6-1-log-smooth.spec.ts)
+    await tick(sec, l, "W").click();
     await tick(sec, l, 1).click();
     await expect(tick(sec, l, 1)).toHaveAttribute("aria-pressed", "true");
     const focused = await page.evaluate(() => document.activeElement?.tagName);
     expect(focused, "ไม่มีช่องไหนได้โฟกัส (คีย์บอร์ดไม่เปิด)").not.toMatch(/INPUT|TEXTAREA/);
-    await expect(page.getByRole("toolbar", { name: msg(l, "log.kb.toolbar") })).toHaveCount(0);
+    await expect(padState(page), "แป้นไม่เปิด").toHaveAttribute("data-open", "0");
     // จับเวลาพักเริ่ม (ร่างมี rest) · การแสดงแถบพักติดล่างตรวจแยกในเทสต์ "ค้นท่าแล้วเลือก"
     await expect.poll(async () => ((await idbRead(page, id, "active_session")) as { rest: unknown } | null)?.rest ?? null).not.toBeNull();
-    await expect(page.locator("[data-rest-bar]:not([hidden])").or(page.getByRole("button", { name: /^Rest \d+:\d\d\. Tap to show the timer\.$/ })).first()).toBeVisible();
-    await expect(input(sec, l, "weight").nth(1)).toHaveValue("60");
-    await expect(input(sec, l, "reps").nth(1)).toHaveValue("8");
+    await expect(page.locator("[data-rest-bar]")).toBeVisible();
+    await expect(input(sec, l, "weight").nth(1)).toHaveText("60");
+    await expect(input(sec, l, "reps").nth(1)).toHaveText("8");
+    await expect(input(sec, l, "weight").nth(1)).toHaveAccessibleName(/: 60$/);
     await expect.poll(async () => (await serverSets(id)).filter((s) => s.ex === bench.id).map((s) => [s.weight_input, s.reps, s.set_kind]), { timeout: 20_000 }).toContainEqual([60, 8, "normal"]);
 
     // ไม่มีตัวจาง → ✓ กดไม่ได้ (aria-disabled) · แตะแล้วพาไปช่องบังคับ ไม่ติ๊ก
@@ -326,7 +334,8 @@ test.describe("CR6 1-Tap · คีย์บอร์ด · แถวตามค
     await expect(tick(f, l, 1)).toHaveAttribute("aria-disabled", "true");
     await tick(f, l, 1).click({ force: true }); // aria-disabled: ผู้ใช้แตะได้
     await expect(tick(f, l, 1)).toHaveAttribute("aria-pressed", "false");
-    await expect(input(f, l, "weight")).toBeFocused();
+    await expect(input(f, l, "weight"), "แป้นเปิดที่ช่องบังคับ").toHaveAttribute("aria-expanded", "true");
+    await expect(padState(page)).toHaveAttribute("data-open", "1");
   });
 
   test("ค้นชื่อท่าในจอเลือกท่าแล้วเลือก → ✓ → แถบพักติดล่างขึ้น (ไม่ค้างสถานะ 'คีย์บอร์ดเปิด')", async ({ page, baseURL }) => {
@@ -344,7 +353,7 @@ test.describe("CR6 1-Tap · คีย์บอร์ด · แถวตามค
     await expect(page.locator("[data-rest-bar]"), "แถบพักต้องขึ้นเมื่อไม่มีช่องใดโฟกัส").toBeVisible();
   });
 
-  test("พิมพ์ครั้งแล้วแตะ ✓ ทันที (คีย์บอร์ดปิดเพราะเสียโฟกัส) → แถบช่วยกรอกหาย · แถบพักติดล่างขึ้น (UX 15.8/15.9)", async ({ page, baseURL }) => {
+  test("พิมพ์ครั้งแล้วแตะ ✓ ทันที (แป้นยังเปิด) → แป้นหุบ · แถบพักขึ้นในช่องเดียวกัน (UX 15.8/15.9)", async ({ page, baseURL }) => {
     const l: L = "en";
     const { u, id } = await asUser(page, baseURL!, l);
     await ensurePlace(u);
@@ -356,15 +365,16 @@ test.describe("CR6 1-Tap · คีย์บอร์ด · แถวตามค
     await type(page, l, input(sec, l, "weight").first(), "40");
     const reps = input(sec, l, "reps").first();
     await reps.tap();
-    await reps.fill("10");
+    await padKey(page, l, "1").click();
+    await padKey(page, l, "0").click();
     await tick(sec, l, 1).click();
     await expect(tick(sec, l, 1)).toHaveAttribute("aria-pressed", "true");
-    await expect(reps).not.toBeFocused();
-    await expect(page.getByRole("toolbar", { name: msg(l, "log.kb.toolbar") }), "แถบช่วยกรอกค้างหลังช่องเสียโฟกัส").toHaveCount(0);
-    await expect(page.locator("[data-rest-bar]"), "แถบพักต้องขึ้นเมื่อคีย์บอร์ดปิด").toBeVisible();
+    await expect(reps).toHaveText("10");
+    await expect(padState(page), "แป้นค้างหลัง ✓").toHaveAttribute("data-open", "0");
+    await expect(page.locator("[data-rest-bar]"), "แถบพักต้องขึ้นเมื่อแป้นหุบ").toBeVisible();
   });
 
-  test("แตะช่อง = เลือกเลขเดิมทั้งหมด · ถัดไป → น้ำหนัก→ครั้ง→แถวถัดไป · ⌄ ซ่อนแล้วค่าอยู่ (reload) · −/+ 2.5 kg / 5 lb", async ({ page, baseURL }) => {
+  test("แตะช่อง = กดเลขแรกแทนเลขเดิมทั้งหมด · ถัดไป → น้ำหนัก→ครั้ง→แถวถัดไป→หุบ · ⌄ ซ่อนแล้วค่าอยู่ (reload) · −/+ 2.5 kg / 5 lb", async ({ page, baseURL }) => {
     const l: L = "en";
     const { u, id } = await asUser(page, baseURL!, l);
     await ensurePlace(u);
@@ -378,55 +388,53 @@ test.describe("CR6 1-Tap · คีย์บอร์ด · แถวตามค
     const r0 = input(sec, l, "reps").nth(0);
     const w1 = input(sec, l, "weight").nth(1);
     await type(page, l, w0, "50");
-    await expect(page.getByRole("toolbar")).toHaveCount(0);
-    await expect(w0).not.toBeFocused();
+    await expect(padState(page)).toHaveAttribute("data-open", "0");
+    await expect(w0).toHaveText("50");
 
-    // แตะอีกครั้ง → เลือกทั้งหมด (พิมพ์ทับได้เลย)
+    // แตะอีกครั้ง → เลขแรกที่กดแทนเลขเดิมทั้งหมด (CR6.1 แทน "เลือกทั้งหมด" ของช่องพิมพ์)
     await w0.tap();
-    await expect.poll(() => w0.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd, el.value.length])).toEqual([0, 2, 2]);
     await page.keyboard.type("55");
-    await expect(w0).toHaveValue("55");
+    await expect(w0).toHaveText("55");
 
     // −/+ ทีละ 2.5 kg (แตะช่องใหม่ · กรณีพิมพ์แล้วกด −/+ ในโฟกัสเดียวกัน แยกไว้อีกเทสต์)
     await hideKb(page, l);
     await w0.tap();
-    const bar = page.getByRole("toolbar", { name: msg(l, "log.kb.toolbar") });
-    await bar.getByRole("button", { name: msg(l, "log.kb.plus").replace("{step}", "2.5") }).click();
-    await expect(w0).toHaveValue("57.5");
+    await padKey(page, l, "plus", "2.5").click();
+    await expect(w0).toHaveText("57.5");
     await expect(w0).toBeFocused();
-    await bar.getByRole("button", { name: msg(l, "log.kb.minus").replace("{step}", "2.5") }).click();
-    await bar.getByRole("button", { name: msg(l, "log.kb.minus").replace("{step}", "2.5") }).click();
-    await expect(w0).toHaveValue("52.5");
+    await padKey(page, l, "minus", "2.5").click();
+    await padKey(page, l, "minus", "2.5").click();
+    await expect(w0).toHaveText("52.5");
 
     // ถัดไป: น้ำหนัก → ครั้ง → แถวถัดไป
-    await bar.getByRole("button", { name: msg(l, "log.kb.next") }).click();
+    await padKey(page, l, "next").click();
     await expect(r0).toBeFocused();
     await page.keyboard.type("8");
-    await bar.getByRole("button", { name: msg(l, "log.kb.next") }).click();
+    await padKey(page, l, "next").click();
     await expect(w1).toBeFocused();
-    // ช่องสุดท้ายของท่าสุดท้าย = "เสร็จ"
-    await bar.getByRole("button", { name: msg(l, "log.kb.next") }).click();
+    await padKey(page, l, "next").click();
     await expect(input(sec, l, "reps").nth(1)).toBeFocused();
-    await expect(bar.getByRole("button", { name: msg(l, "log.kb.done"), exact: true })).toBeVisible();
+    // ช่องสุดท้ายของท่า: ป้ายยัง "ถัดไป →" (ไม่เปลี่ยนเป็น "เสร็จ" · UX 15.8) → กดแล้วแป้นหุบ
+    await padKey(page, l, "next").click();
+    await expect(padState(page)).toHaveAttribute("data-open", "0");
 
-    // ⌄ ซ่อน → ค่ายังอยู่ · reload → ยังอยู่ (เซฟทุก onChange)
-    await hideKb(page, l);
-    await expect(w0).toHaveValue("52.5");
-    await expect(r0).toHaveValue("8");
+    // ค่ายังอยู่ · reload → ยังอยู่
+    await expect(w0).toHaveText("52.5");
+    await expect(r0).toHaveText("8");
     await page.reload();
-    await expect(input(region(page, bench.name), l, "weight").nth(0)).toHaveValue("52.5");
-    await expect(input(region(page, bench.name), l, "reps").nth(0)).toHaveValue("8");
+    await expect(input(region(page, bench.name), l, "weight").nth(0)).toHaveText("52.5");
+    await expect(input(region(page, bench.name), l, "reps").nth(0)).toHaveText("8");
 
     // สลับเป็น LB → −/+ ทีละ 5
     await region(page, bench.name).getByRole("button", { name: msg(l, "log.unit.toggle").replace("{unit}", msg(l, "log.unit.kgName")).replace("{next}", msg(l, "log.unit.lbName")) }).click();
     const lw = input(region(page, bench.name), l, "weight").nth(0);
-    await expect(lw).toHaveValue("115.7"); // 52.5 kg แสดงเป็น lb ปัด 1 ตำแหน่ง (D8)
+    await expect(lw).toHaveText("115.7"); // 52.5 kg แสดงเป็น lb ปัด 1 ตำแหน่ง (D8)
     await lw.tap();
-    await page.getByRole("button", { name: msg(l, "log.kb.plus").replace("{step}", "5") }).click();
-    await expect(lw).toHaveValue("120.7");
+    await padKey(page, l, "plus", "5").click();
+    await expect(lw).toHaveText("120.7");
   });
 
-  test("พิมพ์เลขแล้วกด −/+ ทันที (โฟกัสเดิม) → ตัวเลขในช่องเปลี่ยนตามค่าที่เก็บ", async ({ page, baseURL }) => {
+  test("พิมพ์เลขแล้วกด −/+ ทันที (แป้นเดิม) → ตัวเลขในช่องเปลี่ยนตามค่าที่เก็บ", async ({ page, baseURL }) => {
     const l: L = "en";
     const { u, id } = await asUser(page, baseURL!, l);
     await ensurePlace(u);
@@ -436,14 +444,14 @@ test.describe("CR6 1-Tap · คีย์บอร์ด · แถวตามค
     await startWith(page, l, [bench.name]);
     const w = input(region(page, bench.name), l, "weight").first();
     await w.tap();
-    await page.waitForTimeout(100); // ให้ select() แบบหน่วง (สำหรับ iOS) ทำงานก่อนพิมพ์ เหมือนคนจริง
-    await page.keyboard.type("55");
-    await page.getByRole("button", { name: msg(l, "log.kb.plus").replace("{step}", "2.5") }).click();
-    await expect(w, "ช่องต้องแสดงค่าหลังกด + (ค่าที่เก็บเป็น 57.5 แล้ว)").toHaveValue("57.5");
-    await page.getByRole("button", { name: msg(l, "log.kb.plus").replace("{step}", "2.5") }).click();
-    await expect(w).toHaveValue("60");
+    await padKey(page, l, "5").click();
+    await padKey(page, l, "5").click();
+    await padKey(page, l, "plus", "2.5").click();
+    await expect(w, "ช่องต้องแสดงค่าหลังกด + (ค่าที่เก็บเป็น 57.5 แล้ว)").toHaveText("57.5");
+    await padKey(page, l, "plus", "2.5").click();
+    await expect(w).toHaveText("60");
     await hideKb(page, l);
-    await expect(w).toHaveValue("60");
+    await expect(w).toHaveText("60");
   });
 });
 
@@ -653,7 +661,7 @@ test.describe("CR6 หน่วย kg/lb รายท่า + โน้ต (เ�
     await sd.getByRole("button", { name: msg(l, "log.note.add") }).click();
     const area = sd.getByRole("textbox", { name: msg(l, "log.note.label") });
     await expect(area).toBeFocused();
-    await expect(page.getByRole("toolbar")).toHaveCount(0); // โน้ตไม่มีแถบช่วยกรอก
+    await expect(padState(page), "โน้ตใช้คีย์บอร์ดระบบ ไม่มีแป้นตัวเลข").toHaveAttribute("data-open", "0");
     await area.fill("Seat at 30°");
     await area.blur();
     await expect(sd.getByRole("button", { name: msg(l, "log.note.edit").replace("{note}", "Seat at 30°") })).toBeVisible();
@@ -743,8 +751,8 @@ test.describe("CR6 หน่วย kg/lb รายท่า + โน้ต (เ�
     await sl.getByRole("button", { name: /^Add set$/ }).click();
     await type(page, l, input(sl, l, "weight").nth(1), "20"); // แถวยังไม่ติ๊ก พิมพ์ค้าง 20 kg
     await sl.getByRole("button", { name: /kilograms\. Tap to switch to pounds/ }).click();
-    await expect(input(sl, l, "weight").first()).toHaveValue("66.1");
-    await expect(input(sl, l, "weight").nth(1)).toHaveValue("44.1");
+    await expect(input(sl, l, "weight").first()).toHaveText("66.1");
+    await expect(input(sl, l, "weight").nth(1)).toHaveText("44.1");
     await page.waitForTimeout(2500);
     const after = (await serverSets(id)).at(-1)!;
     expect(after).toMatchObject({ weight_input: 30, weight_unit: "kg" });
@@ -846,7 +854,7 @@ test.describe("CR6 รอบแก้: H1 ข้าม bootstrap · ชื่อ
     await expect.poll(async () => (await serverSets(id)).length, { timeout: 20_000 }).toBe(1);
     const bootsBefore = boots;
     await sec.getByRole("button", { name: /kilograms\. Tap to switch to pounds/ }).click();
-    await expect(input(sec, l, "weight").first()).toHaveValue("66.1");
+    await expect(input(sec, l, "weight").first()).toHaveText("66.1");
     // ทุกช่วงระหว่าง op ออกจากคิว → bootstrap รอบใหม่ หน่วยต้องไม่เด้งกลับ
     const samples: string[] = [];
     for (let i = 0; i < 16; i++) {
@@ -859,7 +867,7 @@ test.describe("CR6 รอบแก้: H1 ข้าม bootstrap · ชื่อ
     await expect.poll(async () => (await serverSets(id)).at(-1), { timeout: 20_000 }).toMatchObject({ weight_input: 70, weight_unit: "lb" });
     await page.reload();
     await expect(input(region(page, bench.name), l, "weight").first()).toHaveAccessibleName(/^Weight lb/);
-    await expect(input(region(page, bench.name), l, "weight").first()).toHaveValue("70");
+    await expect(input(region(page, bench.name), l, "weight").first()).toHaveText("70");
   });
 
   test("เปลี่ยนชื่อสถานที่ (ออนไลน์) → ชื่อใหม่ไม่เด้งกลับระหว่างส่งกับ bootstrap ถัดไป", async ({ page, baseURL }) => {
@@ -987,17 +995,17 @@ test.describe("CR6 หน้าตา 360 px Light/Dark TH/EN (เกณฑ์ 1
           expect(a.small, `${where}: touch targets < 44px`).toEqual([]);
           if (l === "en") expect(a.visibleText.match(/[฀-๿][^\n]{0,30}/g) ?? [], `${where}: Thai on EN`).toEqual([]);
           expect(a.visibleText, `${where}: raw i18n key`).not.toMatch(/\blog\.[a-zA-Z]+(\.[a-zA-Z]+)?\b/);
-          // ตัวจาง (placeholder) อ่านออก ≥ 4.5:1 บนพื้นช่อง
-          const ph = await page.evaluate(() =>
-            Array.from(document.querySelectorAll<HTMLInputElement>("input[data-nav]"))
-              .filter((i) => i.value === "" && i.placeholder && i.getBoundingClientRect().width > 0)
-              .map((i) => {
-                let bg = getComputedStyle(i).backgroundColor;
-                for (let n: Element | null = i; n && /rgba\([^)]*,\s*0\)$|transparent/.test(bg); n = n.parentElement) bg = getComputedStyle(n).backgroundColor;
-                return { ph: getComputedStyle(i, "::placeholder").color, bg, text: i.placeholder };
+          // ตัวจาง (CR6.1: ข้อความในปุ่มช่อง ไม่ใช่ placeholder) อ่านออก ≥ 4.5:1 บนพื้นช่อง — audit() ด้านบนตรวจรวมแล้ว · ยืนยันว่ามีตัวจางถูกตรวจจริง
+          const ghosts = await page.evaluate(() =>
+            Array.from(document.querySelectorAll<HTMLElement>("[data-pad-cell] span"))
+              .filter((sp) => sp.closest("[data-pad-cell]")!.classList.contains("text-ink-3") && sp.textContent!.trim() !== "" && sp.getBoundingClientRect().width > 0)
+              .map((sp) => {
+                let bg = getComputedStyle(sp).backgroundColor;
+                for (let n: Element | null = sp; n && /rgba\([^)]*,\s*0\)$|transparent/.test(bg); n = n.parentElement) bg = getComputedStyle(n).backgroundColor;
+                return { c: getComputedStyle(sp).color, bg, text: sp.textContent!.trim() };
               }),
           );
-          for (const p of ph) expect(contrast(p.ph, p.bg), `${where}: placeholder "${p.text}"`).toBeGreaterThanOrEqual(4.5);
+          for (const g of ghosts) expect(contrast(g.c, g.bg), `${where}: ghost "${g.text}"`).toBeGreaterThanOrEqual(4.5);
           // ส้มเฉพาะ ✓ ที่ติ๊กแล้ว (D5 · UX 6)
           const stray = await page.evaluate((accent) => {
             const out: string[] = [];
@@ -1021,13 +1029,14 @@ test.describe("CR6 หน้าตา 360 px Light/Dark TH/EN (เกณฑ์ 1
         // แถวตามครั้งก่อน W · 1 · D · F (ไม่สื่อด้วยสีอย่างเดียว: ป้ายเป็นตัวอักษร)
         await expect.poll(() => labels(sec)).toEqual(["W", "1", "D", "F"]);
         await check("pre-created rows");
-        await tick(sec, l, 1).click();
-        await expect(tick(sec, l, 1)).toHaveAttribute("aria-pressed", "true");
+        // CR6.1 T1: แถวแรก (W) คือตาถัดไป
+        await tickAt(sec, 0).click();
+        await expect(tickAt(sec, 0)).toHaveAttribute("aria-pressed", "true");
         await check("ticked + rest bar");
-        // แถบช่วยกรอก
+        // แป้นตัวเลข (แทนแถบช่วยกรอก)
         await input(sec, l, "weight").nth(2).tap();
-        await expect(page.getByRole("toolbar")).toBeVisible();
-        await check("keyboard bar");
+        await expect(padState(page)).toHaveAttribute("data-open", "1");
+        await check("number pad");
         await hideKb(page, l);
         // popover ประเภทเซ็ต
         await badge(sec).nth(1).click();
@@ -1062,8 +1071,8 @@ test.describe("CR6 หน้าตา 360 px Light/Dark TH/EN (เกณฑ์ 1
         await check("finish dialog A");
         await page.getByRole("alertdialog").getByRole("button", { name: msg(l, "log.finishDlg.back") }).click();
         // dialog B: เอาติ๊กออก → ไม่มีเซ็ตติ๊ก
-        await tick(sec, l, 1).click();
-        await expect(tick(sec, l, 1)).toHaveAttribute("aria-pressed", "false");
+        await tickAt(sec, 0).click();
+        await expect(tickAt(sec, 0)).toHaveAttribute("aria-pressed", "false");
         await page.getByRole("button", { name: msg(l, "log.finish"), exact: true }).click();
         await expect(page.getByRole("alertdialog").getByRole("heading")).toHaveText(msg(l, "log.finishDlg.emptyTitle"));
         await check("finish dialog B");
