@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Page, Request as PwRequest } from "@playwright/test";
+import type { Locator, Page, Request as PwRequest } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { msg, presetTheme, setLocale, TOKENS, expectNoHorizontalOverflow, waitForAuthReady, waitForCachedPages, waitForServiceWorker } from "./helpers";
 import { applySession, residue, signUp, sql, userIdOf, type TestUser } from "./support/auth";
@@ -116,8 +116,11 @@ const outbox = async (page: Page, userId: string) => ((await idbRead(page, userI
 
 
 // CR6.1: ✓ ของแถวป้าย n ทุกสถานะ (ติ๊กได้ / ติ๊กล่าสุด "เอาติ๊กเซ็ต n ออก" / ติ๊กแล้ว) · ticked = เฉพาะที่ติ๊กแล้ว
-const tick = (page: Page, l: L, n: string | number) => tickN(page, l, n);
+const tick = (scope: Page | Locator, l: L, n: string | number) => tickN(scope, l, n);
 const ticked = (page: Page, l: L, n: string | number) => tickN(page, l, n).and(page.locator("[aria-pressed=true]"));
+const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** การ์ดท่าตามชื่อ — ✓ ของท่าที่เพิ่งเพิ่มต้องหาในการ์ดนั้น (ไม่ใช้ .last() ทั้งหน้า: ก่อนการ์ดใหม่วาดเสร็จ .last() จะชี้ ✓ ที่ติ๊กแล้วของท่าก่อนหน้า แล้วกดเป็นการเอาติ๊กออก) */
+const exCard = (page: Page, name: string) => page.getByRole("region", { name: new RegExp(`^${escRe(name)}$`) });
 
 /** CR6: ✓ กดไม่ได้ = aria-disabled (ปุ่มยังรับแตะเพื่อพาไปช่องที่ต้องกรอก · UX 15.4) */
 const expectTickBlocked = (loc: ReturnType<typeof tick>) => expect(loc).toHaveAttribute("aria-disabled", "true");
@@ -215,10 +218,13 @@ test.describe("R3a เส้นทางหลัก + ออฟไลน์ (�
     await expect(page.getByText("QA water jug carry").first()).toBeVisible();
     await enter(page, l, "duration", "45");
     // ทุกท่ากางพร้อมกัน (D1) → ปุ่ม "ติ๊กเซ็ต 1" มีทั้ง 2 ท่า · ท่าใหม่อยู่ล่างสุด
-    await tick(page, l, 1).last().click();
+    const jug = exCard(page, "QA water jug carry");
+    await expect(jug).toBeVisible();
+    await tick(jug, l, 1).click();
+    await expect(tick(jug, l, 1)).toHaveAttribute("aria-pressed", "true");
     await addSet(page, l);
-    await expectTickReady(tick(page, l, 2).last());
-    await tick(page, l, 2).last().click();
+    await expectTickReady(tick(jug, l, 2));
+    await tick(jug, l, 2).click();
     // รอให้การเขียนลง IndexedDB เสร็จก่อน reload (กัน reload ตัดจังหวะ transaction บนเครื่อง CI ที่ช้า)
     await expect(ticked(page, l, 2).last()).toBeVisible();
     await expect(page.getByText(msg(l, "sync.bar.offlinePending").replace("{count}", "9"))).toBeVisible();
@@ -268,7 +274,7 @@ test.describe("R3a เส้นทางหลัก + ออฟไลน์ (�
     await enter(page, l, "weight", "20");
     await enter(page, l, "reps", "5");
     await tick(page, l, 1).click();
-    expect((await outbox(page, id)).length).toBe(3);
+    await expect.poll(async () => (await outbox(page, id)).length, { message: "คิว: เซสชัน + ท่า + เซ็ต" }).toBe(3);
     // เอาติ๊กออก → เซ็ตออกจากคิว (ท่า/เซสชันยังรอ)
     await tick(page, l, 1).click();
     await expect.poll(async () => (await outbox(page, id)).map((o) => o.entity).sort()).toEqual(["session_exercise", "workout_session"]);
@@ -405,7 +411,8 @@ test.describe("R3a ตัวจับเวลาพักจอดับ (เ�
     await pickBySearch(page, run.name, new RegExp(run.name.replace(/[()]/g, ".")));
     await enter(page, l, "distance", "2");
     await enter(page, l, "duration", "1200");
-    await tick(page, l, 1).last().click(); // ทุกท่ากางพร้อมกัน (D1) · ท่าคาร์ดิโออยู่ล่างสุด
+    await expect(exCard(page, run.name)).toBeVisible();
+    await tick(exCard(page, run.name), l, 1).click(); // ทุกท่ากางพร้อมกัน (D1) · ท่าคาร์ดิโออยู่ล่างสุด
     await page.clock.runFor(1000);
     await expect(restClock(page, l)).toHaveCount(0);
 
@@ -535,7 +542,7 @@ test.describe("R3a ส่งไม่ผ่าน / 401 / ออกจากร�
     await page.route("**/api/sync/push", (route) => route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ code: "unauthorized" }) }));
     await context.setOffline(false);
     await expect(page.getByText(/Sign in again to sync 3 items/)).toBeVisible({ timeout: 15_000 });
-    expect((await outbox(page, id)).length).toBe(3);
+    await expect.poll(async () => (await outbox(page, id)).length, { message: "คิว: เซสชัน + ท่า + เซ็ต" }).toBe(3);
     expect((await counts(id)).t).toBe(0);
 
     // ปฏิเสธ set_record 1 รายการ (ส่วนที่เหลือ applied จริง)
@@ -672,8 +679,12 @@ test.describe("R3a เลือกท่า D7 + เติมค่า (เก�
     await context.setOffline(true);
     await page.getByRole("button", { name: new RegExp(msg(l, "log.addExercise")) }).click();
     await pickBySearch(page, ex[0].name, new RegExp(`^${ex[0].name}`));
-    await tick(page, l, 1).last().click(); // ex[0] เคยทำ → เติม 10 × 5 (ทุกท่ากางพร้อมกัน · ท่าใหม่ล่างสุด)
-    await expect(tick(page, l, 1).last()).toHaveAttribute("aria-pressed", "true");
+    const ex0 = exCard(page, ex[0].name);
+    await expect(ex0).toBeVisible();
+    await expectTickReady(tick(ex0, l, 1)); // ex[0] เคยทำ → ตัวจาง 10 × 5 พร้อมติ๊ก
+    await tick(ex0, l, 1).click();
+    await expect(tick(ex0, l, 1)).toHaveAttribute("aria-pressed", "true");
+    await expect(ticked(page, l, 1)).toHaveCount(2); // ท่าแรกยังติ๊กอยู่ (ไม่ถูกเอาติ๊กออกโดยพลาด)
     await page.getByRole("button", { name: new RegExp(msg(l, "log.addExercise")) }).click();
     await expect(recent.getByRole("button").first()).toContainText(ex[0].name);
     await expect(recent.getByRole("button").nth(1)).toContainText(ex[5].name);
