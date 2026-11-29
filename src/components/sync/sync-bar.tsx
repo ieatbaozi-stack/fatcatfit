@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { cx } from "@/components/ui/cx";
 import { Icon, type IconName } from "@/components/ui/icon";
@@ -24,10 +25,14 @@ const ICON: Record<BarKind, IconName> = {
   done: "check",
 };
 
+/** หน้าที่มีแถบบนมาตรฐาน (4 แท็บ + หน้าจด · CR6.1): แถบสถานะลอยทับใต้แถบบน ไม่ดันเนื้อหา/ส่วนหัวขึ้นลงตอนโผล่-หาย */
+const OVERLAY_PATHS = new Set(["/", "/history", "/progress", "/me", "/log"]);
+
 const BOX = "mb-4 flex items-center gap-2 rounded-box border border-line-strong bg-paper-2 px-3 py-2 text-caption text-ink";
 
 export function SyncBar({ offline }: { offline: boolean }) {
   const t = useTranslations("sync.bar");
+  const overlay = OVERLAY_PATHS.has(usePathname());
   const to = useTranslations("offline");
   const status = useSyncStatus();
   const [now, setNow] = useState(0);
@@ -95,8 +100,12 @@ export function SyncBar({ offline }: { offline: boolean }) {
   return (
     <>
       {/* live region ตัวเดียวคงอยู่ — ข้อความเปลี่ยนแล้วโปรแกรมอ่านจออ่านเอง */}
-      <div role="status" aria-live="polite">
-        {body}
+      <div
+        role="status"
+        aria-live="polite"
+        className={overlay ? "pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+3.5rem)] z-20 mx-auto w-full max-w-120 px-5 pt-2 [&>*]:mb-0" : undefined}
+      >
+        {overlay && body ? <div className="pointer-events-auto rounded-box bg-paper shadow-elevated">{body}</div> : body}
       </div>
       {open && status.rejected > 0 ? <RejectedSheet onClose={() => setOpen(false)} /> : null}
     </>

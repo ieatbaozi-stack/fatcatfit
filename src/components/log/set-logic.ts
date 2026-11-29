@@ -6,6 +6,7 @@ import { fieldRules, hasMaxDecimals, SET_RANGES, type FieldNeed, type SetField, 
 import { KG_PER_LB, M_PER_MI, MPS_PER_KMH, MPS_PER_MPH } from "@/lib/data/shared/units";
 import { EMPTY_SET_VALUES, type DraftSet, type SetValues } from "@/lib/offline/session";
 import { formatClock } from "@/lib/offline/timer";
+import { decimalsOf, parseNumber, roundTo } from "@/components/ui/number-field";
 
 export type DisplayUnits = { weight: "kg" | "lb"; distance: "km" | "mi"; speed: "kmh" | "mph" };
 
@@ -455,3 +456,107 @@ export const otherUnit = (u: "kg" | "lb"): "kg" | "lb" => (u === "kg" ? "lb" : "
 
 /** รับ "," เป็นทศนิยม · ตัดช่องว่าง */
 export const normalizeNumberText = (text: string): string => text.replace(/\s/g, "").replace(",", ".");
+
+// ---------------- CR6.1: ลำดับติ๊ก (T1–T3) ----------------
+
+export type TickGate = {
+  /** แถวแรกที่ยังไม่ติ๊ก (เรียงตามตำแหน่งบนจอ) = ตาถัดไป · ไม่มี = null */
+  nextId: string | null;
+  /** แถวที่ติ๊กอยู่ล่างสุด = แถวเดียวที่ยกเลิกติ๊กได้ · ไม่มี = null */
+  lastDoneId: string | null;
+};
+
+/**
+ * T1/T2: ✓ กดได้เฉพาะแถวแรกที่ยังไม่ติ๊ก · ยกเลิกได้เฉพาะแถวที่ติ๊กล่างสุด (แยกทีละท่า)
+ * เซสชันเก่าที่เคยติ๊กข้ามไว้ไม่พัง: ตาถัดไป = แถวว่างแถวแรก · ยกเลิกได้ = แถวติ๊กล่างสุด
+ */
+export function tickGate(sets: readonly Pick<DraftSet, "id" | "position" | "completed_at">[]): TickGate {
+  const ordered = [...sets].sort((a, b) => a.position - b.position);
+  const next = ordered.find((s) => s.completed_at === null);
+  let last: string | null = null;
+  for (const s of ordered) if (s.completed_at !== null) last = s.id;
+  return { nextId: next?.id ?? null, lastDoneId: last };
+}
+
+// ---------------- CR6.1: แป้นตัวเลขของแอป (K1) ----------------
+
+export type PadTarget = { exId: string; setId: string; field: SetField };
+
+/** ข้อความที่กำลังพิมพ์ในแป้น · text = null: ยังไม่ได้กดเลข (แสดงค่าเดิม) · fresh: เลขตัวแรกที่กดจะแทนค่าเดิมทั้งหมด */
+export type PadDraft = { text: string | null; fresh: boolean };
+
+export const PAD_FRESH: PadDraft = { text: null, fresh: true };
+
+export const isTimeField = (f: SetField): boolean => f === "duration";
+
+const PAD_MAX_DIGITS = 5;
+const PAD_TIME_DIGITS = 6;
+
+/**
+ * กดปุ่มบนแป้น: `0`–`9` · `.` · `del`
+ * - เลขครั้งแรกแทนค่าเดิม (fresh) · กดต่อ = พิมพ์ต่อท้าย · ช่องเวลาเก็บเลขล้วน (130 = 1:30) กรอกไล่จากขวา
+ * - ช่องจำนวนเต็ม (ครั้ง เวลา) ไม่รับ `.` · ทศนิยมไม่เกินที่ช่องรับ · ไม่รับเลขเกินความยาว
+ * - ฟังก์ชันล้วน: ส่ง state เดิมกลับเมื่อปุ่มนั้นไม่มีผล
+ */
+export function padPress(st: PadDraft, key: string, field: SetField): PadDraft {
+  const base = st.fresh ? "" : (st.text ?? "");
+  const time = isTimeField(field);
+  if (key === "del") return { text: base.slice(0, -1), fresh: false };
+  if (key === ".") {
+    if (time || decimalsOfField(field) === 0 || base.includes(".")) return st;
+    return { text: base === "" ? "0." : `${base}.`, fresh: false };
+  }
+  if (!/^[0-9]$/.test(key)) return st;
+  if (time) {
+    const next = `${base}${key}`.replace(/^0+/, "");
+    if (next.length > PAD_TIME_DIGITS) return st;
+    return { text: next, fresh: false };
+  }
+  if (base === "0") return { text: key, fresh: false };
+  const dot = base.indexOf(".");
+  if (dot >= 0 && base.length - dot - 1 >= decimalsOfField(field)) return st;
+  if (base.replace(".", "").length >= PAD_MAX_DIGITS) return st;
+  return { text: `${base}${key}`, fresh: false };
+}
+
+/** ข้อความในแป้น → ตัวเลข (ว่าง/เลขเสีย = null) */
+export function padValue(field: SetField, text: string): number | null {
+  if (isTimeField(field)) return durationFromDigits(text);
+  if (text === "") return null;
+  return parseNumber(text);
+}
+
+/** −/+ : ค่าใหม่ (null = ไม่ทำอะไร) · ว่างอยู่ + กด − = ไม่ทำ · ว่างอยู่ + กด + = ก้าวแรก (ไม่ต่ำกว่าค่าต่ำสุดของช่อง) */
+export function nudgedValue(cur: number | null, dir: 1 | -1, step: number, lim: { min: number; max: number }, fieldDecimals: number): number | null {
+  if (cur === null) return dir === 1 ? Math.max(step, lim.min) : null;
+  const decimals = Math.max(fieldDecimals, decimalsOf(step));
+  return Math.min(lim.max, Math.max(lim.min, roundTo(cur + dir * step, Math.max(decimals, decimalsOf(cur)))));
+}
+
+/** ช่องกรอกถัดไปในท่าเดียวกัน: ช่องถัดไปในแถว → ช่องแรกของแถวถัดไป (รวมแถวที่ติ๊กแล้ว) · หมดท่า = null (ไม่ข้ามไปท่าถัดไป) */
+export function nextPadTarget(
+  exercises: readonly { id: string; track_type: TrackType; sets: readonly Pick<DraftSet, "id" | "position">[] }[],
+  cur: PadTarget,
+  skip?: (t: PadTarget) => boolean,
+): PadTarget | null {
+  const ex = exercises.find((e) => e.id === cur.exId);
+  if (!ex) return null;
+  const flat: PadTarget[] = [];
+  for (const s of [...ex.sets].sort((a, b) => a.position - b.position)) {
+    for (const f of columnsOf(ex.track_type)) flat.push({ exId: ex.id, setId: s.id, field: f });
+  }
+  const i = flat.findIndex((t) => t.setId === cur.setId && t.field === cur.field);
+  if (i < 0) return null;
+  for (let j = i + 1; j < flat.length; j++) if (!skip?.(flat[j])) return flat[j];
+  return null;
+}
+
+/**
+ * เลื่อนจอครั้งเดียวให้แถวอยู่เหนือแป้น (K1): คืนระยะที่ต้อง scrollBy (บวก = เลื่อนลง) · 0 = มองเห็นอยู่แล้ว ไม่เลื่อน
+ * `view` = ช่วงที่มองเห็นจริง (ใต้แถบบน ถึงขอบบนของแป้น)
+ */
+export function padScrollDelta(row: { top: number; bottom: number }, view: { top: number; bottom: number }, trigger = 8, gap = 16): number {
+  if (row.bottom > view.bottom - trigger) return row.bottom - view.bottom + gap;
+  if (row.top < view.top) return row.top - view.top - gap;
+  return 0;
+}

@@ -853,8 +853,7 @@
       "plus": "Add {s} seconds",
       "skip": "Skip",
       "dismiss": "Dismiss",
-      "done": "Rest is over. Go on.",
-      "pill": "Rest {time}. Tap to show the timer."
+      "done": "Rest is over. Go on."
     },
     "picker": {
       "title": "Pick an exercise",
@@ -932,13 +931,28 @@
       "hint": "Shows every time you do this exercise",
       "count": "{n}/200"
     },
-    "kb": {
-      "toolbar": "Input helper",
+    "pad": {
+      "label": "Number pad",
+      "caption": "{name} · {set} · {field}",
+      "step": "Step {step}",
       "next": "Next →",
-      "done": "Done",
-      "hide": "Hide keyboard",
+      "hide": "⌄ Hide",
+      "hideLabel": "Hide number pad",
       "minus": "Decrease by {step}",
-      "plus": "Increase by {step}"
+      "plus": "Increase by {step}",
+      "delete": "Delete last digit",
+      "dot": "Decimal point",
+      "typed": "Typed {value}",
+      "cell": "{head}: {value}",
+      "empty": "empty"
+    },
+    "gate": {
+      "doFirst": "Do set {n} first",
+      "undoLast": "Only the latest set can be unchecked (set {n})",
+      "next": "Up next",
+      "locked": "Not yet. Do set {n} first.",
+      "done": "Set {n} is done",
+      "untick": "Uncheck set {n}"
     },
     "swipe": {
       "delete": "Delete"

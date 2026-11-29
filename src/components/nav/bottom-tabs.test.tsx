@@ -60,12 +60,11 @@ describe("BottomTabs", () => {
     expect(indicators[0].closest("a")?.getAttribute("aria-current")).toBe("page");
     expect(container.querySelectorAll("nav a span")).toHaveLength(4);
   });
-  it("ระหว่างเปลี่ยนหน้า (useLinkStatus pending) แสดงจุดเด้ง 3 จุดพร้อม role=status", () => {
+  it("ระหว่างเปลี่ยนหน้า (pending) แถบล่างไม่วาดจุดลอยอีก — จุดอยู่ที่ส่วนหัวมาตรฐาน (ดู app-header.test.tsx)", () => {
     pathname.value = "/";
     linkPending.value = true;
-    renderWithIntl(<BottomTabs />);
-    const statuses = screen.getAllByRole("status", { name: "กำลังโหลด" });
-    expect(statuses.length).toBeGreaterThan(0);
-    expect(statuses[0].querySelectorAll(".fcf-dot")).toHaveLength(3);
+    const { container } = renderWithIntl(<BottomTabs />);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(container.querySelector(".fcf-dot")).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Cat, type CatPose } from "@/components/doodle";
+import { AppHeader } from "@/components/nav/app-header";
 
 /** หน้าว่าง (CR4.1 Studio Minimal): การ์ดพื้นรองขอบบาง 1px + ภาพแมว + ประโยคสั้น + ปุ่มเดียว */
 export function EmptyState({ pose, children, action }: { pose: CatPose; children: ReactNode; action?: ReactNode }) {
@@ -12,12 +13,18 @@ export function EmptyState({ pose, children, action }: { pose: CatPose; children
   );
 }
 
-/** หัวข้อหน้า (h1) — ทุกหน้ามีหนึ่งอัน */
-export function PageHeader({ title, eyebrow }: { title: string; eyebrow?: ReactNode }) {
+/**
+ * หัวหน้าแท็บมาตรฐาน (CR6.1 H1): ส่วนหัวติดบน (ชื่อแอป + ช่องจุดโหลด) → ชื่อหน้า (h1) ใต้แถบ ตำแหน่งเดียวกันทุกแท็บ
+ * aside = ของประดับข้างชื่อหน้า (เช่น แมวหน้า "ฉัน") · ไม่ดันชื่อหน้า
+ */
+export function PageHeader({ title, aside }: { title: string; aside?: ReactNode }) {
   return (
-    <header className="flex flex-col gap-0.5">
-      {eyebrow}
-      <h1 className="text-page">{title}</h1>
-    </header>
+    <>
+      <AppHeader />
+      <div className="flex min-h-12 items-start justify-between gap-3 pt-2 pb-4">
+        <h1 className="text-page">{title}</h1>
+        {aside}
+      </div>
+    </>
   );
 }

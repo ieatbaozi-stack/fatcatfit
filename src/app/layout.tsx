@@ -58,7 +58,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             {t("skipToContent")}
           </a>
           <div className="mx-auto flex min-h-dvh w-full max-w-120 flex-col px-5">
-            <main id="main" className="flex flex-1 flex-col pt-7 pb-8">
+            <main id="main" className="flex flex-1 flex-col pt-[calc(1.75rem+env(safe-area-inset-top))] pb-8">
               {children}
             </main>
           </div>

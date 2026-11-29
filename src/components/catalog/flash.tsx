@@ -76,9 +76,9 @@ async function runUndo(a: UndoAction, show: (f: Flash) => void): Promise<void> {
 
 /**
  * คืน [โหนดที่ต้อง render, ฟังก์ชันแสดง] · consume=true จะหยิบข้อความที่ฝากไว้ตอน mount
- * ช่อง live region (`role="status"`) อยู่ตลอด ข้อความเปลี่ยนแล้วโปรแกรมอ่านจอจะอ่านเอง
+ * top = ลอยใต้แถบบน (หน้าจด CR6.1 · ช่องล่างสูง 286 จะบังตำแหน่งปกติ) · ช่อง live region (`role="status"`) อยู่ตลอด ข้อความเปลี่ยนแล้วโปรแกรมอ่านจอจะอ่านเอง
  */
-export function useFlash(consume = false): [React.ReactNode, (f: Flash) => void] {
+export function useFlash(consume = false, top = false): [React.ReactNode, (f: Flash) => void] {
   const t = useTranslations("toast");
   const [flash, setFlash] = useState<Flash | null>(null);
 
@@ -100,7 +100,7 @@ export function useFlash(consume = false): [React.ReactNode, (f: Flash) => void]
   }, [consume, show]);
 
   const node = (
-    <div role="status" className="pointer-events-none fixed inset-x-0 bottom-44 z-30 flex justify-center px-5">
+    <div role="status" className={`pointer-events-none fixed inset-x-0 z-30 flex justify-center px-5 ${top ? "top-[calc(env(safe-area-inset-top)+4.125rem)]" : "bottom-44"}`}>
       {flash ? (
         <div className="pointer-events-auto flex max-w-100 items-center gap-1 rounded-hand border border-line-strong bg-surface-3 py-1 pr-2 pl-4 shadow-elevated">
           <p className="py-1 text-body text-ink">{flash.text ?? t(flash.key)}</p>
