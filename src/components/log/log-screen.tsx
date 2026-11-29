@@ -16,25 +16,26 @@ import { useHideTabs } from "@/components/nav/tabs-visibility";
 import { sortActive } from "@/components/places/place-logic";
 import { useLocalView } from "@/components/sync/use-offline";
 import { Button, TextButton } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/icon";
+import { LoadingScreen } from "@/components/ui/loading-screen";
 import { Sheet } from "@/components/ui/sheet";
 import type { SimilarExercise } from "@/lib/data/shared/exercise-similar";
 import type { SetField, SetKind } from "@/lib/data/shared/workout";
 import { getLocalView, resolveWeightUnit, setExercisePref, uncheckedCount } from "@/lib/offline/client";
-import { discardSession, EMPTY_SET_VALUES, type ActiveSessionDraft, type DraftExercise, type DraftSet, type SetValues } from "@/lib/offline/session";
+import { discardSession, EMPTY_SET_VALUES, type DraftExercise, type DraftSet, type SetValues } from "@/lib/offline/session";
 import { DEFAULT_REST_S, formatClock, requestWakeLock } from "@/lib/offline/timer";
 import { useOnline } from "@/pwa/use-online";
 import { ExerciseBlock } from "./exercise-block";
 import { ExercisePicker } from "./exercise-picker";
-import { FinishDialog, type FinishDialogKind } from "./finish-dialog";
+import { FinishDialog } from "./finish-dialog";
 import {
   addSetRow,
   deleteSet,
   dropExercise,
   playStopwatch,
   restoreSet,
-  retickSet,
   setKind,
   stopStopwatchAndTick,
   tickSet,
@@ -61,6 +62,7 @@ import {
   type PickedExercise,
   type SummaryData,
 } from "./session-logic";
+import { SessionClock } from "./session-clock";
 import { useSessionTitle } from "./session-title";
 import { SetTypePopover, type PopoverAnchor } from "./set-type-popover";
 import type { RowRegistry } from "./set-row";
@@ -88,29 +90,18 @@ import {
 } from "./set-logic";
 import { StartButton } from "./start-button";
 import { SummaryView } from "./summary-view";
-import { useNow } from "./use-now";
 
 type Menu = { kind: "session" } | { kind: "place" } | { kind: "discard" } | { kind: "exercise"; ex: DraftExercise } | null;
 
 /** แป้นตัวเลข: ช่องที่กำลังกรอก + ข้อความที่พิมพ์ค้าง (ยังไม่ commit) */
 type PadState = { target: PadTarget; text: string | null; fresh: boolean } | null;
+/** กล่องยืนยันของหน้าจด (CR6.2 P6/P7): ถอนติ๊ก · จบการฝึก */
+type Confirm = { kind: "untick"; exRowId: string; set: DraftSet; label: string } | { kind: "finish"; done: number; left: number; time: string };
 type Popover = { ex: DraftExercise; set: DraftSet; anchor: PopoverAnchor } | null;
 
 const PR_MS = 3000;
 const GATE_MS = 1800;
 const WEIGHT_TRACKS = new Set(["weight_reps", "weight_duration"]);
-
-/** เวลาเซสชัน (วาดเองทุกวินาที · ไม่ให้ทั้งจอวาดใหม่) */
-function SessionClock({ draft }: { draft: ActiveSessionDraft }) {
-  const t = useTranslations("log");
-  const now = useNow(true, 1000);
-  const text = formatClock(Math.round(elapsedMs(draft, now) / 1000));
-  return (
-    <span className="num text-section tabular-nums" aria-label={t("timer", { time: text })}>
-      {text}
-    </span>
-  );
-}
 
 export function LogScreen() {
   useHideTabs();
@@ -147,7 +138,8 @@ export function LogScreen() {
   const [swapTarget, setSwapTarget] = useState<DraftExercise | null>(null);
   const [menu, setMenu] = useState<Menu>(null);
   const [popover, setPopover] = useState<Popover>(null);
-  const [finishDlg, setFinishDlg] = useState<FinishDialogKind | null>(null);
+  const [emptyDlg, setEmptyDlg] = useState(false);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [summary, setSummary] = useState<SummaryData | null>(null);
   const [pr, setPr] = useState<{ key: number; name: string } | null>(null);
   const [pad, setPadState] = useState<PadState>(null);
@@ -347,14 +339,23 @@ export function LogScreen() {
     if (sw) celebrate(sw.exercise_row_id);
   }, [failed, celebrate]);
 
+  /** แตะ ✓ ของเซ็ตที่ติ๊กล่าสุด → ขอยืนยันก่อน (P6) */
+  const requestUntick = useCallback(
+    (exRowId: string, set: DraftSet) => {
+      closePad();
+      const ex = getLocalView().activeSession?.exercises.find((e) => e.id === exRowId);
+      setConfirm({ kind: "untick", exRowId, set, label: (ex ? setLabels(ex.sets).get(set.id) : undefined) ?? "" });
+    },
+    [closePad],
+  );
+
   const onUntick = useCallback(
     async (exRowId: string, set: DraftSet) => {
       closePad();
-      const { result, newSetId } = await untickSet(exRowId, set.id);
+      const { result } = await untickSet(exRowId, set.id);
       if (result && !result.ok) return failed();
-      show({ key: "saved", text: t("unticked"), undo: () => void retickSet(exRowId, newSetId) });
     },
-    [failed, show, t, closePad],
+    [failed, closePad],
   );
 
   const onValues = useCallback(
@@ -458,14 +459,13 @@ export function LogScreen() {
     }
     const cur = getLocalView().activeSession;
     if (!cur) return;
-    if (totalCompleted(cur) === 0) return setFinishDlg({ kind: "empty" });
-    const n = uncheckedCount(cur);
-    if (n > 0) return setFinishDlg({ kind: "unchecked", count: n });
-    void doFinish();
+    if (totalCompleted(cur) === 0) return setEmptyDlg(true);
+    // จบ: ยืนยันทุกครั้ง (P7) · เซ็ตที่ไม่ได้ติ๊กจะถูกตัด บอกในกล่อง
+    setConfirm({ kind: "finish", done: totalCompleted(cur), left: uncheckedCount(cur), time: formatClock(Math.round(elapsedMs(cur, Date.now()) / 1000)) });
   }
 
   async function doFinish() {
-    setFinishDlg(null);
+    setConfirm(null);
     const cur = getLocalView().activeSession;
     if (!cur) return;
     const at = Date.now();
@@ -477,7 +477,7 @@ export function LogScreen() {
   }
 
   async function doCancelWorkout() {
-    setFinishDlg(null);
+    setEmptyDlg(false);
     await mutateSession((dd) => discardSession(dd));
     router.replace("/");
   }
@@ -485,7 +485,7 @@ export function LogScreen() {
   if (summary) return <SummaryView data={summary} onDone={() => router.replace("/")} />;
 
   // ยังไม่โหลดข้อมูลในเครื่อง
-  if (!view.ready) return <div aria-hidden="true" className="flex-1" />;
+  if (!view.ready) return <LoadingScreen active />;
 
   if (!d) {
     return (
@@ -536,7 +536,7 @@ export function LogScreen() {
 
   return (
     <div className={cx(HEADER_PULL, "flex flex-1 flex-col", PAD_SPACE_CLASS)} onFocus={onRootFocus}>
-      {/* แถบบนติดจอ: ⌄ · เวลาเซสชัน · จบ — สูง/เว้นแถบสถานะเท่าส่วนหัวมาตรฐาน (H1) · ปุ่มจบอยู่ที่นี่ที่เดียว (UX 15.1) */}
+      {/* แถบบนติดจอ: ⌄ · ป้าย "เริ่มออกกำลังกายมา" + เวลาตัวหนา · ชิปสถานะส่ง — สูง/เว้นแถบสถานะเท่าส่วนหัวมาตรฐาน (H1) · ปุ่มจบอยู่ท้ายรายการ (CR6.2 P7) */}
       <div data-app-bar className="sticky top-0 z-10 -mx-5 border-b border-line bg-paper px-5 pt-[env(safe-area-inset-top)]">
         <header className="flex h-14 items-center gap-1">
           <button type="button" aria-label={t("minimize")} onClick={() => {
@@ -547,13 +547,6 @@ export function LogScreen() {
           </button>
           <SessionClock draft={d} />
           <SyncChip />
-          <button
-            type="button"
-            onClick={() => void onFinishTap()}
-            className="inline-flex h-11 min-w-16 flex-none cursor-pointer items-center justify-center rounded-hand bg-ink px-4 text-body font-medium text-paper transition-[transform,background-color] duration-150 active:scale-[0.985] active:bg-accent active:text-on-accent"
-          >
-            {t("finish")}
-          </button>
         </header>
       </div>
 
@@ -578,7 +571,7 @@ export function LogScreen() {
       {d.exercises.length === 0 ? (
         <p className="py-6 text-center text-body text-ink-2">{t("noExercises")}</p>
       ) : (
-        <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-4">
           {d.exercises.map((ex) => (
             <div key={ex.id} id={`ex-${ex.id}`} className="scroll-mt-[calc(4rem+env(safe-area-inset-top))]">
               <ExerciseBlock
@@ -600,7 +593,7 @@ export function LogScreen() {
                 onNote={(e, n) => void onNote(e, n)}
                 onAddSet={onAddSet}
                 onTick={(a, b, c) => void onTick(a, b, c)}
-                onUntick={(a, b) => void onUntick(a, b)}
+                onUntick={requestUntick}
                 onValues={(a, b, c) => void onValues(a, b, c)}
                 onSetMenu={onSetMenu}
                 onDeleteSet={(a, b) => void onDeleteSet(a, b)}
@@ -615,11 +608,15 @@ export function LogScreen() {
       {/* ท้ายรายการ: อยู่ในโฟลว์ ไม่ fixed ไม่ลอย */}
       <div className="mt-6 flex flex-col items-stretch gap-2">
         <Button
+          variant="tonal"
           onClick={() => {
             closePad();
             setPicker(true);
           }}
-        >+ {t("addExercise")}</Button>
+        >
+          + {t("addExercise")}
+        </Button>
+        <Button onClick={() => void onFinishTap()}>{t("finishWorkout")}</Button>
         <button type="button" onClick={() => {
             closePad();
             setMenu({ kind: "discard" });
@@ -706,7 +703,36 @@ export function LogScreen() {
         />
       ) : null}
 
-      {finishDlg ? <FinishDialog dialog={finishDlg} onDrop={() => void doFinish()} onBack={() => setFinishDlg(null)} onCancelWorkout={() => void doCancelWorkout()} /> : null}
+      {emptyDlg ? <FinishDialog onBack={() => setEmptyDlg(false)} onCancelWorkout={() => void doCancelWorkout()} /> : null}
+      {confirm?.kind === "finish" ? (
+        <ConfirmDialog
+          title={t("finishConfirm.title")}
+          body={
+            <>
+              <span className="block">{t("finishConfirm.body", { count: confirm.done, time: confirm.time })}</span>
+              {confirm.left > 0 ? <span className="mt-1 block">{t("finishConfirm.left", { count: confirm.left })}</span> : null}
+            </>
+          }
+          cancelLabel={t("finishConfirm.back")}
+          okLabel={t("finishConfirm.ok")}
+          onCancel={() => setConfirm(null)}
+          onOk={() => void doFinish()}
+        />
+      ) : null}
+      {confirm?.kind === "untick" ? (
+        <ConfirmDialog
+          title={t("untickConfirm.title", { n: confirm.label })}
+          body={t("untickConfirm.body")}
+          cancelLabel={t("cancel")}
+          okLabel={t("untickConfirm.ok")}
+          onCancel={() => setConfirm(null)}
+          onOk={() => {
+            const c = confirm;
+            setConfirm(null);
+            void onUntick(c.exRowId, c.set);
+          }}
+        />
+      ) : null}
       <ResumeGate onLogPage />
       {flashNode}
     </div>
@@ -739,29 +765,35 @@ function Menus({
     const { ex } = menu;
     const hasSets = ex.sets.some((s) => s.completed_at !== null);
     const next = weightUnit === "kg" ? "lb" : "kg";
+    const showUnit = WEIGHT_TRACKS.has(ex.track_type);
+    const showSwap = !hasSets;
     return (
       <Sheet titleId={titleId} onClose={onClose}>
         <h2 id={titleId} className="text-section break-words">
           {t("exerciseMenuTitle", { name: exNames(ex, locale).primary })}
         </h2>
+        {!showSwap && stage === "menu" ? <p className="text-caption text-ink-2">{t("swap.lockedHint")}</p> : null}
         {stage === "confirm" ? (
           <p className="text-body text-ink-2">{t("removeExerciseBody")}</p>
         ) : (
           <>
-            {WEIGHT_TRACKS.has(ex.track_type) ? (
+            {showUnit ? (
               <Button data-autofocus variant="tonal" onClick={() => onToggleUnit(ex, next)}>
                 <Icon name="updown" size={20} />
                 {t("unit.menu", { unit: next.toUpperCase() })}
               </Button>
             ) : null}
-            <Button data-autofocus={WEIGHT_TRACKS.has(ex.track_type) ? undefined : true} variant="tonal" onClick={() => onSwapExercise(ex)}>
-              <Icon name="swap" size={20} />
-              {t("swap.action")}
-            </Button>
+            {/* P5: ท่าที่ติ๊กไปแล้วอย่างน้อย 1 เซ็ตสลับท่าทดแทนไม่ได้ (ซ่อนเมนู) */}
+            {showSwap ? (
+              <Button data-autofocus={showUnit ? undefined : true} variant="tonal" onClick={() => onSwapExercise(ex)}>
+                <Icon name="swap" size={20} />
+                {t("swap.action")}
+              </Button>
+            ) : null}
           </>
         )}
         <Button
-          data-autofocus={stage === "confirm" ? true : undefined}
+          data-autofocus={stage === "confirm" || (!showUnit && !showSwap) ? true : undefined}
           className="border-warn! text-warn!"
           onClick={() => {
             if (hasSets && stage === "menu") return setStage("confirm");
@@ -806,18 +838,15 @@ function Menus({
 
   if (menu.kind === "discard") {
     return (
-      <Sheet titleId={titleId} onClose={onClose}>
-        <h2 id={titleId} className="text-section">
-          {t("discardTitle")}
-        </h2>
-        <p className="text-body text-ink-2">{hasChecked ? t("discardBody") : t("discardBodyEmpty")}</p>
-        <Button className="border-warn! text-warn!" onClick={() => void mutateSession((d) => discardSession(d)).then(() => router.replace("/"))}>
-          {t("discardConfirm")}
-        </Button>
-        <TextButton data-autofocus onClick={onClose}>
-          {t("keepPlaying")}
-        </TextButton>
-      </Sheet>
+      <ConfirmDialog
+        title={t("discardTitle")}
+        body={hasChecked ? t("discardBody") : t("discardBodyEmpty")}
+        cancelLabel={t("keepPlaying")}
+        okLabel={t("discardConfirm")}
+        danger
+        onCancel={onClose}
+        onOk={() => void mutateSession((d) => discardSession(d)).then(() => router.replace("/"))}
+      />
     );
   }
 

@@ -63,7 +63,7 @@ describe("AppHeader (H1)", () => {
       </>,
     );
     const status = screen.getByRole("status", { name: "กำลังโหลด" });
-    expect(status.querySelectorAll(".fcf-dot")).toHaveLength(3);
+    expect(status.querySelector("[data-loading-cat] svg[data-pose=\"running\"]")).not.toBeNull();
     expect(status.closest("[data-app-header]")).not.toBeNull();
     expect(r.container.querySelector(".fixed.top-3")).toBeNull();
   });

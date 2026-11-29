@@ -55,7 +55,10 @@
     "decrease": "Decrease",
     "increase": "Increase",
     "loading": "Loading",
-    "slow": "Hang on a sec"
+    "slow": "Hang on a sec",
+    "loadingScreen": "Loading…",
+    "loadFailed": "Couldn't load · try again",
+    "retry": "Try again"
   },
   "styleguide": {
     "title": "Style guide",
@@ -778,10 +781,8 @@
     "sessionMenu": "Session menu",
     "noExercises": "No exercises yet. Add the first one.",
     "addExercise": "Add exercise",
-    "finish": "Finish",
     "newRecord": "New record!",
     "record": "Record",
-    "unticked": "Unchecked",
     "setDeleted": "Set deleted",
     "exerciseLimit": "Can't add more. Session limit reached.",
     "setTitle": "Set {n}",
@@ -853,7 +854,13 @@
       "plus": "Add {s} seconds",
       "skip": "Skip",
       "dismiss": "Dismiss",
-      "done": "Rest is over. Go on."
+      "done": "Rest is over. Go on.",
+      "skipConfirm": {
+        "title": "Skip the rest?",
+        "back": "Keep resting",
+        "ok": "Skip",
+        "body": "Start your next set now"
+      }
     },
     "picker": {
       "title": "Pick an exercise",
@@ -866,7 +873,8 @@
       "action": "Swap exercise",
       "title": "Swap exercise",
       "replaced": "Exercise swapped.",
-      "appended": "Kept your logged sets and added the swap below."
+      "appended": "Kept your logged sets and added the swap below.",
+      "lockedHint": "Already ticked, so it can't be swapped"
     },
     "summary": {
       "title": "You showed up",
@@ -958,10 +966,6 @@
       "delete": "Delete"
     },
     "finishDlg": {
-      "uncheckedTitle": "{count, plural, one {# set isn't checked off} other {# sets aren't checked off}}",
-      "uncheckedBody": "Drop them and finish? Your checked sets are kept.",
-      "dropAndFinish": "Drop and finish",
-      "back": "Go back",
       "emptyTitle": "Nothing logged yet",
       "emptyBody": "Check off at least one set to finish. Done for today? You can cancel this workout.",
       "keepGoing": "Keep going"
@@ -971,7 +975,26 @@
     "keepPlaying": "Keep going",
     "setBadgeMenu": "Set type",
     "setLabelN": "Set {n}",
-    "noteSaved": "Note saved"
+    "noteSaved": "Note saved",
+    "clockLabel": "Working out for",
+    "finishWorkout": "Finish workout",
+    "startConfirm": {
+      "title": "Start a workout at {place}?",
+      "body": "The timer starts right away",
+      "ok": "Start now"
+    },
+    "untickConfirm": {
+      "title": "Untick set {n}?",
+      "body": "Your numbers stay",
+      "ok": "Untick"
+    },
+    "finishConfirm": {
+      "title": "Finish workout?",
+      "body": "{count, plural, one {# set} other {# sets}} done · {time}",
+      "left": "{count, plural, one {# unticked set} other {# unticked sets}} will be dropped",
+      "back": "Keep going",
+      "ok": "Finish workout"
+    }
   },
   "sync": {
     "bar": {

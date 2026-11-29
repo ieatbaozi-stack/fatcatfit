@@ -117,19 +117,23 @@ function ExerciseBlockImpl({ ex, unilateral, summary, units, weightUnit, note, l
   };
 
   return (
-    <section aria-label={name} className="flex flex-col border-b border-line pb-6 last:border-b-0">
-      <div className="flex items-start gap-2">
+    <section aria-label={name} data-ex-card data-open={open ? "1" : "0"} className="flex flex-col rounded-card border border-line-strong px-3 pt-1.5 pb-2.5">
+      <div className="flex items-start gap-1">
         <button
           type="button"
           aria-expanded={open}
           aria-label={open ? t("collapse", { name }) : t("expand", { name })}
           onClick={() => setOpen((o) => !o)}
-          className="flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col items-start justify-center py-1 text-left"
+          className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1 text-left"
         >
-          <SessionExName ex={ex} locale={locale} large />
-          {!open ? <span className="num text-caption font-normal text-ink-3">{t("progress", { done, total: sets.length })}</span> : null}
+          {/* P9: ลูกศรชี้ลง = กางอยู่ · ชี้ขวา = พับ (หมุน 90° ไม่ใช้สีสื่อความหมาย) */}
+          <Icon name="down" size={20} strokeWidth={2.6} className={cx("flex-none text-ink-3 transition-transform duration-150 motion-reduce:transition-none", !open && "-rotate-90")} />
+          <span className="flex min-w-0 flex-col items-start">
+            <SessionExName ex={ex} locale={locale} large />
+            {!open ? <span className="num text-caption font-normal text-ink-3">{t("progress", { done, total: sets.length })}</span> : null}
+          </span>
         </button>
-        <button type="button" aria-haspopup="dialog" aria-label={t("exerciseMenu", { name })} onClick={() => onExerciseMenu(ex)} className="grid size-11 flex-none cursor-pointer place-items-center rounded-hand text-ink">
+        <button type="button" aria-haspopup="dialog" aria-label={t("exerciseMenu", { name })} onClick={() => onExerciseMenu(ex)} className="-mr-2 grid size-11 flex-none cursor-pointer place-items-center rounded-hand text-ink">
           <Icon name="more" size={24} strokeWidth={3.2} />
         </button>
       </div>
@@ -139,7 +143,7 @@ function ExerciseBlockImpl({ ex, unilateral, summary, units, weightUnit, note, l
           <NoteRow note={note} onSave={(v) => onNote(ex, v)} />
 
           {/* หัวคอลัมน์ ตรงกับแถวด้านล่าง */}
-          <div className={cx("grid h-11 items-center gap-1 text-caption font-medium text-ink-3", GRID[ex.track_type])}>
+          <div className={cx("-mx-1.5 grid h-11 items-center gap-1 text-caption font-medium text-ink-3", GRID[ex.track_type])}>
             <span className="text-center">{t("head.set")}</span>
             {ex.track_type !== "incline_speed_duration" ? <span className="truncate text-center">{t("head.prev")}</span> : null}
             {cols.map((f) => head(f))}

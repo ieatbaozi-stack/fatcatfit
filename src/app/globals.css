@@ -99,6 +99,8 @@
   --text-body--line-height: 1.65;
   --text-section: 20px;
   --text-section--line-height: 1.4;
+  --text-card: 18px;
+  --text-card--line-height: 1.4;
   --text-page: 28px;
   --text-page--line-height: 1.35;
   --text-numeral: 28px;
@@ -211,32 +213,6 @@
 /* เว้นขอบล่างตาม safe-area (แถบล่าง iPhone) */
 @utility pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
-}
-
-/* จุดเด้ง 3 จุดตอนโหลด (<LoadingDots>) — Pure CSS ไม่ชน id และหยุดอัตโนมัติเมื่อ reduced motion */
-@keyframes fcf-dot-bounce {
-  0%,
-  56%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.35;
-  }
-  28% {
-    transform: translateY(-4px);
-    opacity: 1;
-  }
-}
-
-.fcf-dot {
-  animation: fcf-dot-bounce 0.85s cubic-bezier(0.33, 0.66, 0.66, 1) infinite;
-}
-
-.fcf-dot-2 {
-  animation-delay: 0.11s;
-}
-
-.fcf-dot-3 {
-  animation-delay: 0.22s;
 }
 
 /* หน่วงก่อนแสดงตัวบอกสถานะเปลี่ยนหน้า (กันกะพริบเมื่อหน้าอยู่ในแคช/โหลดเร็ว) */

@@ -63,10 +63,12 @@ export function NoteRow({ note, onSave }: { note: string | null; onSave: (text: 
         <span className="min-w-0 flex-1 break-words whitespace-normal">{note}</span>
       </button>
     ) : (
-      <button type="button" onClick={() => setEditing(true)} className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-caption font-medium text-ink-3">
-        <Icon name="plus" size={14} strokeWidth={2.4} />
-        {t("note.add")}
-      </button>
+      <div className="flex">
+        <button type="button" onClick={() => setEditing(true)} className="-ml-1 inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-hand px-1 text-caption font-medium text-ink-2">
+          <Icon name="plus" size={14} strokeWidth={2.4} />
+          {t("note.add")}
+        </button>
+      </div>
     );
   }
 

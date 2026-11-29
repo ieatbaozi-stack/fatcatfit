@@ -32,6 +32,8 @@ const KEY_BASE =
   "num inline-flex h-14 cursor-pointer select-none items-center justify-center rounded-hand text-section font-semibold text-ink transition-[transform,background-color] duration-100 enabled:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-35";
 const KEY_NUM = `${KEY_BASE} bg-surface-2 enabled:active:bg-line-strong`;
 const KEY_FN = `${KEY_BASE} bg-paper-2 text-body enabled:active:bg-surface-2`;
+// ปุ่มซ่อนแป้น (P13): เทาเข้ม ตัวอักษรสีอ่อน — ต่างจาก −/+ (พื้นอ่อน) และไม่ดำเท่า ถัดไป → · คอนทราสต์ ≥ 4.5:1 ทั้งสว่าง/มืด
+const KEY_HIDE = `${KEY_BASE} bg-ink-3 text-body text-paper`;
 const KEY_GO = `${KEY_BASE} bg-ink text-body text-paper`;
 
 // ปุ่มบนแป้นไม่ขโมยโฟกัส (ช่องที่แตะค้างอยู่ · แป้นพิมพ์คอมยังทำงาน)
@@ -91,7 +93,7 @@ export function NumPad({ open, caption, stepText, canMinus, canPlus, canDot, typ
         {num("1")}
         {num("2")}
         {num("3")}
-        <button type="button" aria-label={t("hideLabel")} className={KEY_FN} onPointerDown={keep} onClick={() => onAction("hide")}>
+        <button type="button" aria-label={t("hideLabel")} data-pad-hide className={KEY_HIDE} onPointerDown={keep} onClick={() => onAction("hide")}>
           <Icon name="down" size={20} className="mr-1" />
           {t("hide")}
         </button>
