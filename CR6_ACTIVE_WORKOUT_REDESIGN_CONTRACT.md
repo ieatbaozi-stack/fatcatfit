@@ -1,6 +1,6 @@
 # CR6_ACTIVE_WORKOUT_REDESIGN_CONTRACT.md
 
-> ร่าง 1 · 2026-11-29 · ผู้เขียน: Lead · สถานะ: **กำลังทำ** (boss อนุมัติ D0–D9 ตามข้อเสนอทั้งหมด 2026-11-29)
+> ร่าง 1 · 2026-11-29 · ผู้เขียน: Lead · สถานะ: **ตรวจ → รอ merge (v0.8.0)** · QA รอบสุดท้ายผ่าน (e2e 590/0) (boss อนุมัติ D0–D9 ตามข้อเสนอทั้งหมด 2026-11-29)
 > อ้างอิง: [PRD](docs/prd/PRD.md) E3 · [ADR 0003](docs/adr/0003-data-model.md) · [ADR 0004](docs/adr/0004-offline-sync.md) · [DESIGN](docs/design/DESIGN.md) · [UX](docs/design/UX.md) · [R3 contract](R3_LOGGING_CONTRACT.md) (D1, D2, D6) · [CR5 contract](CR5_CATALOG_UPGRADE_CONTRACT.md) (D4, D6, D7) · [PROCESS](PROCESS.md) · [TEAM](TEAM.md)
 > สเปกต้นทางของ boss: ไฟล์ `ux_ui_redesign_spec_prompt_fatcatfit.md` (อยู่นอก repo · ไม่ commit) — contract นี้สรุปเฉพาะสิ่งที่ทำจริง
 > branch: `cr6-active-workout` · รุ่นเมื่อปิดรอบ: **`v0.8.0`** (minor) · ต้องเสร็จก่อน: CR5 ✅ (`v0.7.0`) · รอบถัดไป: R3b ประวัติ + แก้ย้อนหลัง + ตั้งค่า (`v0.9.0`)
@@ -144,7 +144,7 @@
 
 ## สถานะ (Lead อัปเดตระหว่างรอบ)
 
-draft → boss อนุมัติ D0–D9 (2026-11-29) → **กำลังทำ** → ตรวจ → รอ merge → ปิด
+draft → boss อนุมัติ D0–D9 (2026-11-29) → กำลังทำ → ตรวจ → **รอ merge (v0.8.0)** · QA รอบสุดท้ายผ่าน (e2e 590/0) · Lead รันเกตก่อนเปิด PR → ปิด
 
 ## บันทึกระหว่างรอบ
 
@@ -158,3 +158,7 @@ draft → boss อนุมัติ D0–D9 (2026-11-29) → **กำลัง�
 | 2026-11-29 | ผล architect (ADR 0003 ข้อ 3.3 · ADR 0004 "ส่วนที่ปรับใน CR6") | Lead ตัดสิน 3 ข้อทางเทคนิค (ไม่กระทบสิ่งที่ boss เห็น): ใช้ code `parent_missing` เดิมแทน `exercise_missing` · unique บางส่วน `WHERE deleted_at IS NULL` · ไคลเอนต์ไม่ส่ง delete ของ pref (ใช้ upsert ค่า null) |
 | 2026-11-29 | ผล researcher ([docs/research/2026-11-29-cr6-keyboard-viewport.md](docs/research/2026-11-29-cr6-keyboard-viewport.md)) | iOS standalone ใช้ `visualViewport` วางแถบเหนือคีย์บอร์ดให้นิ่งไม่ได้แน่นอน (WebKit bug 237851 · iOS 26.0 ค้าง) และ iOS 17/18 ไม่มี `interactive-widget`/VirtualKeyboard API → **แถบช่วยในการ์ดใต้แถวที่โฟกัสเป็นแบบหลักทุกแพลตฟอร์ม** (แผนสำรองในตารางความเสี่ยงกลายเป็นแผนหลัก · ไม่เปลี่ยนเกณฑ์ผ่าน) · ช่องกรอกใช้ `type="text"` + `inputmode` (เลือกเลขเดิมได้) · รับทั้ง `.` และ `,` เป็นทศนิยม · ลบเซ็ตผ่านเมนูเป็นทางหลัก ปัดซ้ายเป็นทางเสริม · ต้องทดสอบ iPhone จริง |
 | 2026-11-29 | boss ตอบ "Approve all" | อนุมัติ D0–D9 ตามข้อเสนอ (ตัวหนา) ทั้งหมด · เริ่มขั้น 0 (researcher ∥ architect ∥ ux-brand) บน branch `cr6-active-workout` |
+| 2026-11-29 | แก้รอบ 2 หลัง qa/security (บ่าย) | H1: `29fd879` `be0dfd6` (pwa-offline) ค่าที่ส่งแล้วคงอยู่ในมุมมองจนกว่า bootstrap ถัดไป · ผลที่ applied เท่านั้นถูกพับ ops ที่ stale ถูกทิ้ง · H2 M3 L4 L5 L6 + ช่องโน้ตบรรทัดเดียว: `3a1aaa9` (frontend) สถานะคีย์บอร์ดยึด focus · NumInput ไม่ล้างร่าง · ลำดับคอลัมน์ลู่วิ่ง · ตัดโค้ดตาย · L2: `2a3e7e5` (platform) ตัด LRM/RLM/ALM · N1 N2: `0c29868` (frontend) NumInput คงร่างระหว่างรอ write ของตัวเอง · popover ไม่รับการเลื่อนทันทีหลังเปิด · แตะซ้ำเลือกทั้งหมด |
+| 2026-11-29 | ตรวจซ้ำหลังแก้ | unit `npm test`: 90 ไฟล์ / 1398 เทสต์ ผ่านทั้งหมด (Lead รันเอง 09:07) · qa-test re-check e2e (`a45fc3f`) ครอบ H1 ข้ามการ bootstrap, เปลี่ยนชื่อสถานที่, อัปเกรด snapshot v0.7.0, ให้ยินยอมใหม่ 1 ครั้ง · **ผล e2e รอบสุดท้าย: รอ** |
+| 2026-11-29 | เตรียมรุ่น (ops-release) | `b9b4a82` `chore(release): v0.8.0` · `package.json` + `CHANGELOG.md` หัว `[0.8.0] - 2026-11-29` · ยังไม่มี tag `v0.8.0` (ทำหลัง merge) · CHANGELOG ยังมีช่องว่างบรรทัดในไฟล์ที่ยังไม่ commit (Lead ดู) |
+| 2026-11-29 | qa-test รอบสุดท้าย (HEAD `0c29868`) | **ผ่าน** เกณฑ์ 1–13 (ข้อ 8 ผ่านบางส่วน: ยังไม่มีตัวเลข "ปริมาณรวม" ในแอป → R5) · lint/typecheck/unit 1398/drizzle/catalog/build/docs-check ผ่าน · e2e 590 ผ่าน 0 ล้ม · N1 ("505") และ N2 แก้แล้ว (`0c29868`) |

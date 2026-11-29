@@ -5,7 +5,7 @@
 ## สถานะตอนนี้ (Lead อัปเดตเมื่อสถานะเปลี่ยน)
 
 - รุ่นล่าสุดบน production: **v0.7.0** (CR5 คลังท่าอัปเกรด + Soft Delete · PR #26 merged 2026-11-28 · ก่อนหน้า: PR #25 เอกสาร + `.agents/` · v0.6.0 R3a)
-- **กำลังทำ (Claude Code Lead): CR6 ปรับโฉมหน้าจด Active Workout + หน่วย `kg`/`lb` รายท่า (`v0.8.0`)** บน branch `cr6-active-workout` (contract: [CR6_ACTIVE_WORKOUT_REDESIGN_CONTRACT.md](../CR6_ACTIVE_WORKOUT_REDESIGN_CONTRACT.md) · boss อนุมัติ D0–D9 2026-11-29)
+- **รอ merge (Claude Code Lead): CR6 ปรับโฉมหน้าจด Active Workout + หน่วย `kg`/`lb` รายท่า (`v0.8.0`)** บน branch `cr6-active-workout` · ตรวจอิสระผ่านแล้ว · **QA รอบสุดท้ายผ่าน (e2e 590/0)** · ยังไม่เปิด PR (contract: [CR6_ACTIVE_WORKOUT_REDESIGN_CONTRACT.md](../CR6_ACTIVE_WORKOUT_REDESIGN_CONTRACT.md) · boss อนุมัติ D0–D9 2026-11-29)
 - ถัดไป: **R3b (`v0.9.0`)** แท็บประวัติ + แก้ย้อนหลัง + ตั้งค่าหน่วย/เวลาพัก → **R4 (`v0.10.0`)** เทมเพลต + ร่างกาย → **R5 (`v0.11.0`)** ความคืบหน้า → **R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
 - Thin wrappers ของ Antigravity subagents อยู่ที่ `.agents/agents/*.md` และตาราง routing อยู่ที่ [.agents/MODEL_ROUTING.md](../.agents/MODEL_ROUTING.md)
 
