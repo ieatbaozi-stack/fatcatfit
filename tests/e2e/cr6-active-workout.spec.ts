@@ -300,14 +300,14 @@ test.describe("CR6 1-Tap · คีย์บอร์ด · แถวตามค
     const sec = region(page, bench.name);
 
     // แถวสร้างตามครั้งก่อน: จำนวน + ประเภทเท่าเดิม ยังไม่ติ๊ก (Lead ตัดสิน 2026-11-29)
-    expect(await labels(sec)).toEqual(["W", "1", "2"]);
+    await expect.poll(() => labels(sec)).toEqual(["W", "1", "2"]);
     await expect(sec.getByRole("button", { pressed: true })).toHaveCount(0);
     await expect(input(sec, l, "weight").nth(0)).toHaveAttribute("placeholder", "40");
     await expect(input(sec, l, "weight").nth(1)).toHaveAttribute("placeholder", "60");
     await expect(input(sec, l, "weight").nth(2)).toHaveAttribute("placeholder", "62.5");
     await expect(sec.getByLabel(msg(l, "log.prev").replace("{value}", "60 × 8"))).toBeVisible();
     // ท่าไม่เคยเล่น = 1 แถวว่าง
-    expect(await labels(region(page, fresh.name))).toEqual(["1"]);
+    await expect.poll(() => labels(region(page, fresh.name))).toEqual(["1"]);
 
     await tick(sec, l, 1).click();
     await expect(tick(sec, l, 1)).toHaveAttribute("aria-pressed", "true");
@@ -436,6 +436,7 @@ test.describe("CR6 1-Tap · คีย์บอร์ด · แถวตามค
     await startWith(page, l, [bench.name]);
     const w = input(region(page, bench.name), l, "weight").first();
     await w.tap();
+    await page.waitForTimeout(100); // ให้ select() แบบหน่วง (สำหรับ iOS) ทำงานก่อนพิมพ์ เหมือนคนจริง
     await page.keyboard.type("55");
     await page.getByRole("button", { name: msg(l, "log.kb.plus").replace("{step}", "2.5") }).click();
     await expect(w, "ช่องต้องแสดงค่าหลังกด + (ค่าที่เก็บเป็น 57.5 แล้ว)").toHaveValue("57.5");
@@ -464,7 +465,7 @@ test.describe("CR6 แก้แถวที่ติ๊ก · ประเภท
     await tick(sec, l, 1).click();
     for (let i = 0; i < 4; i++) await sec.getByRole("button", { name: msg(l, "log.addSet"), exact: true }).click();
     await tick(sec, l, 2).click();
-    expect(await labels(sec)).toEqual(["1", "2", "3", "4", "5"]);
+    await expect.poll(() => labels(sec)).toEqual(["1", "2", "3", "4", "5"]);
     await expect.poll(async () => (await serverSets(id)).length, { timeout: 20_000 }).toBe(2);
 
     // แก้แถวที่ติ๊กแล้ว → sync ค่าใหม่ (ไม่เพิ่มแถว)
@@ -482,22 +483,22 @@ test.describe("CR6 แก้แถวที่ติ๊ก · ประเภท
       await expect(menu).toHaveCount(0);
     };
     await pickKind(1, new RegExp(`^W ${esc(msg(l, "log.setType.warmup"))}`));
-    expect(await labels(sec)).toEqual(["1", "W", "2", "3", "4"]);
+    await expect.poll(() => labels(sec)).toEqual(["1", "W", "2", "3", "4"]);
     await pickKind(3, new RegExp(`^D ${esc(msg(l, "log.setType.drop"))}`));
     await pickKind(4, new RegExp(`^F ${esc(msg(l, "log.setType.failure"))}`));
-    expect(await labels(sec)).toEqual(["1", "W", "2", "D", "F"]);
+    await expect.poll(() => labels(sec)).toEqual(["1", "W", "2", "D", "F"]);
     await expect(badge(sec).nth(3)).toHaveAccessibleName(new RegExp(`^${esc(msg(l, "log.setType.drop"))}`));
     // ประเภทของเซ็ตที่ติ๊กแล้วขึ้นเซิร์ฟเวอร์
     await expect.poll(async () => (await serverSets(id)).map((s) => s.set_kind), { timeout: 20_000 }).toEqual(["normal", "warmup"]);
     // กลับเป็นปกติ → เลขเรียงใหม่
     await pickKind(1, new RegExp(`^1 ${esc(msg(l, "log.setType.normal"))}`));
-    expect(await labels(sec)).toEqual(["1", "2", "3", "D", "F"]);
+    await expect.poll(() => labels(sec)).toEqual(["1", "2", "3", "D", "F"]);
 
     // ปัดซ้ายเกินครึ่งแถว (ช้า) = ลบเลย + toast เลิกทำ
     const rows = sec.locator("[data-set-wrap]");
     await swipeLeft(page, rows.nth(2), 200, 30);
     await expect(rows).toHaveCount(4);
-    expect(await labels(sec)).toEqual(["1", "2", "D", "F"]);
+    await expect.poll(() => labels(sec)).toEqual(["1", "2", "D", "F"]);
     await expect(page.getByRole("status").filter({ hasText: msg(l, "log.setDeleted") })).toBeVisible();
 
     // ปัดค้าง (~90px ช้า) → ปุ่ม ลบ โผล่ → แตะ = ลบ
@@ -506,7 +507,7 @@ test.describe("CR6 แก้แถวที่ติ๊ก · ประเภท
     await expect(del).toBeVisible();
     await del.click();
     await expect(rows).toHaveCount(3);
-    expect(await labels(sec)).toEqual(["1", "2", "D"]);
+    await expect.poll(() => labels(sec)).toEqual(["1", "2", "D"]);
 
     // ลบจากเมนูเลขเซ็ต (ทางหลัก) → เลิกทำได้
     await badge(sec).nth(2).click();
@@ -823,6 +824,141 @@ test.describe("CR6 ออฟไลน์ (เกณฑ์ 11)", () => {
 });
 
 // =====================================================================================================
+test.describe("CR6 รอบแก้: H1 ข้าม bootstrap · ชื่อสถานที่ไม่เด้งกลับ · อัปเกรดจาก v0.7.0 · ยินยอมใหม่", () => {
+  test.beforeEach(({}, info) => test.skip(info.project.name !== "mobile", "จอมือถือ"));
+
+  test("H1: สลับ LB แล้วรอ > 5 วิ (ผ่าน bootstrap) → ยัง LB · แก้แถวที่ติ๊กแล้วส่งเป็น lb · reload ยัง LB", async ({ page, baseURL }) => {
+    const l: L = "en";
+    const { u, id } = await asUser(page, baseURL!, l);
+    await ensurePlace(u);
+    const bench = await catalogEx("source_ref = $1", [BENCH_REF]);
+    let boots = 0;
+    page.on("response", (r) => {
+      if (r.url().endsWith("/api/bootstrap") && r.status() === 200) boots += 1;
+    });
+    await page.goto("/");
+    await waitLocalReady(page, id);
+    await startWith(page, l, [bench.name]);
+    const sec = region(page, bench.name);
+    await type(page, l, input(sec, l, "weight").first(), "30");
+    await type(page, l, input(sec, l, "reps").first(), "10");
+    await tick(sec, l, 1).click();
+    await expect.poll(async () => (await serverSets(id)).length, { timeout: 20_000 }).toBe(1);
+    const bootsBefore = boots;
+    await sec.getByRole("button", { name: /kilograms\. Tap to switch to pounds/ }).click();
+    await expect(input(sec, l, "weight").first()).toHaveValue("66.1");
+    // ทุกช่วงระหว่าง op ออกจากคิว → bootstrap รอบใหม่ หน่วยต้องไม่เด้งกลับ
+    const samples: string[] = [];
+    for (let i = 0; i < 16; i++) {
+      samples.push((await input(sec, l, "weight").first().getAttribute("aria-label")) ?? "");
+      await page.waitForTimeout(500);
+    }
+    expect(boots, "มี bootstrap ใหม่ระหว่างรอ").toBeGreaterThan(bootsBefore);
+    expect(samples.filter((s) => !/^Weight lb/.test(s)), "หน่วยไม่เด้งกลับ").toEqual([]);
+    await type(page, l, input(sec, l, "weight").first(), "70");
+    await expect.poll(async () => (await serverSets(id)).at(-1), { timeout: 20_000 }).toMatchObject({ weight_input: 70, weight_unit: "lb" });
+    await page.reload();
+    await expect(input(region(page, bench.name), l, "weight").first()).toHaveAccessibleName(/^Weight lb/);
+    await expect(input(region(page, bench.name), l, "weight").first()).toHaveValue("70");
+  });
+
+  test("เปลี่ยนชื่อสถานที่ (ออนไลน์) → ชื่อใหม่ไม่เด้งกลับระหว่างส่งกับ bootstrap ถัดไป", async ({ page, baseURL }) => {
+    const l: L = "en";
+    const { u, id } = await asUser(page, baseURL!, l);
+    await ensurePlace(u);
+    await page.goto("/");
+    await waitLocalReady(page, id);
+    await page.goto("/me/places");
+    const first = page.getByRole("main").getByRole("button").filter({ hasNotText: msg(l, "places.add") }).first();
+    await first.click();
+    const sheet = page.getByRole("dialog");
+    await sheet.getByLabel(msg(l, "places.name")).fill("QA Renamed Gym");
+    await sheet.getByRole("button", { name: msg(l, "places.save") }).click();
+    await expect(sheet).toBeHidden();
+    const names: number[] = [];
+    for (let i = 0; i < 16; i++) {
+      names.push(await page.getByRole("button", { name: /^QA Renamed Gym/ }).count());
+      await page.waitForTimeout(500);
+    }
+    expect(names.filter((n) => n === 0).length, "ชื่อใหม่หายไปบางช่วง").toBe(0);
+    expect((await sql<{ n: number }>("select count(*)::int n from place where user_id=$1 and name='QA Renamed Gym'", [id]))[0].n).toBe(1);
+  });
+
+  test("อัปเกรดจาก v0.7.0: snapshot ในเครื่องไม่มี settled / exercise_prefs → เปิดได้ทั้งออฟไลน์และออนไลน์ · ใช้หน้าจดได้", async ({ page, context, baseURL }) => {
+    const l: L = "en";
+    const { u, id } = await asUser(page, baseURL!, l);
+    await ensurePlace(u);
+    const bench = await catalogEx("source_ref = $1", [BENCH_REF]);
+    await installOffline(page, id);
+    // ทำ snapshot ให้เหมือนรุ่น v0.7.0: { data, fetched_at } ไม่มี settled และ data ไม่มี exercise_prefs
+    await page.evaluate(async (name) => {
+      const db = await new Promise<IDBDatabase>((res, rej) => {
+        const r = indexedDB.open(name);
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      });
+      const store = Array.from(db.objectStoreNames).find((s) => s === "snapshot")!;
+      const cur = await new Promise<{ data: Record<string, unknown>; fetched_at: number }>((res, rej) => {
+        const r = db.transaction(store).objectStore(store).get("current");
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      });
+      const data = { ...cur.data };
+      delete data.exercise_prefs;
+      await new Promise<void>((res, rej) => {
+        const tx = db.transaction(store, "readwrite");
+        tx.objectStore(store).put({ data, fetched_at: cur.fetched_at }, "current");
+        tx.oncomplete = () => res();
+        tx.onerror = () => rej(tx.error);
+      });
+      db.close();
+    }, `fcf:v1:${id}`);
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    // ออฟไลน์ก่อน
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByRole("button", { name: msg(l, "log.start"), exact: true })).toBeVisible({ timeout: 15_000 });
+    await startWith(page, l, [bench.name]);
+    const sec = region(page, bench.name);
+    await expect(input(sec, l, "weight").first()).toHaveAccessibleName(/^Weight kg/);
+    await sec.getByRole("button", { name: /kilograms\. Tap to switch to pounds/ }).click();
+    await expect(input(sec, l, "weight").first()).toHaveAccessibleName(/^Weight lb/);
+    // ออนไลน์ → ส่งได้ · snapshot ใหม่มี exercise_prefs
+    await context.setOffline(false);
+    await expect.poll(async () => (await sql<{ weight_unit: string }>("select weight_unit from user_exercise_pref where user_id=$1", [id]))[0]?.weight_unit, { timeout: 20_000 }).toBe("lb");
+    await page.reload();
+    await expect(input(region(page, bench.name), l, "weight").first()).toHaveAccessibleName(/^Weight lb/);
+    await expect.poll(async () => Array.isArray(((await idbRead(page, id, "snapshot")) as { data?: { exercise_prefs?: unknown } } | null)?.data?.exercise_prefs), { timeout: 20_000 }).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test("ผู้ใช้เดิมที่ยินยอมประกาศ 2026-11-20 → เห็นจอยินยอมใหม่ 1 ครั้ง → ยินยอม → ใช้ต่อได้ ข้อมูลเดิมอยู่ · ครั้งถัดไปไม่ถามอีก", async ({ page, baseURL }) => {
+    const l: L = "th";
+    const { u, id } = await asUser(page, baseURL!, l);
+    const placeId = await ensurePlace(u);
+    const bench = await catalogEx("source_ref = $1", [BENCH_REF]);
+    await seedSession(u, placeId, bench.id, Date.now() - DAY, [{ w: 50, r: 5 }]);
+    await sql("update consent_record set notice_version = '2026-11-20' where user_id = $1", [id]);
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/consent$/, { timeout: 15_000 });
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(msg(l, "consent.title"));
+    await page.getByText(msg(l, "consent.ageCheckbox")).click();
+    await page.getByText(msg(l, "consent.checkbox")).click();
+    await page.getByRole("button", { name: msg(l, "consent.agree") }).click();
+    await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+    await waitForAuthReady(page);
+    const rows = await sql<{ notice_version: string }>("select notice_version from consent_record where user_id=$1 order by accepted_at", [id]);
+    expect(rows.map((r) => r.notice_version)).toEqual(["2026-11-20", "2026-11-29"]);
+    expect((await serverSets(id)).length, "ข้อมูลเดิมอยู่").toBe(1);
+    await page.reload();
+    await expect(page).toHaveURL(/\/$/);
+    await page.waitForTimeout(1500);
+    await expect(page).not.toHaveURL(/\/consent/);
+    await expect(page.getByRole("button", { name: msg(l, "log.start"), exact: true })).toBeVisible();
+  });
+});
+
 test.describe("CR6 หน้าตา 360 px Light/Dark TH/EN (เกณฑ์ 13)", () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "mobile", "จอมือถือ"));
 
@@ -883,7 +1019,7 @@ test.describe("CR6 หน้าตา 360 px Light/Dark TH/EN (เกณฑ์ 1
         await expect(page.getByRole("dialog")).toHaveCount(0);
         const sec = page.locator("section").first();
         // แถวตามครั้งก่อน W · 1 · D · F (ไม่สื่อด้วยสีอย่างเดียว: ป้ายเป็นตัวอักษร)
-        expect(await labels(sec)).toEqual(["W", "1", "D", "F"]);
+        await expect.poll(() => labels(sec)).toEqual(["W", "1", "D", "F"]);
         await check("pre-created rows");
         await tick(sec, l, 1).click();
         await expect(tick(sec, l, 1)).toHaveAttribute("aria-pressed", "true");
