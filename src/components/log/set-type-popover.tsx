@@ -18,6 +18,8 @@ const KINDS: { kind: SetKind; mark: string; name: "warmup" | "normal" | "drop" |
   { kind: "failure", mark: "F", name: "failure", hint: "failureHint" },
 ];
 
+const IGNORE_SCROLL_MS = 300;
+
 export function SetTypePopover({ anchor, current, onPick, onDelete, onClose }: { anchor: PopoverAnchor; current: SetKind; onPick: (k: SetKind) => void; onDelete: () => void; onClose: () => void }) {
   const t = useTranslations("log");
   const box = useRef<HTMLDivElement>(null);
@@ -40,7 +42,11 @@ export function SetTypePopover({ anchor, current, onPick, onDelete, onClose }: {
   useEffect(() => {
     const first = box.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? box.current?.querySelector<HTMLElement>("[role^=menuitem]");
     first?.focus({ preventScroll: true });
-    const close = () => onClose();
+    // เลื่อนจิ๋วๆ หลังเปิด (⌄/blur ปรับหน้า) ไม่ปิด
+    const openedAt = performance.now();
+    const close = () => {
+      if (performance.now() - openedAt > IGNORE_SCROLL_MS) onClose();
+    };
     window.addEventListener("scroll", close, { passive: true, capture: true });
     window.addEventListener("resize", close);
     return () => {

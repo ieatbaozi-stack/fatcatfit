@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { useState } from "react";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithIntl } from "../test-utils";
 import { FinishDialog } from "./finish-dialog";
@@ -32,6 +32,25 @@ function Field({ field, onChange }: { field: "weight" | "reps" | "duration"; onC
 }
 
 describe("NumInput", () => {
+  it("เขียนลงเครื่องช้า (prop ตามมาทีหลัง) ไม่ทำให้ draft หาย: 5 → 55 ไม่ใช่ 505", () => {
+    vi.useFakeTimers();
+    try {
+      function Slow() {
+        const [v, setV] = useState<number | null>(50);
+        return <NumInput field="weight" value={v} placeholder="" label="w" checked={false} invalid={false} nav={{ ex: "e", set: "s" }} onChange={(n) => setTimeout(() => setV(n), 100)} onBlur={() => {}} />;
+      }
+      renderWithIntl(<Slow />);
+      const el = screen.getByRole("textbox", { name: "w" }) as HTMLInputElement;
+      fireEvent.focus(el);
+      fireEvent.change(el, { target: { value: "5" } });
+      expect(el.value).toBe("5");
+      fireEvent.change(el, { target: { value: "55" } });
+      act(() => void vi.advanceTimersByTime(150));
+      expect(el.value).toBe("55");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("type=text + inputmode ตามช่อง · รับ , เป็นทศนิยม · ตัวอักษรอื่นไม่ถูกรับ", () => {
     const fn = vi.fn();
     renderWithIntl(<Field field="weight" onChange={fn} />);

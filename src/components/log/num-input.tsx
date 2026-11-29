@@ -43,9 +43,14 @@ export function selectAll(el: HTMLInputElement | null): void {
 }
 
 export function NumInput({ field, value, placeholder, label, checked, invalid, describedBy, nav, onChange, onBlur }: Props) {
-  // draft = ข้อความที่กำลังพิมพ์ (จำค่าที่มันแปลงได้ไว้ด้วย) · ค่าเปลี่ยนจากที่อื่น (ปุ่ม −/+ · sync) = ทิ้ง draft
-  const [draft, setDraft] = useState<{ text: string; v: number | null } | null>(null);
-  if (draft !== null && draft.v !== value) setDraft(null);
+  // draft = ข้อความที่กำลังพิมพ์ + ค่าที่ช่องนี้ส่งออกไปแล้ว (sent) · prop เปลี่ยนเป็นค่าที่ช่องส่งเอง (เขียนลงเครื่องเสร็จทีหลัง) = ไม่ใช่การเปลี่ยนจากข้างนอก
+  // prop เปลี่ยนเป็นค่าอื่น (ปุ่ม −/+ · sync) = ทิ้ง draft · prop ที่ยังไม่เปลี่ยน (ค่าเก่าค้าง) ไม่ทิ้ง
+  const [draft, setDraft] = useState<{ text: string; sent: (number | null)[] } | null>(null);
+  const [prev, setPrev] = useState(value);
+  if (prev !== value) {
+    setPrev(value);
+    if (draft !== null && !draft.sent.includes(value)) setDraft(null);
+  }
   const isTime = isTimeField(field);
   const decimals = decimalsOfField(field);
   const shown = draft?.text ?? (isTime ? (value === null ? "" : formatClock(value)) : formatNumber(value, decimals));
@@ -61,11 +66,11 @@ export function NumInput({ field, value, placeholder, label, checked, invalid, d
     // ตัวอักษรที่ไม่ใช่เลข / จุดเกิน 1 ตัว / จุดในช่องจำนวนเต็ม = ไม่รับ (ค่าเดิมคงอยู่) ไม่แปลงให้เป็นอย่างอื่น
     if (!(integer ? /^[0-9]*$/ : /^[0-9]*\.?[0-9]*$/).test(text)) return;
     if (text === "") {
-      setDraft({ text, v: null });
+      setDraft({ text, sent: [...(draft?.sent ?? []), null] });
       return onChange(null);
     }
     const parsed = parseNumber(text);
-    setDraft({ text, v: parsed ?? value });
+    setDraft({ text, sent: parsed === null ? (draft?.sent ?? []) : [...(draft?.sent ?? []), parsed] });
     if (parsed !== null) onChange(parsed);
   }
 
@@ -91,6 +96,7 @@ export function NumInput({ field, value, placeholder, label, checked, invalid, d
         setDraft(null);
         selectAll(e.currentTarget);
       }}
+      onClick={(e) => selectAll(e.currentTarget)}
       onChange={(e) => type(e.target.value)}
       onBlur={() => {
         setDraft(null);
