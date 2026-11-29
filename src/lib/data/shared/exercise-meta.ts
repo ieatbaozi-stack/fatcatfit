@@ -123,9 +123,12 @@ export const EXERCISE_LIMITS = {
 export const CATALOG_ID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const isCatalogId = (v: unknown): v is string => typeof v === "string" && CATALOG_ID_REGEX.test(v);
 
-/** ตัดอักขระควบคุม (\p{Cc}) และตัวควบคุมทิศทางข้อความ U+202A–202E, U+2066–2069 ออกจากชื่อที่ผู้ใช้พิมพ์ (security L2) */
+/** ตัดอักขระควบคุม (\p{Cc}) และตัวควบคุมทิศทางข้อความ U+202A–202E, U+2066–2069 และเครื่องหมายทิศทาง U+200E (LRM) U+200F (RLM) U+061C (ALM) ออกจากชื่อที่ผู้ใช้พิมพ์ (security L2) */
 const ch = (code: number) => String.fromCharCode(code);
-const CONTROL_CHARS = new RegExp(`[\\p{Cc}${ch(0x202a)}-${ch(0x202e)}${ch(0x2066)}-${ch(0x2069)}]`, "gu");
+const CONTROL_CHARS = new RegExp(
+  `[\\p{Cc}${ch(0x061c)}${ch(0x200e)}${ch(0x200f)}${ch(0x202a)}-${ch(0x202e)}${ch(0x2066)}-${ch(0x2069)}]`,
+  "gu",
+);
 export const stripControlChars = (s: string): string => s.replace(CONTROL_CHARS, "");
 
 /** คำค้นของแถวคลังคั่นด้วยตัวนี้ในคอลัมน์ `search_terms` (ADR 0003: ไม่ใช้ JSON) */
