@@ -53,7 +53,7 @@ export const GRID: Record<TrackType, string> = {
   duration: "grid-cols-[2.75rem_minmax(3.5rem,1fr)_4.75rem_2.75rem_3.5rem]",
   distance_duration: "grid-cols-[2.75rem_minmax(3.5rem,1fr)_4rem_4.75rem_3.5rem]",
   weight_duration: "grid-cols-[2.75rem_minmax(3.5rem,1fr)_4.5rem_4.75rem_3.5rem]",
-  incline_speed_duration: "grid-cols-[2.75rem_minmax(4rem,1fr)_minmax(3.5rem,1fr)_minmax(4.75rem,1fr)_3.5rem]",
+  incline_speed_duration: "grid-cols-[2.75rem_minmax(3.5rem,1fr)_minmax(4rem,1fr)_minmax(4.75rem,1fr)_3.5rem]",
 };
 
 type Props = {

@@ -127,6 +127,7 @@ export function LogScreen() {
   const [typing, setTyping] = useState(false);
   const [scrollTo, setScrollTo] = useState<string | null>(null);
   const blurTimer = useRef<number | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const title = useSessionTitle(d);
 
   // เลือกท่าเปิดเอง ตอนเซสชันยังไม่มีท่า (เริ่ม → เลือกท่า · 3 แตะ) — ปิดแล้วจะไม่เปิดซ้ำ
@@ -192,22 +193,37 @@ export function LogScreen() {
   function onFocusIn(e: React.FocusEvent<HTMLDivElement>) {
     if (blurTimer.current !== null) window.clearTimeout(blurTimer.current);
     const el = e.target;
-    if (el instanceof HTMLInputElement && el.dataset.nav) {
-      setFocus({ exId: el.dataset.ex ?? "", setId: el.dataset.set ?? "", field: el.dataset.field as SetField });
-      setTyping(true);
-    } else if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
-      setFocus(null);
-      setTyping(true);
-    }
+    // ช่องกรอก = ทันที · ปุ่ม/อย่างอื่น = รอ grace ก่อนปิดแถบช่วยกรอก (กันแถบหุบตอน mousedown แล้วแตะพลาด)
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) syncFocus(el);
+    else blurTimer.current = window.setTimeout(() => syncFocus(document.activeElement), BLUR_GRACE_MS);
   }
   function onFocusOut() {
     if (blurTimer.current !== null) window.clearTimeout(blurTimer.current);
-    blurTimer.current = window.setTimeout(() => {
-      const a = document.activeElement;
-      if (!(a instanceof HTMLInputElement && a.dataset.nav)) setFocus(null);
-      if (!(a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement)) setTyping(false);
-    }, BLUR_GRACE_MS);
+    blurTimer.current = window.setTimeout(() => syncFocus(document.activeElement), BLUR_GRACE_MS);
   }
+  // "คีย์บอร์ดเปิด" = โฟกัสจริงอยู่ที่ input/textarea ในหน้านี้ (ปุ่ม/ตัวที่ถูกถอดออก = ปิด)
+  function syncFocus(el: Element | null) {
+    const root = rootRef.current;
+    const live = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? (el.isConnected && root?.contains(el) ? el : null) : null;
+    if (live instanceof HTMLInputElement && live.dataset.nav) {
+      setFocus({ exId: live.dataset.ex ?? "", setId: live.dataset.set ?? "", field: live.dataset.field as SetField });
+    } else {
+      setFocus(null);
+    }
+    setTyping(live !== null);
+  }
+  // โฟกัสอยู่บนช่องที่ถูกถอดออกจากหน้า (เช่น ปิด picker) → เบราว์เซอร์ไม่ยิง focusout · ตรวจซ้ำเมื่อ DOM เปลี่ยน
+  useEffect(() => {
+    if (!typing) return;
+    const root = rootRef.current;
+    if (!root) return;
+    const obs = new MutationObserver(() => {
+      const a = document.activeElement;
+      if (!(a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement) || !root.contains(a)) syncFocus(a);
+    });
+    obs.observe(document.body, { childList: true, subtree: true });
+    return () => obs.disconnect();
+  }, [typing]);
 
   /** ฉลองสถิติใหม่ของท่า (เซ็ตแรกที่ชนะตัวใดตัวหนึ่ง) */
   const celebrate = useCallback(
@@ -383,7 +399,7 @@ export function LogScreen() {
   const hasChecked = totalCompleted(d) > 0;
 
   return (
-    <div className={cx("-mt-7 flex flex-1 flex-col", d.rest && !typing ? "pb-24" : "pb-8")} onFocus={onFocusIn} onBlur={onFocusOut}>
+    <div ref={rootRef} className={cx("-mt-7 flex flex-1 flex-col", d.rest && !typing ? "pb-24" : "pb-8")} onFocus={onFocusIn} onBlur={onFocusOut}>
       {/* แถบบนติดจอ: ⌄ · เวลาเซสชัน · (ป้ายพักตอนคีย์บอร์ดเปิด) · จบ — ปุ่มจบอยู่ที่นี่ที่เดียว (UX 15.1) */}
       <div className="sticky top-0 z-10 -mx-5 border-b border-line bg-paper px-5 pt-[env(safe-area-inset-top)]">
         <header className="flex h-14 items-center gap-1">

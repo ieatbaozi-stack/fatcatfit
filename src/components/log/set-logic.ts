@@ -24,7 +24,7 @@ export const COLUMNS: Record<TrackType, readonly SetField[]> = {
   duration: ["duration"],
   distance_duration: ["distance", "duration"],
   weight_duration: ["weight", "duration"],
-  incline_speed_duration: ["incline", "speed", "duration"],
+  incline_speed_duration: ["speed", "incline", "duration"],
 };
 
 export const columnsOf = (track: TrackType): readonly SetField[] => COLUMNS[track];
@@ -449,19 +449,6 @@ export function formatPrev(track: TrackType, v: SetValues, locale: string): stri
       return [];
   }
 }
-
-/** แถวนี้ยังเป็น "ยังไม่ได้พิมพ์อะไร" (มีแต่ตัวจาง) */
-export const isPristine = (s: DraftSet, track: TrackType): boolean => {
-  const own = onlyColumns(valuesOfDraft(s), track);
-  return (Object.values(own) as unknown[]).every((x) => x === null);
-};
-
-/** จำนวนแถวที่ยังไม่ได้ติ๊กทั้งเซสชัน (ใช้ถามก่อนจบ) */
-export const countUnchecked = (d: { exercises: readonly { sets: readonly { completed_at: string | null }[] }[] }): number =>
-  d.exercises.reduce((n, e) => n + e.sets.filter((s) => s.completed_at === null).length, 0);
-
-/** ขั้น −/+ ของช่อง ตามหน่วยปัจจุบัน */
-export const stepForUnit = (f: SetField, units: DisplayUnits, weightUnit: "kg" | "lb"): number => stepOf(f, units, { ...EMPTY_SET_VALUES, weight_unit: weightUnit });
 
 /** หน่วยน้ำหนักถัดไปเมื่อสลับ */
 export const otherUnit = (u: "kg" | "lb"): "kg" | "lb" => (u === "kg" ? "lb" : "kg");

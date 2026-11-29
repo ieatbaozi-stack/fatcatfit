@@ -32,7 +32,7 @@ function Field({ field, onChange }: { field: "weight" | "reps" | "duration"; onC
 }
 
 describe("NumInput", () => {
-  it("type=text + inputmode ตามช่อง · รับ , เป็นทศนิยม · ตัวอักษรอื่นถูกตัด", () => {
+  it("type=text + inputmode ตามช่อง · รับ , เป็นทศนิยม · ตัวอักษรอื่นไม่ถูกรับ", () => {
     const fn = vi.fn();
     renderWithIntl(<Field field="weight" onChange={fn} />);
     const el = screen.getByRole("textbox", { name: "weight" }) as HTMLInputElement;
@@ -41,7 +41,9 @@ describe("NumInput", () => {
     fireEvent.change(el, { target: { value: "62,5" } });
     expect(fn).toHaveBeenLastCalledWith(62.5);
     fireEvent.change(el, { target: { value: "6a2" } });
-    expect(fn).toHaveBeenLastCalledWith(62);
+    expect(fn).toHaveBeenLastCalledWith(62.5);
+    fireEvent.change(el, { target: { value: "-5" } });
+    expect(fn).toHaveBeenLastCalledWith(62.5);
     fireEvent.change(el, { target: { value: "" } });
     expect(fn).toHaveBeenLastCalledWith(null);
   });
@@ -50,7 +52,9 @@ describe("NumInput", () => {
     const { unmount } = renderWithIntl(<Field field="reps" onChange={fn} />);
     const el = screen.getByRole("textbox", { name: "reps" }) as HTMLInputElement;
     expect(el.inputMode).toBe("numeric");
-    fireEvent.change(el, { target: { value: "8.5" } });
+    fireEvent.change(el, { target: { value: "85" } });
+    expect(fn).toHaveBeenLastCalledWith(85);
+    fireEvent.change(el, { target: { value: "1.5" } });
     expect(fn).toHaveBeenLastCalledWith(85);
     unmount();
     renderWithIntl(<Field field="duration" onChange={fn} />);

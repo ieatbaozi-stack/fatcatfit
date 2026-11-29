@@ -43,10 +43,12 @@ export function selectAll(el: HTMLInputElement | null): void {
 }
 
 export function NumInput({ field, value, placeholder, label, checked, invalid, describedBy, nav, onChange, onBlur }: Props) {
-  const [draft, setDraft] = useState<string | null>(null);
+  // draft = ข้อความที่กำลังพิมพ์ (จำค่าที่มันแปลงได้ไว้ด้วย) · ค่าเปลี่ยนจากที่อื่น (ปุ่ม −/+ · sync) = ทิ้ง draft
+  const [draft, setDraft] = useState<{ text: string; v: number | null } | null>(null);
+  if (draft !== null && draft.v !== value) setDraft(null);
   const isTime = isTimeField(field);
   const decimals = decimalsOfField(field);
-  const shown = draft ?? (isTime ? (value === null ? "" : formatClock(value)) : formatNumber(value, decimals));
+  const shown = draft?.text ?? (isTime ? (value === null ? "" : formatClock(value)) : formatNumber(value, decimals));
 
   function type(raw: string) {
     if (isTime) {
@@ -55,13 +57,15 @@ export function NumInput({ field, value, placeholder, label, checked, invalid, d
       return;
     }
     const integer = INTEGER_FIELDS.includes(field);
-    // เก็บเฉพาะตัวเลขกับตัวคั่นทศนิยมตัวเดียว
-    let text = normalizeNumberText(raw).replace(integer ? /[^0-9]/g : /[^0-9.]/g, "");
-    const dot = text.indexOf(".");
-    if (dot !== -1) text = text.slice(0, dot + 1) + text.slice(dot + 1).replace(/\./g, "");
-    setDraft(text);
-    if (text === "") return onChange(null);
+    const text = normalizeNumberText(raw);
+    // ตัวอักษรที่ไม่ใช่เลข / จุดเกิน 1 ตัว / จุดในช่องจำนวนเต็ม = ไม่รับ (ค่าเดิมคงอยู่) ไม่แปลงให้เป็นอย่างอื่น
+    if (!(integer ? /^[0-9]*$/ : /^[0-9]*\.?[0-9]*$/).test(text)) return;
+    if (text === "") {
+      setDraft({ text, v: null });
+      return onChange(null);
+    }
     const parsed = parseNumber(text);
+    setDraft({ text, v: parsed ?? value });
     if (parsed !== null) onChange(parsed);
   }
 

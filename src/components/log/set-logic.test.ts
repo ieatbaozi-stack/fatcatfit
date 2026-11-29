@@ -18,7 +18,6 @@ import {
   setLabels,
   stepOf,
   convertWeight,
-  countUnchecked,
   displayValues,
   formatPrev,
   rowModels,
@@ -77,7 +76,7 @@ describe("หน่วยและก้าว (D6)", () => {
 describe("ช่องตามชนิดการจด (UX 3)", () => {
   it("ทุกชนิดมีคอลัมน์ · ลู่วิ่ง 3 ช่อง", () => {
     for (const t of TRACK_TYPES) expect(columnsOf(t).length).toBeGreaterThan(0);
-    expect(columnsOf("incline_speed_duration")).toEqual(["incline", "speed", "duration"]);
+    expect(columnsOf("incline_speed_duration")).toEqual(["speed", "incline", "duration"]);
   });
   it("ช่องบังคับ: น้ำหนักตัว + ถ่วงเพิ่มว่างได้ · วิ่งไม่มีระยะได้ · ลู่ต้องครบ 3", () => {
     expect(hasRequired(v({ reps: 5 }), "weight_reps", "bodyweight_plus")).toBe(true);
@@ -216,10 +215,9 @@ describe("ค่าเติม (UX 3 · D2)", () => {
     expect(m.ghost).toMatchObject({ duration_s: 600, speed_input: 10, incline_pct: 2 });
     expect(formatPrev("incline_speed_duration", m.prev!, "en")).toEqual([]);
   });
-  it("ข้อความครั้งก่อนต่อชนิด · นับเซ็ตที่ยังไม่ติ๊ก", () => {
+  it("ข้อความครั้งก่อนต่อชนิด", () => {
     expect(formatPrev("weight_reps", v({ weight_input: 60, reps: 8 }), "en")).toEqual(["60 × 8"]);
     expect(formatPrev("distance_duration", v({ distance_input: 5, distance_unit: "km", duration_s: 1860 }), "en")).toEqual(["5 km", "31:00"]);
-    expect(countUnchecked({ exercises: [{ sets: [{ completed_at: "x" }, { completed_at: null }] }, { sets: [{ completed_at: null }] }] })).toBe(2);
   });
   it("ครั้งก่อนจดเป็น lb แต่แสดง kg = แปลงจากค่ามาตรฐาน ปัด 1 ตำแหน่ง · ระยะปัด 2 · เร็วปัด 1", () => {
     const lbSet = wire({ weight_kg: 45.359237, weight_input: 100, weight_unit: "lb", reps: 5, distance_m: 5000, distance_input: 3.1, distance_unit: "mi", speed_mps: 2.7778, speed_input: 6.2, speed_unit: "mph", duration_s: 1800 });

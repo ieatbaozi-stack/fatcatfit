@@ -1,6 +1,6 @@
 "use client";
 // โน้ตติดท่า (UX 15.6 · D6 ก): เก็บใน user_exercise_pref.note ของคนนั้น · ขึ้นทุกครั้งที่เล่นท่านี้
-// ไม่มีโน้ต = `+ เพิ่มโน้ต` · มีโน้ต = ไอคอนดินสอ + ข้อความ (ทั้งบรรทัดแตะแก้) · แก้ = textarea 16px ในที่เดิม
+// ไม่มีโน้ต = `+ เพิ่มโน้ต` · มีโน้ต = ไอคอนดินสอ + ข้อความ (ทั้งบรรทัดแตะแก้) · แก้ = input บรรทัดเดียว 16px (เซิร์ฟเวอร์ตัดขึ้นบรรทัดใหม่ทิ้ง) · Enter = เซฟ ในที่เดิม
 // เซฟ onChange (หน่วงสั้น) + onBlur · ช่องว่าง = ลบโน้ต · เกิน 200 พิมพ์ต่อไม่ได้ · ไม่มีแถบช่วยกรอก (ไม่ใช่ตัวเลข)
 
 import { useEffect, useRef, useState } from "react";
@@ -15,7 +15,7 @@ export function NoteRow({ note, onSave }: { note: string | null; onSave: (text: 
   const t = useTranslations("log");
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(note ?? "");
-  const area = useRef<HTMLTextAreaElement>(null);
+  const area = useRef<HTMLInputElement>(null);
   const timer = useRef<number | null>(null);
   const last = useRef<string | null>(note);
   const save = useRef(onSave);
@@ -60,7 +60,7 @@ export function NoteRow({ note, onSave }: { note: string | null; onSave: (text: 
     return note ? (
       <button type="button" aria-label={t("note.edit", { note })} onClick={() => setEditing(true)} className="flex min-h-11 w-full cursor-pointer items-start gap-2 py-2 text-left text-caption text-ink-2">
         <Icon name="pencil" size={16} strokeWidth={2.2} className="mt-1 text-ink-3" />
-        <span className="min-w-0 flex-1 break-words whitespace-pre-wrap">{note}</span>
+        <span className="min-w-0 flex-1 break-words whitespace-normal">{note}</span>
       </button>
     ) : (
       <button type="button" onClick={() => setEditing(true)} className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-caption font-medium text-ink-3">
@@ -72,12 +72,13 @@ export function NoteRow({ note, onSave }: { note: string | null; onSave: (text: 
 
   return (
     <div className="flex flex-col gap-1 py-1">
-      <textarea
+      <input
+        type="text"
+        enterKeyHint="done"
         ref={area}
         aria-label={t("note.label")}
         value={text}
         maxLength={PREF_NOTE_MAX}
-        rows={Math.min(4, Math.max(1, text.split("\n").length))}
         placeholder={t("note.placeholder")}
         onChange={(e) => {
           setText(e.target.value);
@@ -85,11 +86,17 @@ export function NoteRow({ note, onSave }: { note: string | null; onSave: (text: 
           const v = e.target.value;
           timer.current = window.setTimeout(() => flush(v), SAVE_DELAY_MS);
         }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
         onBlur={() => {
           flush(text);
           setEditing(false);
         }}
-        className="w-full resize-none rounded-hand border border-line bg-paper-2 px-3 py-2 text-body text-ink placeholder:text-ink-3"
+        className="h-11 w-full rounded-hand border border-line bg-paper-2 px-3 text-body text-ink placeholder:text-ink-3"
       />
       <p className="flex justify-between text-caption text-ink-3">
         <span>{t("note.hint")}</span>
