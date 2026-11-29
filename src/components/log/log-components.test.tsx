@@ -1,120 +1,193 @@
 // @vitest-environment jsdom
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithIntl } from "../test-utils";
 import { FinishDialog } from "./finish-dialog";
-import { KbBar, nextInput } from "./kb-bar";
-import { NumInput } from "./num-input";
+import { EMPTY_SET_VALUES, type DraftExercise, type DraftSet } from "@/lib/offline/session";
+import { NumPad } from "./num-pad";
+import { PAD_FRESH, padPress, type PadDraft, type RowModel } from "./set-logic";
+import { SetRow, type RowRegistry } from "./set-row";
 import { SetTypePopover } from "./set-type-popover";
 import { SwipeRow, SWIPE_EDGE_PX } from "./swipe-row";
 
 afterEach(cleanup);
 
-function Field({ field, onChange }: { field: "weight" | "reps" | "duration"; onChange: (n: number | null) => void }) {
-  const [v, setV] = useState<number | null>(null);
-  return (
-    <NumInput
-      field={field}
-      value={v}
-      placeholder="60"
-      label={field}
-      checked={false}
-      invalid={false}
-      nav={{ ex: "e", set: "s" }}
-      onChange={(n) => {
-        setV(n);
-        onChange(n);
-      }}
-      onBlur={() => {}}
-    />
-  );
+function ex(): Pick<DraftExercise, "id" | "exercise_id" | "track_type" | "load_mode"> {
+  return { id: "e1", exercise_id: "x1", track_type: "weight_reps", load_mode: "external" };
+}
+const dset = (id: string, over: Partial<DraftSet> = {}): DraftSet => ({ ...EMPTY_SET_VALUES, id, position: 0, set_kind: "normal", completed_at: null, queued: false, ...over });
+const MODEL: RowModel = { prev: null, ghost: { ...EMPTY_SET_VALUES, weight_input: 50, reps: 8 }, effective: EMPTY_SET_VALUES };
+
+function row(over: Partial<ComponentProps<typeof SetRow>> = {}) {
+  const props: ComponentProps<typeof SetRow> = {
+    ex: ex(),
+    set: dset("s1"),
+    label: "1",
+    model: MODEL,
+    weightUnit: "kg",
+    units: { weight: "kg", distance: "km", speed: "kmh" },
+    locale: "th",
+    star: false,
+    stopwatch: null,
+    pad: null,
+    isNext: true,
+    isLast: false,
+    nextLabel: "1",
+    lastLabel: "",
+    rows: new Map(),
+    onPad: vi.fn(),
+    onGate: vi.fn(),
+    onTick: vi.fn(),
+    onUntick: vi.fn(),
+    onValues: vi.fn(),
+    onMenu: vi.fn(),
+    onDelete: vi.fn(),
+    onPlay: vi.fn(),
+    onStop: vi.fn(),
+    ...over,
+  };
+  renderWithIntl(<SetRow {...props} />);
+  return props;
 }
 
-describe("NumInput", () => {
-  it("เขียนลงเครื่องช้า (prop ตามมาทีหลัง) ไม่ทำให้ draft หาย: 5 → 55 ไม่ใช่ 505", () => {
-    vi.useFakeTimers();
-    try {
-      function Slow() {
-        const [v, setV] = useState<number | null>(50);
-        return <NumInput field="weight" value={v} placeholder="" label="w" checked={false} invalid={false} nav={{ ex: "e", set: "s" }} onChange={(n) => setTimeout(() => setV(n), 100)} onBlur={() => {}} />;
-      }
-      renderWithIntl(<Slow />);
-      const el = screen.getByRole("textbox", { name: "w" }) as HTMLInputElement;
-      fireEvent.focus(el);
-      fireEvent.change(el, { target: { value: "5" } });
-      expect(el.value).toBe("5");
-      fireEvent.change(el, { target: { value: "55" } });
-      act(() => void vi.advanceTimersByTime(150));
-      expect(el.value).toBe("55");
-    } finally {
-      vi.useRealTimers();
-    }
+describe("SetRow (CR6.1)", () => {
+  it("ช่องตัวเลขเป็นปุ่ม ไม่มีช่องพิมพ์ (ไม่เรียกคีย์บอร์ดระบบ) · แตะ = เปิดแป้นที่ช่องนั้น", () => {
+    const p = row();
+    expect(document.querySelectorAll("input, textarea")).toHaveLength(0);
+    const cells = document.querySelectorAll("button[data-pad-cell]");
+    expect(cells).toHaveLength(2);
+    fireEvent.click(cells[1]);
+    expect(p.onPad).toHaveBeenCalledWith("e1", "s1", "reps");
   });
-  it("type=text + inputmode ตามช่อง · รับ , เป็นทศนิยม · ตัวอักษรอื่นไม่ถูกรับ", () => {
-    const fn = vi.fn();
-    renderWithIntl(<Field field="weight" onChange={fn} />);
-    const el = screen.getByRole("textbox", { name: "weight" }) as HTMLInputElement;
-    expect(el.type).toBe("text");
-    expect(el.inputMode).toBe("decimal");
-    fireEvent.change(el, { target: { value: "62,5" } });
-    expect(fn).toHaveBeenLastCalledWith(62.5);
-    fireEvent.change(el, { target: { value: "6a2" } });
-    expect(fn).toHaveBeenLastCalledWith(62.5);
-    fireEvent.change(el, { target: { value: "-5" } });
-    expect(fn).toHaveBeenLastCalledWith(62.5);
-    fireEvent.change(el, { target: { value: "" } });
-    expect(fn).toHaveBeenLastCalledWith(null);
+  it("ตัวจางแสดงเป็นค่าแนะนำ · กด ✓ แถวตาถัดไปใช้ตัวจางเป็นค่าจริง", () => {
+    const p = row();
+    expect(screen.getByRole("button", { name: /ค่าแนะนำ 50/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "ติ๊กเซ็ต 1" }));
+    expect(p.onTick).toHaveBeenCalledTimes(1);
+    expect(p.onTick).toHaveBeenCalledWith("e1", expect.objectContaining({ id: "s1" }), expect.objectContaining({ weight_input: 50, reps: 8 }));
   });
-  it("ครั้ง = numeric จำนวนเต็ม · เวลาพิมพ์ต่อจากขวา", () => {
-    const fn = vi.fn();
-    const { unmount } = renderWithIntl(<Field field="reps" onChange={fn} />);
-    const el = screen.getByRole("textbox", { name: "reps" }) as HTMLInputElement;
-    expect(el.inputMode).toBe("numeric");
-    fireEvent.change(el, { target: { value: "85" } });
-    expect(fn).toHaveBeenLastCalledWith(85);
-    fireEvent.change(el, { target: { value: "1.5" } });
-    expect(fn).toHaveBeenLastCalledWith(85);
-    unmount();
-    renderWithIntl(<Field field="duration" onChange={fn} />);
-    fireEvent.change(screen.getByRole("textbox", { name: "duration" }), { target: { value: "130" } });
-    expect(fn).toHaveBeenLastCalledWith(90);
+  it("T1: แถวที่ไม่ใช่ตาถัดไป ติ๊กไม่ได้ ขึ้นข้อความ ทำเซ็ต … ก่อน", () => {
+    const p = row({ isNext: false, nextLabel: "W" });
+    const tick = screen.getByRole("button", { name: "ยังติ๊กไม่ได้ · ทำเซ็ต W ก่อน" });
+    expect(tick.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(tick);
+    expect(p.onTick).not.toHaveBeenCalled();
+    expect(p.onGate).toHaveBeenCalledWith("ทำเซ็ต W ก่อน");
   });
-  it("โฟกัสแล้วเลือกเลขเดิมทั้งหมด", () => {
-    renderWithIntl(<NumInput field="reps" value={12} placeholder="" label="r" checked={false} invalid={false} nav={{ ex: "e", set: "s" }} onChange={() => {}} onBlur={() => {}} />);
-    const el = screen.getByRole("textbox") as HTMLInputElement;
-    el.focus();
-    expect(el.selectionStart).toBe(0);
-    expect(el.selectionEnd).toBe(2);
+  it("T2: ยกเลิกติ๊กได้เฉพาะแถวที่ติ๊กล่าสุด", () => {
+    const done = dset("s1", { completed_at: "2026-01-01T00:00:00.000Z", weight_input: 50, weight_unit: "kg", reps: 8 });
+    const locked = row({ set: done, isNext: false, isLast: false, lastLabel: "3" });
+    fireEvent.click(screen.getByRole("button", { name: "เซ็ต 1 ติ๊กแล้ว" }));
+    expect(locked.onUntick).not.toHaveBeenCalled();
+    expect(locked.onGate).toHaveBeenCalledWith("ยกเลิกได้เฉพาะเซ็ตล่าสุด (เซ็ต 3)");
+    cleanup();
+    const last = row({ set: done, isNext: false, isLast: true });
+    fireEvent.click(screen.getByRole("button", { name: "เอาติ๊กเซ็ต 1 ออก" }));
+    expect(last.onUntick).toHaveBeenCalledTimes(1);
+  });
+  it("ค่าที่แป้นพิมพ์ค้างอยู่ถูกรวมเข้าตอนกด ✓ (ไม่ต้อง commit ก่อน)", () => {
+    const p = row({ pad: { field: "weight", text: "52.5", fresh: false } });
+    expect(screen.getByRole("button", { name: /น้ำหนัก kg · เซ็ต 1: 52.5/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "ติ๊กเซ็ต 1" }));
+    expect(p.onTick).toHaveBeenCalledWith("e1", expect.anything(), expect.objectContaining({ weight_input: 52.5, reps: 8 }));
+  });
+  it("แป้น commit ค่า: ถูกช่วง = เขียนลงร่าง · นอกช่วง = เก็บในแถวพร้อมข้อความ ไม่เขียน", () => {
+    const rows: RowRegistry = new Map();
+    const p = row({ rows });
+    act(() => rows.get("s1")?.change("weight", 62.5));
+    expect(p.onValues).toHaveBeenCalledWith("e1", expect.anything(), expect.objectContaining({ weight_input: 62.5, weight_unit: "kg" }));
+    expect(screen.getByRole("button", { name: /น้ำหนัก kg · เซ็ต 1: 62.5/ })).toBeTruthy();
+    act(() => rows.get("s1")?.change("weight", 99999));
+    expect(p.onValues).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert")).toBeTruthy();
+  });
+  it("−/+ ทีละขั้นจากตัวจาง (2.5 kg)", () => {
+    const rows: RowRegistry = new Map();
+    const p = row({ rows });
+    act(() => rows.get("s1")?.nudge("weight", 1));
+    expect(p.onValues).toHaveBeenLastCalledWith("e1", expect.anything(), expect.objectContaining({ weight_input: 52.5 }));
+    act(() => rows.get("s1")?.nudge("weight", 1));
+    expect(p.onValues).toHaveBeenLastCalledWith("e1", expect.anything(), expect.objectContaining({ weight_input: 55 }));
   });
 });
 
-describe("KbBar", () => {
-  it("ลำดับถัดไป: ข้ามแถวที่ติ๊กแล้ว (ยกเว้นแถวเดียวกัน) · ช่องสุดท้าย = เสร็จ", () => {
-    const mk = (set: string, field: string, checked: string) => {
-      const i = document.createElement("input");
-      i.dataset.nav = "1";
-      i.dataset.set = set;
-      i.dataset.field = field;
-      i.dataset.checked = checked;
-      document.body.appendChild(i);
-      return i;
-    };
-    const a = mk("s1", "weight", "0");
-    const b = mk("s1", "reps", "0");
-    const c = mk("s2", "weight", "1");
-    const d = mk("s3", "weight", "0");
-    expect(nextInput(a)).toBe(b);
-    expect(nextInput(b)).toBe(d);
-    expect(nextInput(d)).toBeNull();
-    expect(c).toBeTruthy();
-    const minus = vi.fn();
-    renderWithIntl(<KbBar stepText="2.5" canMinus canPlus onMinus={minus} onPlus={() => {}} target={{ set: "s3", field: "weight" }} />);
-    expect(screen.getByRole("toolbar")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /เสร็จ/ })).toBeTruthy();
+describe("NumPad", () => {
+  const base = { open: true, caption: "เบนช์เพรส · เซ็ต 1 · น้ำหนัก kg", stepText: "2.5", canMinus: true, canPlus: true, canDot: true, typed: "" };
+  it("ปุ่ม 0–9 . ⌫ −/+ ถัดไป ซ่อน ครบ · ปุ่มส่งการกระทำ", () => {
+    const fn = vi.fn();
+    renderWithIntl(<NumPad {...base} onAction={fn} />);
+    for (const k of ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]) fireEvent.click(screen.getByRole("button", { name: k }));
+    expect(fn.mock.calls.map((c) => c[0]).join("")).toBe("0123456789");
+    fn.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "จุดทศนิยม" }));
+    fireEvent.click(screen.getByRole("button", { name: "ลบตัวเลขท้าย" }));
     fireEvent.click(screen.getByRole("button", { name: "ลด 2.5" }));
-    expect(minus).toHaveBeenCalledTimes(1);
-    document.body.innerHTML = "";
+    fireEvent.click(screen.getByRole("button", { name: "เพิ่ม 2.5" }));
+    fireEvent.click(screen.getByRole("button", { name: "ถัดไป →" }));
+    fireEvent.click(screen.getByRole("button", { name: "ซ่อนแป้นตัวเลข" }));
+    expect(fn.mock.calls.map((c) => c[0])).toEqual([".", "del", "minus", "plus", "next", "hide"]);
+  });
+  it("ปุ่มสูง 56px (h-14) · ช่องจำนวนเต็มปิดจุด · ถึงขอบช่วงปิด −/+ · ป้าย ถัดไป → คงที่", () => {
+    renderWithIntl(<NumPad {...base} canDot={false} canMinus={false} canPlus={false} onAction={() => {}} />);
+    for (const b of screen.getAllByRole("button")) expect(b.className).toContain("h-14");
+    expect((screen.getByRole("button", { name: "จุดทศนิยม" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "ลด 2.5" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "เพิ่ม 2.5" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("button", { name: "ถัดไป →" })).toBeTruthy();
+  });
+  it("แป้นพิมพ์คอม: เลข . Backspace Enter=ถัดไป Esc=ซ่อน · ไม่แย่งเมื่อพิมพ์ในช่องข้อความ", () => {
+    const fn = vi.fn();
+    renderWithIntl(<NumPad {...base} onAction={fn} />);
+    for (const key of ["7", ".", ",", "Backspace", "Enter", "Tab", "Escape"]) fireEvent.keyDown(document.body, { key });
+    expect(fn.mock.calls.map((c) => c[0])).toEqual(["7", ".", ".", "del", "next", "next", "hide"]);
+    fn.mockClear();
+    fireEvent.keyDown(document.body, { key: "Tab", shiftKey: true });
+    expect(fn).not.toHaveBeenCalled();
+    fn.mockClear();
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    fireEvent.keyDown(input, { key: "5" });
+    fireEvent.keyDown(document.body, { key: "a" });
+    fireEvent.keyDown(document.body, { key: "c", ctrlKey: true });
+    expect(fn).not.toHaveBeenCalled();
+    input.remove();
+  });
+  it("ปิดอยู่ = ซ่อนจาก screen reader (inert) และไม่รับแป้นพิมพ์", () => {
+    const fn = vi.fn();
+    const { container } = renderWithIntl(<NumPad {...base} open={false} onAction={fn} />);
+    const pad = container.querySelector("[data-num-pad]");
+    expect(pad?.getAttribute("aria-hidden")).toBe("true");
+    expect(pad?.hasAttribute("inert")).toBe(true);
+    fireEvent.keyDown(document.body, { key: "5" });
+    expect(fn).not.toHaveBeenCalled();
+  });
+  it("ประกาศค่าที่พิมพ์ให้โปรแกรมอ่านจอ", () => {
+    renderWithIntl(<NumPad {...base} typed="52.5" onAction={() => {}} />);
+    expect(screen.getByRole("status").textContent).toBe("พิมพ์ 52.5");
+  });
+});
+
+/** พิมพ์รัวตอนเครื่องช้า (บั๊ก 505 ของ CR6): draft อยู่ในแป้น ไม่พึ่งค่าที่ตามมาทีหลัง */
+describe("แป้นพิมพ์รัวตอนเครื่องช้า", () => {
+  function Harness() {
+    const [pad, setPad] = useState<PadDraft>(PAD_FRESH);
+    const value = 50;
+    const shown = pad.text ?? String(value);
+    return (
+      <div>
+        <output aria-label="shown">{shown}</output>
+        <button onClick={() => setPad((p) => padPress(p, "5", "weight"))}>five</button>
+      </div>
+    );
+  }
+  it("5 ตามด้วย 5 ได้ 55 (ไม่ใช่ 505) แม้ค่าเดิม 50 ยังแสดงอยู่ข้างหลัง", () => {
+    renderWithIntl(<Harness />);
+    expect(screen.getByLabelText("shown").textContent).toBe("50");
+    fireEvent.click(screen.getByText("five"));
+    expect(screen.getByLabelText("shown").textContent).toBe("5");
+    fireEvent.click(screen.getByText("five"));
+    expect(screen.getByLabelText("shown").textContent).toBe("55");
   });
 });
 

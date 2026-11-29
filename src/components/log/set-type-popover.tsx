@@ -39,9 +39,14 @@ export function SetTypePopover({ anchor, current, onPick, onDelete, onClose }: {
     setPos({ top, left });
   }, [anchor]);
 
+  // โฟกัสหลังวางตำแหน่งแล้ว (ตอนยัง visibility:hidden โฟกัสไม่ติด)
   useEffect(() => {
+    if (!pos) return;
     const first = box.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? box.current?.querySelector<HTMLElement>("[role^=menuitem]");
     first?.focus({ preventScroll: true });
+  }, [pos]);
+
+  useEffect(() => {
     // เลื่อนจิ๋วๆ หลังเปิด (⌄/blur ปรับหน้า) ไม่ปิด
     const openedAt = performance.now();
     const close = () => {

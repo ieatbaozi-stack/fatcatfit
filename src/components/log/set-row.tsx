@@ -1,7 +1,9 @@
 "use client";
-// แถวเซ็ตในหน้าจด (CR6 · UX 15.3–15.5): ป้ายเลขเซ็ต · ครั้งก่อน (อ่านอย่างเดียว) · ช่องกรอกตามชนิดการจด · ✓ 56px · ▶ (ท่าเวลา)
-// - ตัวจาง = ค่าแนะนำใน placeholder · กด ✓ ครั้งเดียว = ใช้ตัวจางเป็นค่าจริง (ไม่โฟกัสช่องใด · 1-Tap)
-// - แถวที่ติ๊กแล้วยังแก้เลขได้ (เซฟทุก onChange) · ค่านอกช่วง/ไม่ครบ เก็บไว้ในแถวก่อน ไม่เขียนลงร่าง/คิว
+// แถวเซ็ตในหน้าจด (CR6 · CR6.1 · UX 15.3–15.5): ป้ายเลขเซ็ต · ครั้งก่อน (อ่านอย่างเดียว) · ช่องกรอกตามชนิดการจด · ✓ 56px · ▶ (ท่าเวลา)
+// - ช่องตัวเลขเป็นปุ่ม (ไม่มี <input> · ไม่เรียกคีย์บอร์ดของระบบ) แตะ = เปิดแป้นตัวเลขของแอป · ค่าที่กำลังพิมพ์อยู่ในแป้น แล้วเขียนลงร่างตอนแป้น commit
+// - ตัวจาง = ค่าแนะนำ · กด ✓ ครั้งเดียว = ใช้ตัวจางเป็นค่าจริง (1-Tap)
+// - ลำดับ (T1–T3): ✓ กดได้เฉพาะแถวแรกที่ยังไม่ติ๊ก · ยกเลิกได้เฉพาะแถวที่ติ๊กล่าสุด · แก้เลขแถวที่ติ๊กแล้วได้ ติ๊กคงอยู่
+// - ค่านอกช่วง/ไม่ครบ เก็บไว้ในแถวก่อน ไม่เขียนลงร่าง/คิว
 // - น้ำหนักแสดงเป็นหน่วยของท่า (D8): ค่าในฐานเปลี่ยนก็ต่อเมื่อผู้ใช้แก้เลขแถวนั้น
 // - ส้มของจอ = ✓ ที่ติ๊กแล้วเท่านั้น (UX 6) · ดาวสถิติเป็นเส้นดำ · ไม่สื่อด้วยสีอย่างเดียว
 
@@ -9,20 +11,19 @@ import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import type { TrackType } from "@/lib/data/shared/exercise-meta";
 import { SET_RANGES, type SetField } from "@/lib/data/shared/workout";
-import { roundTo, decimalsOf, formatNumber } from "@/components/ui/number-field";
+import { formatNumber } from "@/components/ui/number-field";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/icon";
 import { TickButton } from "@/components/ui/tick-button";
 import type { ActiveSessionDraft, DraftExercise, DraftSet, SetValues } from "@/lib/offline/session";
 import { formatClock, stopwatchElapsedS } from "@/lib/offline/timer";
-import { KbBar } from "./kb-bar";
-import { NumInput, selectAll } from "./num-input";
 import { SwipeRow } from "./swipe-row";
 import {
   canTick,
   columnsOf,
   decimalsOfField,
   displayValues,
+  durationFromDigits,
   estimatedDistance,
   fieldErrors,
   fieldKey,
@@ -31,10 +32,13 @@ import {
   formatPrev,
   getField,
   hasRequired,
+  isTimeField,
   limitsOf,
   needOf,
+  nudgedValue,
   onlyColumns,
   paceOf,
+  padValue,
   setField,
   stepOf,
   unitLabel,
@@ -44,6 +48,7 @@ import {
   type DisplayUnits,
   type RowModel,
 } from "./set-logic";
+import { PAD_ID } from "./num-pad";
 import { useNow } from "./use-now";
 
 /** คอลัมน์ต่อชนิดการจดที่ 320px (UX 15.3 · D3): เซ็ต 44 · ครั้งก่อน ยืด · ช่องกรอก · [▶ 44] · ✓ 56 */
@@ -56,6 +61,13 @@ export const GRID: Record<TrackType, string> = {
   incline_speed_duration: "grid-cols-[2.75rem_minmax(3.5rem,1fr)_minmax(4rem,1fr)_minmax(4.75rem,1fr)_3.5rem]",
 };
 
+/** ปลายทางที่แป้นตัวเลขเรียกใช้เพื่อเขียนค่าลงแถว (ผ่านการตรวจช่วงค่าเดียวกับตอนติ๊ก) */
+export type RowApi = { change: (f: SetField, n: number | null) => void; nudge: (f: SetField, dir: 1 | -1) => void };
+export type RowRegistry = Map<string, RowApi>;
+
+/** สถานะแป้นของแถวนี้ (null = แป้นไม่ได้อยู่ที่แถวนี้) */
+export type RowPad = { field: SetField; text: string | null; fresh: boolean };
+
 type Props = {
   ex: Pick<DraftExercise, "id" | "exercise_id" | "track_type" | "load_mode">;
   set: DraftSet;
@@ -67,8 +79,17 @@ type Props = {
   locale: string;
   star: boolean;
   stopwatch: ActiveSessionDraft["stopwatch"];
-  /** ช่องที่โฟกัสอยู่ในแถวนี้ (แสดงแถบช่วยกรอกใต้แถว) */
-  focusField: SetField | null;
+  /** แป้นตัวเลขอยู่ที่แถวนี้ไหม + ข้อความที่กำลังพิมพ์ */
+  pad: RowPad | null;
+  /** T1: แถวแรกที่ยังไม่ติ๊ก (ตาถัดไป) · T2: แถวที่ติ๊กล่าสุด */
+  isNext: boolean;
+  isLast: boolean;
+  /** ป้ายของแถวตาถัดไป / แถวติ๊กล่าสุด (ใช้ในข้อความบอก) */
+  nextLabel: string;
+  lastLabel: string;
+  rows: RowRegistry;
+  onPad: (exRowId: string, setId: string, field: SetField) => void;
+  onGate: (message: string) => void;
   onTick: (exRowId: string, set: DraftSet, values: SetValues) => void;
   onUntick: (exRowId: string, set: DraftSet) => void;
   onValues: (exRowId: string, set: DraftSet, values: SetValues) => void;
@@ -78,12 +99,43 @@ type Props = {
   onStop: () => void;
 };
 
-const stepText = (f: SetField, step: number): string => (f === "duration" ? `${step}s` : String(step));
-
-function SetRowImpl({ ex, set, label, model, weightUnit, units, locale, star, stopwatch, focusField, onTick, onUntick, onValues, onMenu, onDelete, onPlay, onStop }: Props) {
+function SetRowImpl({
+  ex,
+  set,
+  label,
+  model,
+  weightUnit,
+  units,
+  locale,
+  star,
+  stopwatch,
+  pad,
+  isNext,
+  isLast,
+  nextLabel,
+  lastLabel,
+  rows,
+  onPad,
+  onGate,
+  onTick,
+  onUntick,
+  onValues,
+  onMenu,
+  onDelete,
+  onPlay,
+  onStop,
+}: Props) {
   const t = useTranslations("log");
-  const wrap = useRef<HTMLDivElement>(null);
   const [local, setLocal] = useState<SetValues | null>(null);
+  // ค่าที่เพิ่ง commit จากแป้น แสดงทันทีจนกว่าร่างในเครื่องจะตามมา (กันค่าเก่าวาบ) · ล้างเมื่อเซ็ตในร่างเปลี่ยน
+  const [optimistic, setOptimistic] = useState<SetValues | null>(null);
+  const [seenSet, setSeenSet] = useState(set);
+  if (seenSet !== set) {
+    setSeenSet(set);
+    setOptimistic(null);
+  }
+  // ค่าล่าสุดที่เพิ่ง commit (ตัวจัดการอ่านทันที ไม่รอวาดใหม่) · ล้างเมื่อเซ็ตในร่างเปลี่ยน
+  const latest = useRef<SetValues | null>(null);
   const [touched, setTouched] = useState<ReadonlySet<SetField>>(new Set());
   const checked = set.completed_at !== null;
   const track = ex.track_type;
@@ -93,11 +145,14 @@ function SetRowImpl({ ex, set, label, model, weightUnit, units, locale, star, st
   const now = useNow(running, 250);
   const cols = columnsOf(track);
   const fmt = (n: number) => fmtNum(n, locale, 2);
-  const own = local ?? onlyColumns(displayValues(valuesOfDraft(set), weightUnit), track);
-  const eff = fillFrom(own, model.ghost);
+  const withField = (base: SetValues, f: SetField, n: number | null): SetValues => setField(f === "weight" ? { ...base, weight_unit: weightUnit } : base, f, n, eu);
+  const own = local ?? optimistic ?? onlyColumns(displayValues(valuesOfDraft(set), weightUnit), track);
+  // ค่าที่แป้นกำลังพิมพ์ค้างอยู่ (ยังไม่ commit) นับรวมตอนตัดสินว่ากด ✓ ได้ไหม
+  const ownLive = pad && pad.text !== null ? withField(own, pad.field, padValue(pad.field, pad.text)) : own;
+  const eff = fillFrom(ownLive, model.ghost);
   const errors = fieldErrors(own, track, ex.load_mode, eu, fmt);
   const shown = visibleErrors(errors, touched);
-  const ok = hasRequired(eff, track, ex.load_mode) && errors.length === 0 && canTick(eff, track, ex.load_mode, eu, fmt);
+  const ok = hasRequired(eff, track, ex.load_mode) && fieldErrors(ownLive, track, ex.load_mode, eu, fmt).length === 0 && canTick(eff, track, ex.load_mode, eu, fmt);
   const hasPlay = track === "duration";
   const hasPrev = track !== "incline_speed_duration";
   const elapsed = running && stopwatch ? stopwatchElapsedS(stopwatch, now) : 0;
@@ -109,52 +164,61 @@ function SetRowImpl({ ex, set, label, model, weightUnit, units, locale, star, st
     if (capped) onStop();
   }, [capped, onStop]);
 
-  // โฟกัสช่องในแถว → เลื่อนให้ แถว + แถบช่วย อยู่ในจอทั้งก้อน (UX 15.8)
-  useEffect(() => {
-    if (focusField) wrap.current?.scrollIntoView({ block: "nearest" });
-  }, [focusField]);
-
+  // แป้นตัวเลข commit ค่าของช่องนี้ (ถัดไป/ซ่อน/✓/แตะช่องอื่น/−/+)
   function change(f: SetField, n: number | null) {
-    const base = local ?? displayValues(valuesOfDraft(set), weightUnit);
-    const next = setField(f === "weight" ? { ...base, weight_unit: weightUnit } : base, f, n, eu);
+    // แถวที่ติ๊กแล้ว ล้างช่องบังคับจนว่างแล้วเก็บ = คืนค่าเดิม (ต้องมีค่าครบ · UX 15.8)
+    if (checked && n === null && needOf(track, ex.load_mode, f) === "required") return;
+    const base = local ?? optimistic ?? displayValues(valuesOfDraft(set), weightUnit);
+    const next = withField(base, f, n);
     const errs = fieldErrors(next, track, ex.load_mode, eu, fmt);
+    setTouched((s) => new Set(s).add(f));
     // เซ็ตที่ติ๊กแล้วต้องครบและถูกช่วงก่อนถึงจะเขียนลงคิว · แถวที่ยังไม่ติ๊กขอแค่ไม่นอกช่วง
+    latest.current = next;
     const commit = checked ? hasRequired(next, track, ex.load_mode) && errs.length === 0 : errs.length === 0;
     if (commit) {
       setLocal(null);
+      setOptimistic(next);
       onValues(ex.id, set, next);
     } else setLocal(next);
   }
-
+  // −/+ : ทีละขั้นจากค่าที่เห็นอยู่ (รวมตัวจางและค่าที่พิมพ์ค้าง) · ชนขอบช่วง = หยุดที่ขอบ
   function nudge(f: SetField, dir: 1 | -1) {
-    const step = stepOf(f, eu, { ...eff, weight_unit: weightUnit });
-    const lim = limitsOf(f, unitOf({ ...eff, weight_unit: weightUnit }, f, eu));
-    const cur = getField(eff, f);
-    const decimals = Math.max(decimalsOfField(f), decimalsOf(step));
-    if (cur === null) return dir === 1 ? change(f, Math.max(step, lim.min)) : undefined;
-    change(f, Math.min(lim.max, Math.max(lim.min, roundTo(cur + dir * step, Math.max(decimals, decimalsOf(cur))))));
-    // คีย์บอร์ดไม่หุบระหว่างกด −/+ (iOS อาจปล่อยโฟกัส → คืนให้)
-    const el = wrap.current?.querySelector<HTMLInputElement>(`input[data-field="${f}"]`);
-    if (el && document.activeElement !== el) el.focus();
+    const v = { ...eff, weight_unit: weightUnit };
+    // ไม่มีค่าที่พิมพ์ค้าง → เริ่มจากค่าที่เพิ่ง commit (กดรัวไม่ตกค่าเก่า) · มีค่าค้าง = ค่าใน eff
+    const base = pad && pad.text !== null ? getField(eff, f) : (latest.current ? getField(latest.current, f) : null) ?? getField(eff, f);
+    const n = nudgedValue(base, dir, stepOf(f, eu, v, track), limitsOf(f, unitOf(v, f, eu)), decimalsOfField(f));
+    if (n !== null) change(f, n);
   }
+  useEffect(() => {
+    latest.current = null;
+  }, [set]);
+  useEffect(() => {
+    const api: RowApi = { change, nudge };
+    rows.set(set.id, api);
+    return () => {
+      if (rows.get(set.id) === api) rows.delete(set.id);
+    };
+  });
 
   function tap() {
     if (checked) {
+      // T2: ยกเลิกได้เฉพาะแถวที่ติ๊กล่าสุด
+      if (!isLast) return onGate(t("gate.undoLast", { n: lastLabel }));
       if (local === null) onUntick(ex.id, set);
       return;
     }
     if (running) return;
+    // T1: ติ๊กได้เฉพาะแถวแรกที่ยังไม่ติ๊ก
+    if (!isNext) return onGate(t("gate.doFirst", { n: nextLabel }));
     if (!ok) {
-      // ยังไม่มีค่าให้ติ๊ก → พาไปช่องบังคับช่องแรกที่ว่าง (ไม่ติ๊กให้)
+      // ยังไม่มีค่าให้ติ๊ก → เปิดแป้นที่ช่องบังคับช่องแรกที่ว่าง (ไม่ติ๊กให้)
       const need = cols.find((f) => needOf(track, ex.load_mode, f) === "required" && getField(eff, f) === null) ?? cols[0];
-      const el = wrap.current?.querySelector<HTMLInputElement>(`input[data-field="${need}"]`);
-      el?.focus();
-      selectAll(el ?? null);
-      return;
+      return onPad(ex.id, set.id, need);
     }
     onTick(ex.id, set, onlyColumns(eff, track));
   }
 
+  const kindName = set.set_kind === "warmup" ? t("setType.warmup") : set.set_kind === "drop" ? t("setType.drop") : set.set_kind === "failure" ? t("setType.failure") : t("setLabelN", { n: label });
   const headOf = (f: SetField) => t(`field.${fieldKey(f, ex.load_mode)}`);
   const textOf = (n: number | null, f: SetField): string => (n === null ? "" : f === "duration" ? formatClock(n) : formatNumber(n, decimalsOfField(f)));
 
@@ -167,25 +231,42 @@ function SetRowImpl({ ex, set, label, model, weightUnit, units, locale, star, st
       );
     }
     const required = needOf(track, ex.load_mode, f) === "required";
-    const ghost = getField(model.ghost, f);
+    const ghostText = textOf(getField(model.ghost, f), f);
     const unit = unitOf({ ...eff, weight_unit: weightUnit }, f, eu);
-    const ghostText = textOf(ghost, f);
     const head = `${headOf(f)}${unit && f !== "duration" ? ` ${unitLabel(unit)}` : ""}`;
     const bad = shown.some((e) => e.field === f);
+    const on = pad?.field === f;
+    const typing = pad?.field === f && pad.text !== null;
+    const value = getField(own, f);
+    const typed = typing ? (isTimeField(f) ? formatClock(durationFromDigits(pad.text ?? "") ?? 0) : (pad.text ?? "")) : textOf(value, f);
+    const isGhost = !typing && value === null && ghostText !== "";
+    const text = typing || value !== null ? typed : isGhost ? ghostText : required ? "" : "–";
+    const spoken = typing || value !== null ? (typed === "" ? t("pad.empty") : typed) : isGhost ? t("ghost", { value: ghostText }) : t("pad.empty");
     return (
-      <NumInput
+      <button
         key={f}
-        field={f}
-        value={getField(own, f)}
-        placeholder={ghostText !== "" ? ghostText : required ? "" : "–"}
-        label={getField(own, f) === null && ghostText !== "" ? `${head} · ${t("ghost", { value: ghostText })}` : head}
-        checked={checked}
-        invalid={bad}
-        describedBy={bad ? `${set.id}-err` : undefined}
-        nav={{ ex: ex.id, set: set.id }}
-        onChange={(n) => change(f, n)}
-        onBlur={() => setTouched((s) => new Set(s).add(f))}
-      />
+        type="button"
+        data-pad-cell="1"
+        data-ex={ex.id}
+        data-set={set.id}
+        data-field={f}
+        data-checked={checked ? "1" : "0"}
+        aria-label={t("pad.cell", { head: `${head} · ${kindName}`, value: spoken })}
+        aria-expanded={on}
+        aria-controls={PAD_ID}
+        aria-describedby={bad ? `${set.id}-err` : undefined}
+        onClick={() => onPad(ex.id, set.id, f)}
+        className={cx(
+          "num grid h-11 w-full min-w-0 cursor-pointer place-items-center rounded-hand border-2 px-1 text-center text-body",
+          // เลือกอยู่ (พื้นไฮไลต์) ใช้ ink-2 ขึ้นไปเพื่อคอนทราสต์ ≥ 4.5:1 · ตัวจางปกติ ink-3
+          isGhost || text === "–" ? (on ? "font-normal text-ink-2" : "font-normal text-ink-3") : "font-semibold text-ink",
+          // ติ๊กแล้ว: ช่องไม่มีพื้น (อ่านจาก ✓ ส้ม + ค่าหนา) · ยังไม่ติ๊ก: พื้น surface-2 · กำลังแก้: ขอบ ink 2px พื้น surface-3
+          on ? "bg-surface-3" : checked ? "bg-transparent" : "bg-surface-2",
+          on ? "border-ink" : bad ? "border-warn" : "border-transparent",
+        )}
+      >
+        <span className={cx("block w-full min-w-0 truncate rounded-box px-2 text-left", on && pad.fresh && "bg-surface-2")}>{text === "" ? "\u00a0" : text}</span>
+      </button>
     );
   };
 
@@ -193,16 +274,16 @@ function SetRowImpl({ ex, set, label, model, weightUnit, units, locale, star, st
     track === "distance_duration" ? paceOf(eff) : track === "incline_speed_duration" ? (estimatedDistance(eff, eu) !== null ? `≈ ${fmtNum(estimatedDistance(eff, eu) ?? 0, locale)} ${unitLabel(eu.distance)}` : null) : null;
 
   const prevLines = model.prev ? formatPrev(track, model.prev, locale) : [];
-  const kindName = set.set_kind === "warmup" ? t("setType.warmup") : set.set_kind === "drop" ? t("setType.drop") : set.set_kind === "failure" ? t("setType.failure") : t("setLabelN", { n: label });
+  const locked = !checked && !isNext;
 
   return (
-    <div ref={wrap} data-set-wrap={set.id} className={cx(focusField && "scroll-mb-[45dvh]")}>
-      <SwipeRow rowId={set.id} onDelete={() => onDelete(ex.id, set)} bg={checked ? "bg-paper-2" : "bg-paper"}>
+    <div data-set-wrap={set.id} data-next={isNext && !checked ? "1" : undefined} aria-current={isNext && !checked ? "step" : undefined}>
+      <SwipeRow rowId={set.id} onDelete={() => onDelete(ex.id, set)} bg={!checked && isNext ? "bg-paper-2" : "bg-paper"}>
         <div className={cx("grid h-14 items-center gap-1", GRID[track])}>
           <button
             type="button"
             aria-haspopup="menu"
-            aria-label={t("setType.badge", { kind: kindName })}
+            aria-label={t("setType.badge", { kind: !checked && isNext ? `${kindName} · ${t("gate.next")}` : kindName })}
             onClick={(e) => onMenu(ex.id, set, label, e.currentTarget)}
             className="relative grid h-14 w-11 cursor-pointer place-items-center text-body font-semibold text-ink"
           >
@@ -230,9 +311,13 @@ function SetRowImpl({ ex, set, label, model, weightUnit, units, locale, star, st
               <button
                 type="button"
                 disabled={otherRunning}
+                aria-disabled={locked && !running ? true : undefined}
                 aria-label={running ? t("stopwatchStop") : t("stopwatchStart")}
-                onClick={() => (running ? onStop() : onPlay(ex.id, set))}
-                className="grid size-11 cursor-pointer place-items-center rounded-full border-2 border-line-strong bg-paper-2 text-ink transition-[transform,background-color] duration-150 enabled:active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
+                onClick={() => (running ? onStop() : locked ? onGate(t("gate.doFirst", { n: nextLabel })) : onPlay(ex.id, set))}
+                className={cx(
+                  "grid size-11 cursor-pointer place-items-center rounded-full border-2 border-line-strong bg-paper-2 text-ink transition-[transform,background-color] duration-150 enabled:active:scale-95 disabled:cursor-not-allowed disabled:opacity-35",
+                  locked && !running && "border-dashed opacity-45",
+                )}
               >
                 <Icon name={running ? "stop" : "play"} size={18} strokeWidth={2.4} />
               </button>
@@ -240,15 +325,20 @@ function SetRowImpl({ ex, set, label, model, weightUnit, units, locale, star, st
           ) : null}
           <TickButton
             pressed={checked}
-            label={t("tick", { n: label })}
-            aria-disabled={checked ? local !== null : !ok || running}
-            aria-describedby={!checked && !ok ? `${set.id}-need` : undefined}
-            className={cx(!checked && !ok && "border-dashed text-ink-3", !checked && ok && "text-ink-3", "aria-disabled:cursor-not-allowed")}
+            label={checked ? (isLast ? t("gate.untick", { n: label }) : t("gate.done", { n: label })) : locked ? t("gate.locked", { n: nextLabel }) : t("tick", { n: label })}
+            aria-disabled={checked ? !isLast || local !== null : locked || !ok || running}
+            aria-describedby={!checked && !locked && !ok ? `${set.id}-need` : undefined}
+            className={cx(
+              locked && "border-dashed opacity-45",
+              !checked && !locked && "border-ink",
+              !checked && !locked && !ok && "border-line-strong text-ink-3",
+              "aria-disabled:cursor-not-allowed",
+            )}
             onClick={tap}
           />
         </div>
       </SwipeRow>
-      {!checked && !ok ? (
+      {!checked && !locked && !ok ? (
         <span id={`${set.id}-need`} className="sr-only">
           {t("tickNeedsValue")}
         </span>
@@ -260,16 +350,6 @@ function SetRowImpl({ ex, set, label, model, weightUnit, units, locale, star, st
           {t(`range.${e.key}`, e.params)}
         </p>
       ))}
-      {focusField ? (
-        <KbBar
-          stepText={stepText(focusField, stepOf(focusField, eu, { ...eff, weight_unit: weightUnit }))}
-          canMinus={getField(eff, focusField) !== null && (getField(eff, focusField) ?? 0) > limitsOf(focusField, unitOf({ ...eff, weight_unit: weightUnit }, focusField, eu)).min}
-          canPlus={(getField(eff, focusField) ?? -Infinity) < limitsOf(focusField, unitOf({ ...eff, weight_unit: weightUnit }, focusField, eu)).max}
-          onMinus={() => nudge(focusField, -1)}
-          onPlus={() => nudge(focusField, 1)}
-          target={{ set: set.id, field: focusField }}
-        />
-      ) : null}
     </div>
   );
 }

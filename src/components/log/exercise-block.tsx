@@ -2,7 +2,7 @@
 // ท่าหนึ่งในหน้าจด (CR6 · UX 15.2): ไม่มีกล่อง · หัวท่า (ชื่อ แตะย่อ/กาง · ⋮) · โน้ต · หัวคอลัมน์ · แถวเซ็ต · + เพิ่มเซ็ต
 // ทุกท่ากางพร้อมกัน (D1) · สถานะย่อเป็นของหน้าจอ ไม่เก็บ · memo: ท่าที่ไม่เปลี่ยนไม่วาดใหม่ (40 ท่า × 5 เซ็ต)
 
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { ExerciseSummary, SetField } from "@/lib/data/shared/workout";
 import { cx } from "@/components/ui/cx";
@@ -11,8 +11,8 @@ import type { ActiveSessionDraft, DraftExercise, DraftSet, SetValues } from "@/l
 import { NoteRow } from "./note-row";
 import { evaluateLive } from "./pr";
 import { SessionExName } from "./session-ex-name";
-import { GRID, SetRow } from "./set-row";
-import { columnsOf, fieldKey, otherUnit, rowModels, setLabels, unitLabel, type DisplayUnits } from "./set-logic";
+import { GRID, SetRow, type RowPad, type RowRegistry } from "./set-row";
+import { columnsOf, fieldKey, otherUnit, rowModels, setLabels, tickGate, unitLabel, type DisplayUnits } from "./set-logic";
 
 type Props = {
   ex: DraftExercise;
@@ -26,8 +26,13 @@ type Props = {
   note: string | null;
   locale: string;
   stopwatch: ActiveSessionDraft["stopwatch"];
-  /** แถว/ช่องที่โฟกัสอยู่ในท่านี้ (null = ไม่มี) */
-  focus: { setId: string; field: SetField } | null;
+  /** แป้นตัวเลขอยู่ที่แถวไหนของท่านี้ (null = ไม่มี) + ข้อความที่กำลังพิมพ์ */
+  pad: (RowPad & { setId: string }) | null;
+  rows: RowRegistry;
+  onPad: (exRowId: string, setId: string, field: SetField) => void;
+  /** ท่าถูกย่อขณะแป้นอยู่ที่ท่านี้ → ให้ซ่อนแป้น */
+  onPadHide: () => void;
+  onGate: (message: string) => void;
   onExerciseMenu: (ex: DraftExercise) => void;
   onToggleUnit: (ex: DraftExercise, next: "kg" | "lb") => void;
   onNote: (ex: DraftExercise, note: string | null) => void;
@@ -41,7 +46,7 @@ type Props = {
   onStop: () => void;
 };
 
-function ExerciseBlockImpl({ ex, unilateral, summary, units, weightUnit, note, locale, stopwatch, focus, onExerciseMenu, onToggleUnit, onNote, onAddSet, onTick, onUntick, onValues, onSetMenu, onDeleteSet, onPlay, onStop }: Props) {
+function ExerciseBlockImpl({ ex, unilateral, summary, units, weightUnit, note, locale, stopwatch, pad, rows, onPad, onPadHide, onGate, onExerciseMenu, onToggleUnit, onNote, onAddSet, onTick, onUntick, onValues, onSetMenu, onDeleteSet, onPlay, onStop }: Props) {
   const t = useTranslations("log");
   const unitName = (u: "kg" | "lb") => t(u === "kg" ? "unit.kgName" : "unit.lbName");
   const [open, setOpen] = useState(true);
@@ -49,9 +54,15 @@ function ExerciseBlockImpl({ ex, unilateral, summary, units, weightUnit, note, l
   const sets = useMemo(() => [...ex.sets].sort((a, b) => a.position - b.position), [ex.sets]);
   const models = useMemo(() => rowModels(sets, summary?.last_sets, weightUnit, units, ex.track_type), [sets, summary?.last_sets, weightUnit, units, ex.track_type]);
   const labels = useMemo(() => setLabels(sets), [sets]);
+  const gate = useMemo(() => tickGate(sets), [sets]);
   const done = sets.filter((s) => s.completed_at !== null).length;
   const cols = columnsOf(ex.track_type);
   const name = ex.exercise_name_th && locale === "th" ? ex.exercise_name_th : ex.exercise_name;
+
+  // ย่อท่าขณะแป้นอยู่ที่ท่านี้ → ช่องหายไปจากจอ ต้องซ่อนแป้น (ไม่ปรับ state ตอน render)
+  useEffect(() => {
+    if (!open && pad) onPadHide();
+  }, [open, pad, onPadHide]);
 
   const head = (f: SetField) => {
     switch (f) {
@@ -148,7 +159,14 @@ function ExerciseBlockImpl({ ex, unilateral, summary, units, weightUnit, note, l
               locale={locale}
               star={(ev.get(s.id)?.records.length ?? 0) > 0}
               stopwatch={stopwatch}
-              focusField={focus?.setId === s.id ? focus.field : null}
+              pad={pad?.setId === s.id ? pad : null}
+              isNext={gate.nextId === s.id}
+              isLast={gate.lastDoneId === s.id}
+              nextLabel={labels.get(gate.nextId ?? "") ?? ""}
+              lastLabel={labels.get(gate.lastDoneId ?? "") ?? ""}
+              rows={rows}
+              onPad={onPad}
+              onGate={onGate}
               onTick={onTick}
               onUntick={onUntick}
               onValues={onValues}

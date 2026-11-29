@@ -70,6 +70,8 @@ describe("หน่วยและก้าว (D6)", () => {
     expect(stepOf("weight", KG, v({ weight_input: 10, weight_unit: "lb" }))).toBe(5);
     expect(stepOf("reps", KG)).toBe(1);
     expect(stepOf("duration", KG)).toBe(15);
+    expect(stepOf("duration", KG, undefined, "duration")).toBe(15);
+    for (const t of ["distance_duration", "weight_duration", "incline_speed_duration"] as const) expect(stepOf("duration", KG, undefined, t)).toBe(60);
   });
 });
 
@@ -260,5 +262,111 @@ describe("ประสิทธิภาพ (ความเสี่ยง 40 �
     const t0 = performance.now();
     for (let e = 0; e < 40; e++) rowModels(sets, last, "kg", KG, "weight_reps");
     expect(performance.now() - t0).toBeLessThan(200);
+  });
+});
+
+// ---------------- CR6.1 ----------------
+import { nextPadTarget, nudgedValue, PAD_FRESH, padPress, padScrollDelta, padValue, tickGate, type PadDraft } from "./set-logic";
+
+const gs = (id: string, position: number, done: boolean) => ({ id, position, completed_at: done ? "2026-01-01T00:00:00.000Z" : null });
+
+describe("tickGate (T1/T2)", () => {
+  it("ตาถัดไป = แถวแรกที่ยังไม่ติ๊ก · ยกเลิกได้ = แถวที่ติ๊กล่าสุด", () => {
+    expect(tickGate([gs("w", 0, false), gs("a", 1, false), gs("b", 2, false)])).toEqual({ nextId: "w", lastDoneId: null });
+    expect(tickGate([gs("w", 0, true), gs("a", 1, true), gs("b", 2, false)])).toEqual({ nextId: "b", lastDoneId: "a" });
+    expect(tickGate([gs("w", 0, true), gs("a", 1, true)])).toEqual({ nextId: null, lastDoneId: "a" });
+    expect(tickGate([])).toEqual({ nextId: null, lastDoneId: null });
+  });
+  it("เรียงตาม position ไม่ใช่ลำดับในอาร์เรย์", () => {
+    expect(tickGate([gs("b", 2, false), gs("w", 0, true), gs("a", 1, false)])).toEqual({ nextId: "a", lastDoneId: "w" });
+  });
+  it("เซสชันเก่าที่ติ๊กข้ามไว้ (W, 2 ติ๊กแล้ว · 1 ยังไม่ติ๊ก): ตาถัดไปคือ 1 · ยกเลิกได้เฉพาะ 2", () => {
+    expect(tickGate([gs("w", 0, true), gs("one", 1, false), gs("two", 2, true), gs("three", 3, false)])).toEqual({ nextId: "one", lastDoneId: "two" });
+  });
+});
+
+describe("padPress (K1)", () => {
+  const press = (keys: string[], field: "weight" | "reps" | "duration" = "weight", from: PadDraft = PAD_FRESH): PadDraft => keys.reduce((st, k) => padPress(st, k, field), from);
+  it("เลขครั้งแรกแทนค่าเดิม แล้วพิมพ์ต่อท้าย (5 → 55 ไม่ใช่ 505)", () => {
+    expect(press(["5"]).text).toBe("5");
+    expect(press(["5", "5"]).text).toBe("55");
+    expect(press(["5", "5"]).fresh).toBe(false);
+  });
+  it("จุดทศนิยม: ตัวเดียว · ขึ้นต้น 0. · ทศนิยมไม่เกินที่ช่องรับ · ช่องจำนวนเต็มไม่รับ", () => {
+    expect(press([".", "5"]).text).toBe("0.5");
+    expect(press(["6", "2", ".", "5", "."]).text).toBe("62.5");
+    expect(press(["1", ".", "2", "3", "4"]).text).toBe("1.23");
+    expect(press(["1", ".", "5"], "reps").text).toBe("15");
+  });
+  it("⌫ ครั้งแรก = ล้างช่อง · ต่อมาลบตัวท้าย", () => {
+    expect(press(["1", "2", "del"]).text).toBe("1");
+    expect(press(["del"]).text).toBe("");
+    expect(press(["1", "del", "del", "del"]).text).toBe("");
+  });
+  it("0 นำหน้าถูกแทน · เกิน 5 หลัก (ไม่นับจุด) ไม่รับ", () => {
+    expect(press(["0", "5"]).text).toBe("5");
+    expect(press(["1", "2", "3", "4", "5", "6", "7"]).text).toBe("12345");
+    expect(press(["1", "2", "3", "4", ".", "5"]).text).toBe("1234.5");
+  });
+  it("ช่องเวลา: เลขล้วน กรอกไล่จากขวา 1 3 0 = 1:30 · วินาที ≥ 60 ปัดเป็นนาที · ไม่รับจุด · ไม่เกิน 6 หลัก", () => {
+    const st = press(["1", "3", "0"], "duration");
+    expect(st.text).toBe("130");
+    expect(padValue("duration", st.text ?? "")).toBe(90);
+    expect(padValue("duration", "190")).toBe(150);
+    expect(padValue("duration", "13000")).toBe(5400);
+    expect(press([".", "5"], "duration").text).toBe("5");
+    expect(press(["1", "2", "3", "4", "5", "6", "7"], "duration").text).toBe("123456");
+    expect(press(["0", "0", "9"], "duration").text).toBe("9");
+  });
+  it("ปุ่มอื่นไม่มีผล (คืน state เดิม)", () => {
+    expect(padPress(PAD_FRESH, "x", "weight")).toBe(PAD_FRESH);
+  });
+});
+
+describe("padValue / nudgedValue", () => {
+  it("ข้อความ → ตัวเลข", () => {
+    expect(padValue("weight", "62.5")).toBe(62.5);
+    expect(padValue("weight", "5.")).toBe(5);
+    expect(padValue("weight", "")).toBeNull();
+    expect(padValue("duration", "")).toBeNull();
+    expect(padValue("duration", "75")).toBe(75);
+  });
+  it("−/+ ทีละขั้นไม่มีเศษลอย · ชนขอบหยุดที่ขอบ · ว่าง: + = ก้าวแรก − = ไม่ทำ", () => {
+    const lim = { min: 0, max: 100 };
+    expect(nudgedValue(50, 1, 2.5, lim, 2)).toBe(52.5);
+    expect(nudgedValue(0.2, 1, 0.1, lim, 1)).toBe(0.3);
+    expect(nudgedValue(99, 1, 2.5, lim, 2)).toBe(100);
+    expect(nudgedValue(1, -1, 2.5, lim, 2)).toBe(0);
+    expect(nudgedValue(null, 1, 2.5, lim, 2)).toBe(2.5);
+    expect(nudgedValue(null, -1, 2.5, lim, 2)).toBeNull();
+    expect(nudgedValue(null, 1, 1, { min: 1, max: 99 }, 0)).toBe(1);
+  });
+});
+
+describe("nextPadTarget (ถัดไป →)", () => {
+  const exs = [
+    { id: "e1", track_type: "weight_reps" as const, sets: [{ id: "a", position: 0 }, { id: "b", position: 1 }] },
+    { id: "e2", track_type: "reps_only" as const, sets: [{ id: "c", position: 0 }] },
+  ];
+  it("ช่องถัดไปในแถว → ช่องแรกของแถวถัดไป · หมดท่า = null (ไม่ข้ามไปท่าถัดไป)", () => {
+    expect(nextPadTarget(exs, { exId: "e1", setId: "a", field: "weight" })).toEqual({ exId: "e1", setId: "a", field: "reps" });
+    expect(nextPadTarget(exs, { exId: "e1", setId: "a", field: "reps" })).toEqual({ exId: "e1", setId: "b", field: "weight" });
+    expect(nextPadTarget(exs, { exId: "e1", setId: "b", field: "reps" })).toBeNull();
+    expect(nextPadTarget(exs, { exId: "e2", setId: "c", field: "reps" })).toBeNull();
+  });
+  it("ข้ามช่องที่ skip ระบุ · ช่องที่ไม่รู้จัก = null", () => {
+    expect(nextPadTarget(exs, { exId: "e1", setId: "a", field: "weight" }, (t) => t.field === "reps" && t.setId === "a")).toEqual({ exId: "e1", setId: "b", field: "weight" });
+    expect(nextPadTarget(exs, { exId: "e1", setId: "zzz", field: "weight" })).toBeNull();
+  });
+});
+
+describe("padScrollDelta (เลื่อนครั้งเดียว)", () => {
+  const view = { top: 100, bottom: 500 };
+  it("มองเห็นอยู่แล้ว = ไม่เลื่อน", () => {
+    expect(padScrollDelta({ top: 200, bottom: 256 }, view)).toBe(0);
+  });
+  it("ถูกแป้นบัง = เลื่อนลงให้พ้นแป้น 16 · อยู่ใต้แถบบน = เลื่อนขึ้น", () => {
+    expect(padScrollDelta({ top: 480, bottom: 536 }, view)).toBe(52);
+    expect(padScrollDelta({ top: 60, bottom: 116 }, view)).toBe(-56);
   });
 });

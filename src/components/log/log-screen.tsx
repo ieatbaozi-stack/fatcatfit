@@ -1,5 +1,6 @@
 "use client";
-// หน้าจด `/log` (UX 2 E3 · 4 · wireframe กลุ่ม 4): จอเต็ม ไม่มีแถบล่าง · ‹ = ย่อ (เซสชันเดินต่อ) · จด ✓ แตะเดียว · พัก · สถิติ · จบ → สรุป
+// หน้าจด `/log` (UX 2 E3 · 4 · 15 · wireframe กลุ่ม 4): จอเต็ม ไม่มีแถบล่าง · ‹ = ย่อ (เซสชันเดินต่อ) · จด ✓ แตะเดียว · พัก · สถิติ · จบ → สรุป
+// CR6.1: ช่องตัวเลขเป็นปุ่ม + แป้นตัวเลขของแอปลอยทับด้านล่าง (ไม่ใช้คีย์บอร์ดของระบบ จอจึงไม่ดีด) · ช่องล่างช่องเดียว: แป้น หรือ แถบพัก
 // ข้อมูลทั้งหมดมาจากร่างในเครื่อง (ใช้ได้ตอนออฟไลน์) · ทุกการเขียนผ่าน mutateSession → คิว (หน้าจอไม่ fetch เอง)
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -9,6 +10,8 @@ import type { ExerciseRow } from "@/components/catalog/exercise-logic";
 import { useFlash } from "@/components/catalog/flash";
 import { useCatalogStore } from "@/components/catalog/store";
 import { Cat } from "@/components/doodle";
+import { HEADER_PULL } from "@/components/nav/app-header";
+import { SyncChip } from "@/components/sync/sync-chip";
 import { useHideTabs } from "@/components/nav/tabs-visibility";
 import { sortActive } from "@/components/places/place-logic";
 import { useLocalView } from "@/components/sync/use-offline";
@@ -19,7 +22,7 @@ import { Sheet } from "@/components/ui/sheet";
 import type { SimilarExercise } from "@/lib/data/shared/exercise-similar";
 import type { SetField, SetKind } from "@/lib/data/shared/workout";
 import { getLocalView, resolveWeightUnit, setExercisePref, uncheckedCount } from "@/lib/offline/client";
-import { discardSession, type ActiveSessionDraft, type DraftExercise, type DraftSet, type SetValues } from "@/lib/offline/session";
+import { discardSession, EMPTY_SET_VALUES, type ActiveSessionDraft, type DraftExercise, type DraftSet, type SetValues } from "@/lib/offline/session";
 import { DEFAULT_REST_S, formatClock, requestWakeLock } from "@/lib/offline/timer";
 import { useOnline } from "@/pwa/use-online";
 import { ExerciseBlock } from "./exercise-block";
@@ -40,7 +43,8 @@ import {
   type ActionCtx,
 } from "./log-actions";
 import { evaluateLive } from "./pr";
-import { RestBar, RestPill } from "./rest-bar";
+import { NumPad, PAD_SPACE_CLASS, type PadAction } from "./num-pad";
+import { RestBar } from "./rest-bar";
 import { unlockAudio } from "./rest-alert";
 import { ResumeGate } from "./resume-gate";
 import { exNames } from "./session-ex-name";
@@ -59,18 +63,41 @@ import {
 } from "./session-logic";
 import { useSessionTitle } from "./session-title";
 import { SetTypePopover, type PopoverAnchor } from "./set-type-popover";
-import { unitsFromProfile } from "./set-logic";
+import type { RowRegistry } from "./set-row";
+import {
+  decimalsOfField,
+  displayValues,
+  fieldKey,
+  fillFrom,
+  getField,
+  isTimeField,
+  limitsOf,
+  nextPadTarget,
+  onlyColumns,
+  padPress,
+  padScrollDelta,
+  padValue,
+  rowModels,
+  setLabels,
+  stepOf,
+  unitLabel,
+  unitOf,
+  unitsFromProfile,
+  valuesOfDraft,
+  type PadTarget,
+} from "./set-logic";
 import { StartButton } from "./start-button";
 import { SummaryView } from "./summary-view";
 import { useNow } from "./use-now";
 
 type Menu = { kind: "session" } | { kind: "place" } | { kind: "discard" } | { kind: "exercise"; ex: DraftExercise } | null;
 
-type FocusState = { exId: string; setId: string; field: SetField } | null;
+/** แป้นตัวเลข: ช่องที่กำลังกรอก + ข้อความที่พิมพ์ค้าง (ยังไม่ commit) */
+type PadState = { target: PadTarget; text: string | null; fresh: boolean } | null;
 type Popover = { ex: DraftExercise; set: DraftSet; anchor: PopoverAnchor } | null;
 
 const PR_MS = 3000;
-const BLUR_GRACE_MS = 150;
+const GATE_MS = 1800;
 const WEIGHT_TRACKS = new Set(["weight_reps", "weight_duration"]);
 
 /** เวลาเซสชัน (วาดเองทุกวินาที · ไม่ให้ทั้งจอวาดใหม่) */
@@ -94,7 +121,7 @@ export function LogScreen() {
   const online = useOnline();
   const view = useLocalView();
   const { catalog } = useCatalogStore({ catalog: true, bootstrap: true }, online);
-  const [flashNode, show] = useFlash();
+  const [flashNode, show] = useFlash(false, true);
   const d = view.activeSession;
   const units = useMemo(() => unitsFromProfile(view.snapshot?.profile), [view.snapshot?.profile]);
   const summaries = useMemo(() => new Map((view.snapshot?.exercise_summaries ?? []).map((s) => [s.exercise_id, s])), [view.snapshot]);
@@ -123,11 +150,12 @@ export function LogScreen() {
   const [finishDlg, setFinishDlg] = useState<FinishDialogKind | null>(null);
   const [summary, setSummary] = useState<SummaryData | null>(null);
   const [pr, setPr] = useState<{ key: number; name: string } | null>(null);
-  const [focus, setFocus] = useState<FocusState>(null);
-  const [typing, setTyping] = useState(false);
+  const [pad, setPadState] = useState<PadState>(null);
+  // ค่าล่าสุดของแป้น (อ่านในตัวจัดการทันที — พิมพ์รัวตอนเครื่องช้าไม่ได้ค่าเพี้ยน)
+  const padRef = useRef<PadState>(null);
+  const [rows] = useState<RowRegistry>(() => new Map());
+  const [gateMsg, setGateMsg] = useState<{ key: number; text: string } | null>(null);
   const [scrollTo, setScrollTo] = useState<string | null>(null);
-  const blurTimer = useRef<number | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
   const title = useSessionTitle(d);
 
   // เลือกท่าเปิดเอง ตอนเซสชันยังไม่มีท่า (เริ่ม → เลือกท่า · 3 แตะ) — ปิดแล้วจะไม่เปิดซ้ำ
@@ -189,41 +217,100 @@ export function LogScreen() {
 
   const failed = useCallback(() => show({ key: "actionFailed", text: t("saveFailed") }), [show, t]);
 
-  // ติดตามโฟกัส: ช่องตัวเลข = แถบช่วยกรอกใต้แถว · ช่องตัวเลข/โน้ตเปิด = "คีย์บอร์ดเปิด" (focusin/focusout ไม่ใช้ความสูง viewport)
-  function onFocusIn(e: React.FocusEvent<HTMLDivElement>) {
-    if (blurTimer.current !== null) window.clearTimeout(blurTimer.current);
-    const el = e.target;
-    // ช่องกรอก = ทันที · ปุ่ม/อย่างอื่น = รอ grace ก่อนปิดแถบช่วยกรอก (กันแถบหุบตอน mousedown แล้วแตะพลาด)
-    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) syncFocus(el);
-    else blurTimer.current = window.setTimeout(() => syncFocus(document.activeElement), BLUR_GRACE_MS);
-  }
-  function onFocusOut() {
-    if (blurTimer.current !== null) window.clearTimeout(blurTimer.current);
-    blurTimer.current = window.setTimeout(() => syncFocus(document.activeElement), BLUR_GRACE_MS);
-  }
-  // "คีย์บอร์ดเปิด" = โฟกัสจริงอยู่ที่ input/textarea ในหน้านี้ (ปุ่ม/ตัวที่ถูกถอดออก = ปิด)
-  function syncFocus(el: Element | null) {
-    const root = rootRef.current;
-    const live = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? (el.isConnected && root?.contains(el) ? el : null) : null;
-    if (live instanceof HTMLInputElement && live.dataset.nav) {
-      setFocus({ exId: live.dataset.ex ?? "", setId: live.dataset.set ?? "", field: live.dataset.field as SetField });
-    } else {
-      setFocus(null);
-    }
-    setTyping(live !== null);
-  }
-  // โฟกัสอยู่บนช่องที่ถูกถอดออกจากหน้า (เช่น ปิด picker) → เบราว์เซอร์ไม่ยิง focusout · ตรวจซ้ำเมื่อ DOM เปลี่ยน
+  // ข้อความบอกลำดับติ๊ก (T1/T2) หายเอง
   useEffect(() => {
-    if (!typing) return;
-    const root = rootRef.current;
-    if (!root) return;
-    const obs = new MutationObserver(() => {
-      const a = document.activeElement;
-      if (!(a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement) || !root.contains(a)) syncFocus(a);
+    if (!gateMsg) return;
+    const id = window.setTimeout(() => setGateMsg(null), GATE_MS);
+    return () => window.clearTimeout(id);
+  }, [gateMsg]);
+  const onGate = useCallback((text: string) => setGateMsg({ key: Date.now(), text }), []);
+
+  // ---------- แป้นตัวเลข (K1) ----------
+  const setPad = useCallback((p: PadState) => {
+    padRef.current = p;
+    setPadState(p);
+  }, []);
+
+  /** commit ข้อความที่พิมพ์ค้าง → เขียนลงแถว (ผ่านตรวจช่วงค่าของแถว) · แป้นยังอยู่ที่ช่องเดิม */
+  const commitPad = useCallback(() => {
+    const p = padRef.current;
+    if (!p || p.text === null) return;
+    rows.get(p.target.setId)?.change(p.target.field, padValue(p.target.field, p.text));
+    setPad({ ...p, text: null, fresh: true });
+  }, [rows, setPad]);
+
+  /** เลื่อนจอครั้งเดียวแบบนุ่ม ถ้าแถวจะถูกแป้นบัง (มองเห็นอยู่แล้ว = ไม่เลื่อน) */
+  const keepRowVisible = useCallback((setId: string) => {
+    requestAnimationFrame(() => {
+      const row = document.querySelector(`[data-set-wrap="${setId}"]`);
+      if (!row) return;
+      const bar = document.querySelector("[data-app-bar]")?.getBoundingClientRect().bottom ?? 0;
+      const padTop = window.innerHeight - (document.querySelector<HTMLElement>("[data-num-pad]")?.offsetHeight ?? 0);
+      const r = row.getBoundingClientRect();
+      const dy = padScrollDelta({ top: r.top, bottom: r.bottom }, { top: bar, bottom: padTop });
+      if (dy !== 0) window.scrollBy({ top: dy, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     });
-    obs.observe(document.body, { childList: true, subtree: true });
-    return () => obs.disconnect();
-  }, [typing]);
+  }, []);
+
+  const openPad = useCallback(
+    (exId: string, setId: string, field: SetField) => {
+      commitPad();
+      setPad({ target: { exId, setId, field }, text: null, fresh: true });
+      keepRowVisible(setId);
+    },
+    [commitPad, setPad, keepRowVisible],
+  );
+
+  const closePad = useCallback(() => {
+    commitPad();
+    setPad(null);
+  }, [commitPad, setPad]);
+
+  // ท่าที่ถูกย่อ/ช่องที่ถูกถอด · ช่องข้อความ (โน้ต ค้นหา) รับโฟกัส = หุบแป้น (ใช้คีย์บอร์ดระบบตามปกติ)
+  function onRootFocus(e: React.FocusEvent<HTMLDivElement>) {
+    if (padRef.current && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) closePad();
+  }
+
+  // ออกจากหน้า/แอปไปอยู่เบื้องหลัง: เก็บค่าที่พิมพ์ค้างก่อน (ไม่ทำให้ค่าหาย)
+  useEffect(() => {
+    const flush = () => commitPad();
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", flush);
+      commitPad();
+    };
+  }, [commitPad]);
+
+  /** ย้ายโฟกัสไปปุ่มช่องใหม่ (ไม่ให้เบราว์เซอร์เลื่อนจอเอง) */
+  const focusCell = useCallback((setId: string, field: string) => {
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-pad-cell][data-set="${setId}"][data-field="${field}"]`)?.focus({ preventScroll: true }));
+  }, []);
+
+  const onPadAction = useCallback(
+    (a: PadAction) => {
+      const p = padRef.current;
+      const cur = getLocalView().activeSession;
+      if (!p || !cur) return;
+      if (a === "hide") return closePad();
+      if (a === "minus" || a === "plus") {
+        rows.get(p.target.setId)?.nudge(p.target.field, a === "plus" ? 1 : -1);
+        return setPad({ ...p, text: null, fresh: true });
+      }
+      if (a === "next") {
+        commitPad();
+        const sw = cur.stopwatch;
+        const to = nextPadTarget(cur.exercises, p.target, (t) => t.field === "duration" && sw !== null && sw.stopped_at === null && sw.set_id === t.setId);
+        if (!to) return setPad(null);
+        setPad({ target: to, text: null, fresh: true });
+        focusCell(to.setId, to.field);
+        return keepRowVisible(to.setId);
+      }
+      setPad({ ...p, ...padPress({ text: p.text, fresh: p.fresh }, a, p.target.field) });
+    },
+    [rows, closePad, commitPad, setPad, keepRowVisible, focusCell],
+  );
 
   /** ฉลองสถิติใหม่ของท่า (เซ็ตแรกที่ชนะตัวใดตัวหนึ่ง) */
   const celebrate = useCallback(
@@ -239,11 +326,17 @@ export function LogScreen() {
   const onTick = useCallback(
     async (exRowId: string, set: DraftSet, values: SetValues) => {
       unlockAudio();
+      // ✓ = หุบแป้น แถบพักขึ้นแทนในช่องเดียวกัน · ค่าที่พิมพ์ค้างของแถวอื่น commit ก่อน (แถวนี้ค่ารวมอยู่ใน values แล้ว)
+      const p = padRef.current;
+      if (p) {
+        if (p.target.setId !== set.id) commitPad();
+        setPad(null);
+      }
       const r = await tickSet(exRowId, set.id, ctxRef.current, values);
       if (r && !r.ok) return failed();
       celebrate(exRowId);
     },
-    [failed, celebrate],
+    [failed, celebrate, commitPad, setPad],
   );
 
   const onStopStopwatch = useCallback(async () => {
@@ -256,11 +349,12 @@ export function LogScreen() {
 
   const onUntick = useCallback(
     async (exRowId: string, set: DraftSet) => {
+      closePad();
       const { result, newSetId } = await untickSet(exRowId, set.id);
       if (result && !result.ok) return failed();
       show({ key: "saved", text: t("unticked"), undo: () => void retickSet(exRowId, newSetId) });
     },
-    [failed, show, t],
+    [failed, show, t, closePad],
   );
 
   const onValues = useCallback(
@@ -274,19 +368,21 @@ export function LogScreen() {
   const onDeleteSet = useCallback(
     async (exRowId: string, set: DraftSet) => {
       setPopover(null);
+      if (padRef.current?.target.setId === set.id) setPad(null);
       const { result, removed } = await deleteSet(exRowId, set.id);
       if (result && !result.ok) return failed();
       if (removed) show({ key: "deleted", text: t("setDeleted"), undo: () => void restoreSet(exRowId, removed) });
     },
-    [failed, show, t],
+    [failed, show, t, setPad],
   );
 
   const onSetMenu = useCallback((exRowId: string, set: DraftSet, _label: string, anchor: HTMLElement) => {
+    closePad();
     const ex = getLocalView().activeSession?.exercises.find((e) => e.id === exRowId);
     if (!ex) return;
     const r = anchor.getBoundingClientRect();
     setPopover({ ex, set, anchor: { top: r.top, bottom: r.bottom, left: r.left } });
-  }, []);
+  }, [closePad]);
 
   const onToggleUnit = useCallback(
     async (ex: DraftExercise, next: "kg" | "lb") => {
@@ -306,7 +402,13 @@ export function LogScreen() {
   );
 
   const onAddSet = useCallback((ex: DraftExercise) => void addSetRow(ex.id), []);
-  const onExerciseMenu = useCallback((ex: DraftExercise) => setMenu({ kind: "exercise", ex }), []);
+  const onExerciseMenu = useCallback(
+    (ex: DraftExercise) => {
+      closePad();
+      setMenu({ kind: "exercise", ex });
+    },
+    [closePad],
+  );
   const onPlay = useCallback((exRowId: string, set: DraftSet) => void playStopwatch(exRowId, set.id), []);
   const onStop = useCallback(() => void onStopStopwatch(), [onStopStopwatch]);
 
@@ -348,9 +450,12 @@ export function LogScreen() {
     show({ key: "saved", text: replacedInPlace ? t("swap.replaced") : t("swap.appended") });
   }
 
-  // จบ: คีย์บอร์ดเปิดอยู่ = blur ก่อน (ค่าเซฟทุก onChange แล้ว) · ตัดสินตามจำนวนเซ็ตที่ติ๊ก/ยังไม่ติ๊ก (UX 15.10)
-  function onFinishTap() {
-    (document.activeElement as HTMLElement | null)?.blur?.();
+  // จบ: แป้นเปิดอยู่ = commit ก่อน แล้วรอคิวเขียนเสร็จ · ตัดสินตามจำนวนเซ็ตที่ติ๊ก/ยังไม่ติ๊ก (UX 15.10)
+  async function onFinishTap() {
+    if (padRef.current) {
+      closePad();
+      await mutateSession(() => null);
+    }
     const cur = getLocalView().activeSession;
     if (!cur) return;
     if (totalCompleted(cur) === 0) return setFinishDlg({ kind: "empty" });
@@ -398,20 +503,53 @@ export function LogScreen() {
 
   const hasChecked = totalCompleted(d) > 0;
 
+  // แป้นตัวเลขที่ยังชี้ช่องที่มีอยู่จริง (แถวถูกลบ/ท่าถูกเอาออก = ไม่แสดง)
+  const padEx = pad ? d.exercises.find((e) => e.id === pad.target.exId) : undefined;
+  const padSet = padEx?.sets.find((s) => s.id === pad?.target.setId);
+  const activePad = pad && padEx && padSet ? pad : null;
+  let padView: { caption: string; stepText: string; canMinus: boolean; canPlus: boolean; canDot: boolean; typed: string } | null = null;
+  if (activePad && padEx && padSet) {
+    const f = activePad.target.field;
+    const wu = weightUnits.get(padEx.exercise_id) ?? units.weight;
+    const eu = { ...units, weight: wu };
+    const step = stepOf(f, eu, { ...EMPTY_SET_VALUES, weight_unit: wu }, padEx.track_type);
+    const unit = unitOf({ ...EMPTY_SET_VALUES, weight_unit: wu }, f, eu);
+    const lab = setLabels(padEx.sets).get(padSet.id) ?? "";
+    const kind = padSet.set_kind === "warmup" ? t("setType.warmup") : padSet.set_kind === "drop" ? t("setType.drop") : padSet.set_kind === "failure" ? t("setType.failure") : t("setLabelN", { n: lab });
+    const text = activePad.text;
+    // ค่าที่เห็นอยู่ (ค่าจริง → ตัวจาง) ใช้ตัดสินว่า −/+ ถึงขอบช่วงหรือ 0 แล้วหรือยัง
+    const sorted = [...padEx.sets].sort((x, y) => x.position - y.position);
+    const model = rowModels(sorted, summaries.get(padEx.exercise_id)?.last_sets, wu, units, padEx.track_type).get(padSet.id);
+    const shownNow = fillFrom(onlyColumns(displayValues(valuesOfDraft(padSet), wu), padEx.track_type), model?.ghost ?? EMPTY_SET_VALUES);
+    const cur = text !== null ? padValue(f, text) : getField(shownNow, f);
+    const lim = limitsOf(f, unit || unitOf({ ...EMPTY_SET_VALUES, weight_unit: wu }, f, eu));
+    const base = cur ?? 0;
+    padView = {
+      caption: t("pad.caption", { name: exNames(padEx, locale).primary, set: kind, field: `${t(`field.${fieldKey(f, padEx.load_mode)}`)}${unit && f !== "duration" ? ` ${unitLabel(unit)}` : ""}` }),
+      stepText: f === "duration" ? formatClock(step) : String(step),
+      canMinus: base > Math.max(0, lim.min),
+      canPlus: base < lim.max,
+      canDot: !isTimeField(f) && decimalsOfField(f) > 0,
+      typed: text === null ? "" : isTimeField(f) ? formatClock(padValue(f, text) ?? 0) : text,
+    };
+  }
+
   return (
-    <div ref={rootRef} className={cx("-mt-7 flex flex-1 flex-col", d.rest && !typing ? "pb-24" : "pb-8")} onFocus={onFocusIn} onBlur={onFocusOut}>
-      {/* แถบบนติดจอ: ⌄ · เวลาเซสชัน · (ป้ายพักตอนคีย์บอร์ดเปิด) · จบ — ปุ่มจบอยู่ที่นี่ที่เดียว (UX 15.1) */}
-      <div className="sticky top-0 z-10 -mx-5 border-b border-line bg-paper px-5 pt-[env(safe-area-inset-top)]">
+    <div className={cx(HEADER_PULL, "flex flex-1 flex-col", PAD_SPACE_CLASS)} onFocus={onRootFocus}>
+      {/* แถบบนติดจอ: ⌄ · เวลาเซสชัน · จบ — สูง/เว้นแถบสถานะเท่าส่วนหัวมาตรฐาน (H1) · ปุ่มจบอยู่ที่นี่ที่เดียว (UX 15.1) */}
+      <div data-app-bar className="sticky top-0 z-10 -mx-5 border-b border-line bg-paper px-5 pt-[env(safe-area-inset-top)]">
         <header className="flex h-14 items-center gap-1">
-          <button type="button" aria-label={t("minimize")} onClick={() => router.push("/")} className="-ml-3 grid size-11 flex-none cursor-pointer place-items-center rounded-hand text-ink">
+          <button type="button" aria-label={t("minimize")} onClick={() => {
+              closePad();
+              router.push("/");
+            }} className="-ml-3 grid size-11 flex-none cursor-pointer place-items-center rounded-hand text-ink">
             <Icon name="down" size={26} />
           </button>
           <SessionClock draft={d} />
-          <span className="min-w-0 flex-1" />
-          {d.rest && typing ? <RestPill rest={d.rest} onTap={() => (document.activeElement as HTMLElement | null)?.blur?.()} /> : null}
+          <SyncChip />
           <button
             type="button"
-            onClick={onFinishTap}
+            onClick={() => void onFinishTap()}
             className="inline-flex h-11 min-w-16 flex-none cursor-pointer items-center justify-center rounded-hand bg-ink px-4 text-body font-medium text-paper transition-[transform,background-color] duration-150 active:scale-[0.985] active:bg-accent active:text-on-accent"
           >
             {t("finish")}
@@ -429,7 +567,10 @@ export function LogScreen() {
             ) : null}
           </p>
         </div>
-        <button type="button" aria-haspopup="dialog" aria-label={t("sessionMenu")} onClick={() => setMenu({ kind: "session" })} className="-mr-2 grid size-11 flex-none cursor-pointer place-items-center rounded-hand text-ink">
+        <button type="button" aria-haspopup="dialog" aria-label={t("sessionMenu")} onClick={() => {
+            closePad();
+            setMenu({ kind: "session" });
+          }} className="-mr-2 grid size-11 flex-none cursor-pointer place-items-center rounded-hand text-ink">
           <Icon name="more" size={24} strokeWidth={3.2} />
         </button>
       </div>
@@ -439,7 +580,7 @@ export function LogScreen() {
       ) : (
         <div className="flex flex-col gap-6">
           {d.exercises.map((ex) => (
-            <div key={ex.id} id={`ex-${ex.id}`} className="scroll-mt-16">
+            <div key={ex.id} id={`ex-${ex.id}`} className="scroll-mt-[calc(4rem+env(safe-area-inset-top))]">
               <ExerciseBlock
                 ex={ex}
                 unilateral={unilateral.has(ex.exercise_id)}
@@ -449,7 +590,11 @@ export function LogScreen() {
                 note={view.exercisePrefs.get(ex.exercise_id)?.note ?? null}
                 locale={locale}
                 stopwatch={d.stopwatch}
-                focus={focus?.exId === ex.id ? focus : null}
+                pad={activePad && activePad.target.exId === ex.id ? { setId: activePad.target.setId, field: activePad.target.field, text: activePad.text, fresh: activePad.fresh } : null}
+                rows={rows}
+                onPad={openPad}
+                onPadHide={closePad}
+                onGate={onGate}
                 onExerciseMenu={onExerciseMenu}
                 onToggleUnit={(e, u) => void onToggleUnit(e, u)}
                 onNote={(e, n) => void onNote(e, n)}
@@ -469,16 +614,43 @@ export function LogScreen() {
 
       {/* ท้ายรายการ: อยู่ในโฟลว์ ไม่ fixed ไม่ลอย */}
       <div className="mt-6 flex flex-col items-stretch gap-2">
-        <Button onClick={() => setPicker(true)}>+ {t("addExercise")}</Button>
-        <button type="button" onClick={() => setMenu({ kind: "discard" })} className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-hand text-body font-medium text-warn">
+        <Button
+          onClick={() => {
+            closePad();
+            setPicker(true);
+          }}
+        >+ {t("addExercise")}</Button>
+        <button type="button" onClick={() => {
+            closePad();
+            setMenu({ kind: "discard" });
+          }} className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-hand text-body font-medium text-warn">
           {t("cancelWorkout")}
         </button>
       </div>
 
-      {d.rest ? <RestBar key={d.rest.started_at} rest={d.rest} hidden={typing} /> : null}
+      {/* ช่องล่างช่องเดียว (K2): แป้นตัวเลข หรือ แถบพัก — ลอยทับ ไม่ดันเนื้อหา · แป้นเปิดอยู่ = แถบพักซ่อน (ยังเดิน) */}
+      {d.rest ? <RestBar key={d.rest.started_at} rest={d.rest} hidden={activePad !== null} /> : null}
+      <NumPad
+        open={activePad !== null}
+        caption={padView?.caption ?? ""}
+        stepText={padView?.stepText ?? ""}
+        canMinus={padView?.canMinus ?? false}
+        canPlus={padView?.canPlus ?? false}
+        canDot={padView?.canDot ?? false}
+        typed={padView?.typed ?? ""}
+        onAction={onPadAction}
+      />
+
+      <div role="status" className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+4.125rem)] z-30 mx-auto flex w-full max-w-120 justify-center px-3">
+        {gateMsg ? (
+          <p key={gateMsg.key} className="rounded-hand bg-ink px-4 py-2.5 text-caption font-medium text-paper shadow-elevated">
+            {gateMsg.text}
+          </p>
+        ) : null}
+      </div>
 
       {pr ? (
-        <div key={pr.key} role="status" className="pointer-events-none fixed inset-x-0 top-16 z-30 mx-auto flex w-full max-w-120 justify-center px-3">
+        <div key={pr.key} role="status" className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+4.125rem)] z-30 mx-auto flex w-full max-w-120 justify-center px-3">
           <div className="flex items-center gap-3 rounded-hand border border-line-strong bg-surface-3 py-1.5 pr-5 pl-3 shadow-elevated">
             <Cat pose="new-record" size={56} motion className="text-ink" />
             <div className="flex flex-col leading-tight">

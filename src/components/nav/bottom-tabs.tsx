@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { cx } from "@/components/ui/cx";
 import { Icon, type IconName } from "@/components/ui/icon";
-import { LoadingDots } from "@/components/ui/loading-dots";
+import { useReportTabPending } from "./tab-pending";
 import { useTabsHidden } from "./tabs-visibility";
 
 export const TABS = [
@@ -22,21 +22,13 @@ export function isTabActive(pathname: string, href: string): boolean {
 }
 
 /**
- * แถบลอยจุดเด้ง 3 จุดระหว่างสลับหน้า (CR4 · Next 16 useLinkStatus — ไม่มี loading.tsx จึงไม่กระทบ ADR 0005/0006)
- * หน่วง 140ms ด้วย CSS เพื่อไม่ให้กะพริบเมื่อเปลี่ยนหน้าเร็ว/จากแคช · คืน null เมื่อไม่ pending เพื่อไม่เพิ่ม DOM ใน <Link>
+ * ตัวรายงาน "กำลังเปลี่ยนหน้า" (CR4 · Next 16 useLinkStatus — ไม่มี loading.tsx จึงไม่กระทบ ADR 0005/0006)
+ * CR6.1: จุดเด้ง 3 จุดไปอยู่ช่องขวาของส่วนหัวมาตรฐาน (AppHeader) ไม่ลอยทับขอบจออีก · ที่นี่ไม่วาดอะไร ไม่เพิ่ม DOM ใน <Link>
  */
-function TabPendingPill({ label }: { label: string }) {
+function TabPendingReporter() {
   const { pending } = useLinkStatus();
-  if (!pending) return null;
-  return (
-    <div
-      role="status"
-      aria-label={label}
-      className="fcf-pending-pill pointer-events-none fixed top-3 left-1/2 z-30 -translate-x-1/2 rounded-full border border-line-strong bg-surface-3 px-4 py-2 text-ink shadow-elevated"
-    >
-      <LoadingDots size="md" />
-    </div>
-  );
+  useReportTabPending(pending);
+  return null;
 }
 
 /**
@@ -45,7 +37,6 @@ function TabPendingPill({ label }: { label: string }) {
  */
 export function BottomTabs() {
   const t = useTranslations("nav");
-  const ui = useTranslations("ui");
   const pathname = usePathname();
   const hidden = useTabsHidden();
   if (hidden) return null;
@@ -71,7 +62,7 @@ export function BottomTabs() {
                   {/* บรรทัดเดียวเสมอ แม้ซูมตัวอักษร 200% — ชื่อเต็มอยู่ใน aria-label */}
                   <span className="block max-w-full truncate whitespace-nowrap">{t(key)}</span>
                   {active ? <div aria-hidden="true" data-active-indicator className="absolute bottom-1 left-1/2 h-0.5 w-5 -translate-x-1/2 rounded-full bg-ink" /> : null}
-                  <TabPendingPill label={ui("loading")} />
+                  <TabPendingReporter />
                 </Link>
               </li>
             );
