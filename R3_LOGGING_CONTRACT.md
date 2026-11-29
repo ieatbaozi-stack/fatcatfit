@@ -82,7 +82,7 @@
 | Lead | PRD (หมายเหตุ R3a/R3b) · PROCESS แถว R3 · contract นี้ |
 | qa-test | `tests/e2e/**` (ออฟไลน์ · ข้ามเที่ยงคืน · ตัวจับเวลา · WebKit จอ iPhone) |
 | security-privacy | สิทธิ์ข้อมูลทุก entity ใหม่ · ลบบัญชี/ออกจากระบบล้างเครื่อง · D10 |
-| ops-release | CHANGELOG · ออกรุ่น v0.6.0 (R3a) · v0.7.0 (R3b) |
+| ops-release | CHANGELOG · ออกรุ่น v0.6.0 (R3a) · v0.9.0 (R3b) |
 
 ## ลำดับ
 
@@ -95,7 +95,7 @@
 4. qa-test ∥ security-privacy (ต้องมี: **ข้อมูลสุขภาพ** ตารางใหม่ 3 ตาราง + ข้อมูลในเครื่อง)
 5. ops-release ออก v0.6.0 ใน PR เดียวกัน
 
-**R3b** (หลัง R3a merge และ boss ทดสอบผ่าน): platform (history API, profile push) → frontend → qa-test ∥ security-privacy → v0.7.0
+**R3b** (หลัง R3a merge และ boss ทดสอบผ่าน): platform (history API, profile push) → frontend → qa-test ∥ security-privacy → v0.9.0
 
 ## เกณฑ์ผ่าน
 
