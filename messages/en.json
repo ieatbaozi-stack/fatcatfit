@@ -57,7 +57,7 @@
     "loading": "Loading",
     "slow": "Hang on a sec",
     "loadingScreen": "Loading…",
-    "loadFailed": "Couldn't load · try again",
+    "loadFailed": "Couldn't load. Try again.",
     "retry": "Try again"
   },
   "styleguide": {
@@ -772,19 +772,19 @@
   },
   "log": {
     "start": "Start",
-    "saveFailed": "Couldn't save yet. Try again.",
-    "sessionNew": "New session",
+    "saveFailed": "Couldn't save. Try again.",
+    "sessionNew": "New workout",
     "sessionNameTwo": "{a} & {b}",
     "sessionNameMany": "{a} + {count} more",
-    "noSession": "No session in progress",
-    "minimize": "Minimize (the session keeps going)",
-    "sessionMenu": "Session menu",
+    "noSession": "No workout in progress",
+    "minimize": "Minimize (your workout keeps running)",
+    "sessionMenu": "Workout menu",
     "noExercises": "No exercises yet. Add the first one.",
     "addExercise": "Add exercise",
     "newRecord": "New record!",
     "record": "Record",
     "setDeleted": "Set deleted",
-    "exerciseLimit": "Can't add more. Session limit reached.",
+    "exerciseLimit": "Can't add more exercises. This workout has reached the limit.",
     "setTitle": "Set {n}",
     "setTitleWarmup": "Warm-up set",
     "setMenu": "Menu for set {n}",
@@ -797,13 +797,13 @@
     "done": "Done",
     "exerciseMenu": "Menu for {name}",
     "exerciseMenuTitle": "{name}",
-    "removeExercise": "Remove from session",
-    "removeExerciseConfirm": "Remove with logged sets",
-    "removeExerciseBody": "The sets you've logged for this exercise will be deleted too.",
+    "removeExercise": "Remove from workout",
+    "removeExerciseConfirm": "Remove with completed sets",
+    "removeExerciseBody": "Completed sets for this exercise will be deleted too.",
     "changePlace": "Change place",
     "discard": "Cancel workout",
     "discardTitle": "Cancel this workout?",
-    "discardBody": "All the sets you logged in this session will be deleted.",
+    "discardBody": "All completed sets in this workout will be deleted.",
     "discardConfirm": "Cancel workout",
     "head": {
       "set": "Set",
@@ -824,11 +824,11 @@
       "incline": "Incline %"
     },
     "empty": "empty",
-    "tick": "Complete set {n}",
+    "tick": "Save set {n}",
     "stopwatchStart": "Start timer",
     "stopwatchStop": "Stop timer",
     "collapsedSets": "{count, plural, one {# set} other {# sets}}",
-    "collapsedNone": "not started",
+    "collapsedNone": "Not started",
     "range": {
       "weightMax": "Weight can be up to {max} {unit}",
       "weightMin": "Weight can't be negative",
@@ -849,12 +849,12 @@
     },
     "rest": {
       "label": "Rest",
-      "go": "Go",
+      "go": "Continue",
       "minus": "Subtract {s} seconds",
       "plus": "Add {s} seconds",
       "skip": "Skip",
       "dismiss": "Dismiss",
-      "done": "Rest is over. Go on.",
+      "done": "Rest complete. Start your next set.",
       "skipConfirm": {
         "title": "Skip the rest?",
         "back": "Keep resting",
@@ -863,18 +863,18 @@
       }
     },
     "picker": {
-      "title": "Pick an exercise",
-      "close": "Close picker",
+      "title": "Choose an exercise",
+      "close": "Close exercise list",
       "recent": "Recent",
-      "pickCategory": "Pick a category or search",
-      "inSession": "in session"
+      "pickCategory": "Choose a category or search",
+      "inSession": "In this workout"
     },
     "swap": {
       "action": "Swap exercise",
       "title": "Swap exercise",
       "replaced": "Exercise swapped.",
-      "appended": "Kept your logged sets and added the swap below.",
-      "lockedHint": "Already ticked, so it can't be swapped"
+      "appended": "Kept your completed sets and added the replacement below.",
+      "lockedHint": "You've started this exercise, so it can't be swapped."
     },
     "summary": {
       "title": "You showed up",
@@ -886,29 +886,29 @@
       "done": "Done"
     },
     "active": {
-      "label": "Session in progress: {name}. Tap to go back.",
+      "label": "Workout in progress: {name}. Tap to return.",
       "now": "In progress",
       "rest": "Rest {time}"
     },
     "resume": {
-      "title": "Still going?",
+      "title": "Unfinished workout",
       "started": "started {time}",
       "last": "last set {time}",
       "continue": "Keep going",
       "finish": "Finish at the last set",
-      "discard": "Discard this session"
+      "discard": "Cancel this workout"
     },
     "autoEnded": {
-      "one": "We finished a session you left open",
-      "many": "We finished {count, plural, one {# session} other {# sessions}} you left open",
+      "one": "We finished a workout you left open.",
+      "many": "We finished {count, plural, one {# workout} other {# workouts}} you left open.",
       "detail": "{name} · {date} · ended at last set, {time}",
       "close": "Dismiss"
     },
-    "timer": "Session time {time}",
+    "timer": "Workout time {time}",
     "prev": "Previous {value}",
-    "prevNone": "No previous",
+    "prevNone": "No previous data",
     "ghost": "Suggested {value}",
-    "tickNeedsValue": "Fill in the set first",
+    "tickNeedsValue": "Fill in the set before saving it.",
     "addSet": "Add set",
     "collapse": "Collapse {name}",
     "expand": "Expand {name}",
@@ -955,23 +955,24 @@
       "empty": "empty"
     },
     "gate": {
-      "doFirst": "Do set {n} first",
-      "undoLast": "Only the latest set can be unchecked (set {n})",
+      "doFirst": "Complete set {n} first.",
+      "undoLast": "Only the latest set can be undone (set {n}).",
       "next": "Up next",
-      "locked": "Not yet. Do set {n} first.",
-      "done": "Set {n} is done",
-      "untick": "Uncheck set {n}"
+      "locked": "Not yet. Complete set {n} first.",
+      "done": "Set {n} completed",
+      "untick": "Undo set {n}"
     },
     "swipe": {
-      "delete": "Delete"
+      "delete": "Delete",
+      "doneBlocked": "Completed sets can't be deleted. Undo the set first."
     },
     "finishDlg": {
-      "emptyTitle": "Nothing logged yet",
-      "emptyBody": "Check off at least one set to finish. Done for today? You can cancel this workout.",
+      "emptyTitle": "No sets completed yet",
+      "emptyBody": "Complete at least 1 set to finish. To stop here, cancel this workout.",
       "keepGoing": "Keep going"
     },
     "cancelWorkout": "Cancel workout",
-    "discardBodyEmpty": "Nothing's logged yet. Cancelling removes this session.",
+    "discardBodyEmpty": "No sets completed yet. Cancelling deletes this workout.",
     "keepPlaying": "Keep going",
     "setBadgeMenu": "Set type",
     "setLabelN": "Set {n}",
@@ -984,14 +985,14 @@
       "ok": "Start now"
     },
     "untickConfirm": {
-      "title": "Untick set {n}?",
-      "body": "Your numbers stay",
-      "ok": "Untick"
+      "title": "Undo set {n}?",
+      "body": "Your numbers stay. Edit and save it again anytime.",
+      "ok": "Undo set"
     },
     "finishConfirm": {
       "title": "Finish workout?",
       "body": "{count, plural, one {# set} other {# sets}} done · {time}",
-      "left": "{count, plural, one {# unticked set} other {# unticked sets}} will be dropped",
+      "left": "{count, plural, one {# unfinished set won't be saved.} other {# unfinished sets won't be saved.}}",
       "back": "Keep going",
       "ok": "Finish workout"
     }
