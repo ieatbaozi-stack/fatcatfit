@@ -645,9 +645,34 @@ test.describe("CR6.2 P9 P10 P11 P13 การ์ด · ปัดลบ · โน
     await drag(50);
     await expect.poll(() => front.evaluate((el) => el.style.transform)).toBe("");
     await expect(rows(sec)).toHaveCount(3);
-    // เกินครึ่งแถว = ลบ
-    await drag(box.width * 0.6, 20);
+    // ลากได้ไม่เกิน 60% ของแถว (UX 15.11) — ลากไป 90% แล้วค้างนิ้วไว้
+    await drag(box.width * 0.9, 16, false);
+    await page.waitForTimeout(100);
+    const capped = await front.evaluate((el) => Number(/translate3d\((-?[\d.]+)px/.exec(el.style.transform)?.[1] ?? 0));
+    const sw = (await row.locator("[data-swipe-row]").boundingBox())!.width; // กรอบแถวที่ปัด (กว้างกว่าแถวข้างละ 6)
+    expect(capped, "ลากได้ไม่เกิน 60%").toBeGreaterThanOrEqual(-sw * 0.6 - 1);
+    expect(capped).toBeLessThan(-sw * 0.5);
+    await shot(page, `${l}-swipe-capped`);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(rows(sec)).toHaveCount(2); // ปล่อยที่เกินครึ่ง = ลบ
+    // ปัดเร็ว (Lead ตัดสิน 2026-11-30): ลบเฉพาะเมื่อเกิน 40% ของแถว · เร็วแต่สั้น (30%) = ค้าง ไม่ลบ
+    const row2 = rows(sec).nth(0);
+    const flick = async (frac: number) => {
+      await page.waitForTimeout(300); // แถวยุบ/เด้งกลับเสร็จก่อน แล้ววัดตำแหน่งใหม่
+      const b2 = (await row2.boundingBox())!;
+      const yy = b2.y + b2.height / 2;
+      const xs = b2.x + b2.width - 30;
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: xs, y: yy }] });
+      for (let i = 1; i <= 3; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: xs - (b2.width * frac * i) / 3, y: yy }] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    await flick(0.3);
+    await expect.poll(() => row2.locator("[data-swipe-front]").evaluate((el) => el.style.transform)).toBe("translate3d(-96px, 0px, 0px)");
     await expect(rows(sec)).toHaveCount(2);
+    await page.locator("[data-app-bar] [data-session-clock]").click();
+    await expect.poll(() => row2.locator("[data-swipe-front]").evaluate((el) => el.style.transform)).toBe("");
+    await flick(0.45);
+    await expect(rows(sec)).toHaveCount(1);
     await cdp.detach();
   });
 
@@ -676,7 +701,10 @@ test.describe("CR6.2 P9 P10 P11 P13 การ์ด · ปัดลบ · โน
       await note.click();
       const area = sec.getByRole("textbox", { name: msg(l, "log.note.label") });
       await expect(area).toBeVisible();
-      await area.blur();
+      // แตะช่องตัวเลขขณะโน้ตเปิด = ครั้งแรกเปิดแป้นเลย (QA รอบ 1)
+      await cell(sec, l, "weight").first().click();
+      await expect(page.locator("[data-num-pad]")).toHaveAttribute("data-open", "1");
+      await hidePad(page, l);
       await expect(area).toHaveCount(0);
       // P13 ปุ่มซ่อนแป้น
       await cell(sec, l, "weight").first().click();
