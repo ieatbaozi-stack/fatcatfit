@@ -11,7 +11,7 @@ export function HomeActions() {
   const view = useLocalView();
   const active = view.activeSession !== null;
   return (
-    <div className="mt-auto flex min-h-[9.5rem] w-full flex-col items-center gap-4 pt-10">
+    <div className="mt-auto flex min-h-[9.75rem] w-full flex-col items-center gap-4 pt-10">
       {active ? null : (
         <>
           <PlaceChip />
