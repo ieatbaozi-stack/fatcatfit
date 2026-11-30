@@ -16,15 +16,18 @@ import { useNet } from "./use-net";
 
 type Failure = "save" | "version" | null;
 /** ของที่ยังไม่ส่งในเครื่อง ก่อนออก/ลบ (B2 · CR6.3) · count รวมส่งไม่ผ่าน */
-type UnsentWarn = { action: "signOut" | "delete"; count: number } | null;
+type UnsentWarn = { action: "signOut" | "delete"; count: number | null } | null;
 
-/** นับคิวในเครื่องจริง (ฐานเดียวกับที่ resetDeviceAfterSignOut จะลบ) · อ่านไม่ได้ = ถือว่าไม่มี (ไม่มีอะไรให้หาย) */
-async function unsentOnDevice(): Promise<number> {
+/**
+ * นับคิวในเครื่องจริงของ userId (ฐานเดียวกับที่ resetDeviceAfterSignOut จะลบ — ต้องส่ง id เดียวกัน ไม่ใช้ผู้ใช้ที่จำไว้ในเครื่อง
+ * ซึ่งอาจเป็นอีกบัญชีบนมือถือที่ใช้ร่วมกัน) · 0 = ไม่มีค้าง · null = นับไม่ได้ (ต้องเตือนแบบไม่มีตัวเลข)
+ */
+async function unsentOnDevice(userId: string | undefined): Promise<number | null> {
   try {
-    const n = await readUnsentCounts();
-    return n.pending + n.rejected;
+    const n = await readUnsentCounts({ userId });
+    return n.unknown ? null : n.pending + n.rejected;
   } catch {
-    return 0;
+    return null;
   }
 }
 
@@ -37,6 +40,8 @@ export function ConsentScreen() {
   const t = useTranslations("consent");
   const locale = resolveLocale(useLocale());
   const { me, refresh, networkFailed = false } = useMe();
+  // M1: ฐานในเครื่องที่นับ/ลบต้องเป็นของผู้ใช้ที่ล็อกอินอยู่ (ไม่ใช่ fcf:offline-user ที่อาจเป็นอีกบัญชี)
+  const userId = me?.user?.id;
   // ผู้ใช้ใหม่ = ยืนยันได้เฉพาะเมื่อโหลด me สำเร็จและ profile เป็น null (profile สร้างได้หลังยินยอมเท่านั้น)
   // ที่เหลือ (มี profile หรือยังไม่รู้) ใช้ทางผู้ใช้เดิมที่มีขั้นยืนยัน — กันลบข้อมูลคลิกเดียวตอน me ยังไม่มา
   const meKnown = me !== null;
@@ -89,8 +94,8 @@ export function ConsentScreen() {
     setDeleting(true);
     setDeleteFailed(false);
     if (!discardUnsent) {
-      const count = await unsentOnDevice();
-      if (count > 0) {
+      const count = await unsentOnDevice(userId);
+      if (count !== 0) {
         setDeleting(false);
         setUnsentWarn({ action: "delete", count });
         return;
@@ -99,7 +104,7 @@ export function ConsentScreen() {
     setUnsentWarn(null);
     const r = await deleteAccountRequest();
     if (r.ok) {
-      await resetDeviceAfterSignOut({ accountDeleted: true });
+      await resetDeviceAfterSignOut({ accountDeleted: true, userId });
       window.location.replace("/welcome");
       return;
     }
@@ -113,8 +118,8 @@ export function ConsentScreen() {
     setSigningOut(true);
     setSignOutFailed(false);
     if (!discardUnsent) {
-      const count = await unsentOnDevice();
-      if (count > 0) {
+      const count = await unsentOnDevice(userId);
+      if (count !== 0) {
         setSigningOut(false);
         setUnsentWarn({ action: "signOut", count });
         return;
@@ -123,7 +128,7 @@ export function ConsentScreen() {
     setUnsentWarn(null);
     const r = await signOutRequest();
     if (r.ok) {
-      await resetDeviceAfterSignOut({ accountDeleted: false });
+      await resetDeviceAfterSignOut({ accountDeleted: false, userId });
       window.location.replace("/welcome");
       return;
     }
@@ -319,15 +324,15 @@ export function ConsentScreen() {
  * ไม่มี "ส่งก่อน": ก่อนยินยอม เซิร์ฟเวอร์ไม่รับคิว (403 consent_required) → ยกเลิกแล้วยินยอมเพื่อให้ส่งได้ · focus เริ่มที่ยกเลิก
  * confirmLabel = null → "ทิ้งแล้วออก"
  */
-function UnsentSheet({ count, confirmLabel, onConfirm, onClose }: { count: number; confirmLabel: string | null; onConfirm: () => void; onClose: () => void }) {
+function UnsentSheet({ count, confirmLabel, onConfirm, onClose }: { count: number | null; confirmLabel: string | null; onConfirm: () => void; onClose: () => void }) {
   const t = useTranslations("account.signOutQueue");
   const titleId = useId();
   return (
     <Sheet titleId={titleId} onClose={onClose}>
       <h2 id={titleId} className="text-section">
-        {t("title", { count })}
+        {count === null ? t("unknown") : t("title", { count })}
       </h2>
-      <p className="text-body text-ink-2">{t("body")}</p>
+      <p className="text-body text-ink-2">{count === null ? t("unknownBody") : t("body")}</p>
       <Button onClick={onConfirm} className="border-warn! text-warn!">
         {confirmLabel ?? t("discard")}
       </Button>

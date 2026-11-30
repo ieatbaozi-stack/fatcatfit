@@ -341,9 +341,11 @@ async function open(userId: string, deps: OfflineDeps, verified: boolean): Promi
     activeSession: parseDraft(draftRaw),
     ops: await store.outboxAll().catch(() => []),
   });
+  // นับคิวจากฐานจริง · อ่านล้ม = ยังไม่รู้ (L1: ห้ามให้ 0 ของ status ที่อ่านไม่ได้ผ่านทางลัด "คิวว่าง")
+  const first = await countStore(store);
   await c.engine.refreshStatus();
-  // นับคิวจากฐานจริงแล้ว — ตั้งก่อน setStatus ให้ผู้ฟังเห็นทั้งคู่พร้อมกัน
-  if (ctx === c && !c.closed) statusKnown = true;
+  // ตั้งก่อน setStatus ให้ผู้ฟังเห็นทั้งคู่พร้อมกัน
+  if (ctx === c && !c.closed && !first.unknown) statusKnown = true;
   setStatus(c.engine.getStatus());
 
   if (deps.listen) installTriggers(c);
@@ -790,14 +792,39 @@ export type UnsentCounts = {
   /** แถวที่ยังไม่ส่ง (ไม่รวมส่งไม่ผ่าน) */
   pending: number;
   rejected: number;
+  /**
+   * true = นับไม่ได้ (เปิด/อ่าน IndexedDB ล้ม ถูกบล็อก หรือไม่ตอบภายในเวลา) → pending/rejected เป็น 0 แต่**ห้าม**ถือว่าว่าง
+   * ไม่มี IndexedDB ในเบราว์เซอร์เลย = ไม่มีอะไรในเครื่องให้หาย → false + 0
+   */
+  unknown: boolean;
 };
+
+/** นับคิวในเครื่องนานสุดเท่านี้ (iOS: indexedDB.open อาจไม่ตอบเลย) — เกินแล้วตอบ unknown ไม่ให้ปุ่มค้าง */
+export const UNSENT_READ_MS = 3000;
 
 export type UnsentOptions = {
   /** ผู้ใช้ที่ฐานของเขาจะถูกลบ (resetDeviceAfterSignOut ใช้ id เดียวกัน) · ไม่ส่ง = ผู้ใช้ที่จำไว้ในเครื่อง */
   userId?: string;
   /** เทสต์แทน IndexedDB ได้ */
   openStore?: OfflineDeps["openStore"];
+  /** ค่าเริ่มต้น UNSENT_READ_MS */
+  timeoutMs?: number;
 };
+
+const UNKNOWN: UnsentCounts = { pending: 0, rejected: 0, unknown: true };
+const NONE: UnsentCounts = { pending: 0, rejected: 0, unknown: false };
+
+/** คืน fallback ถ้า p ไม่จบใน ms (หรือโยน) */
+async function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let h: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([p, new Promise<T>((r) => (h = setTimeout(() => r(fallback), ms)))]);
+  } catch {
+    return fallback;
+  } finally {
+    if (h !== undefined) clearTimeout(h);
+  }
+}
 
 /** รอให้การเปิดฐานที่กำลังทำอยู่จบก่อน (กันอ่านคิวตอนยังเปิดไม่เสร็จ) แล้วคืน ctx ของ userId (ถ้าระบุ) */
 async function settledCtx(userId?: string): Promise<Ctx | null> {
@@ -808,19 +835,26 @@ async function settledCtx(userId?: string): Promise<Ctx | null> {
   return c;
 }
 
-/** ยังไม่มีฐานเปิดอยู่: เปิดฐานของผู้ใช้นั้นชั่วคราว นับคิว แล้วปิด · เปิดไม่ได้ (ไม่มี IndexedDB) = ไม่มีอะไรในเครื่องให้หาย */
+/** นับจาก store ตรงๆ (ไม่พึ่ง status ที่ refreshStatus อาจคงค่าเก่าไว้เมื่ออ่านล้ม) · อ่านล้ม = unknown */
+async function countStore(store: OfflineStore): Promise<UnsentCounts> {
+  try {
+    const [ops, rej] = await Promise.all([store.outboxAll(), store.rejectedAll()]);
+    return { pending: distinctRows(ops), rejected: distinctRows(rej), unknown: false };
+  } catch {
+    return UNKNOWN;
+  }
+}
+
+/** ยังไม่มีฐานเปิดอยู่: เปิดฐานของผู้ใช้นั้นชั่วคราว นับคิว แล้วปิด · เปิด/อ่านไม่ได้ = unknown */
 async function readDeviceCounts(userId: string, openStore: OfflineDeps["openStore"]): Promise<UnsentCounts> {
   let store: OfflineStore;
   try {
     store = await openStore(userId);
   } catch {
-    return { pending: 0, rejected: 0 };
+    return UNKNOWN;
   }
   try {
-    const [ops, rej] = await Promise.all([store.outboxAll(), store.rejectedAll()]);
-    return { pending: distinctRows(ops), rejected: distinctRows(rej) };
-  } catch {
-    return { pending: 0, rejected: 0 };
+    return await countStore(store);
   } finally {
     try {
       store.close();
@@ -830,51 +864,58 @@ async function readDeviceCounts(userId: string, openStore: OfflineDeps["openStor
   }
 }
 
-/**
- * จำนวนค้างจริงจากฐานในเครื่อง (B2 · CR6.3) — ไม่ส่งอะไรขึ้นเครือข่าย
- * ฐานกำลังเปิด = รอให้เสร็จก่อน · ยังไม่มีฐานเปิด = อ่านจาก IndexedDB ของผู้ใช้นั้นตรงๆ
- */
-export async function readUnsentCounts(opts: UnsentOptions = {}): Promise<UnsentCounts> {
+async function readUnsentNow(opts: UnsentOptions): Promise<UnsentCounts> {
   const c = await settledCtx(opts.userId);
   if (c) {
-    const s = await c.engine.refreshStatus();
-    return { pending: s.pending, rejected: s.rejected };
+    const n = await countStore(c.store);
+    if (!n.unknown) void c.engine.refreshStatus();
+    return n;
   }
   const id = opts.userId ?? getOfflineUserId();
-  if (!id) return { pending: 0, rejected: 0 };
+  if (!id) return NONE;
+  // ไม่มี IndexedDB ในเบราว์เซอร์เลย = ไม่เคยเก็บอะไรลงเครื่อง (หน่วยความจำหายไปกับแท็บแล้ว)
+  if (!opts.openStore && typeof globalThis.indexedDB === "undefined") return NONE;
   return readDeviceCounts(id, opts.openStore ?? defaultDeps().openStore);
 }
 
+/**
+ * จำนวนค้างจริงจากฐานในเครื่อง (B2 · CR6.3) — ไม่ส่งอะไรขึ้นเครือข่าย · ไม่โยน · จบภายใน timeoutMs เสมอ
+ * ฐานกำลังเปิด = รอให้เสร็จก่อน · ยังไม่มีฐานเปิด = อ่านจาก IndexedDB ของผู้ใช้นั้นตรงๆ · ล้ม/ช้าเกิน = unknown
+ */
+export function readUnsentCounts(opts: UnsentOptions = {}): Promise<UnsentCounts> {
+  return within(readUnsentNow(opts), opts.timeoutMs ?? UNSENT_READ_MS, UNKNOWN);
+}
+
 export type SignOutFlush = {
-  /** คิวว่างและไม่มีส่งไม่ผ่าน → ออกได้เลย (แผ่น CR2) */
+  /** คิวว่างและไม่มีส่งไม่ผ่าน และนับได้จริง → ออกได้เลย (แผ่น CR2) */
   clean: boolean;
   /** แถวที่ยังค้าง (รวมส่งไม่ผ่าน — UX 13.3 "N นับรวม M") */
   pending: number;
   rejected: number;
+  /** นับไม่ได้ → แผ่นเตือนแบบไม่มีตัวเลข */
+  unknown: boolean;
   /** ส่งไม่ได้ภายในเวลา / ติด 401 */
   outcome: FlushOutcome | "timeout" | "not_ready";
 };
 
+function flushResult(n: UnsentCounts, outcome: SignOutFlush["outcome"]): SignOutFlush {
+  return { clean: !n.unknown && n.pending === 0 && n.rejected === 0, pending: n.pending + n.rejected, rejected: n.rejected, unknown: n.unknown, outcome };
+}
+
 /**
  * "ลองส่งก่อนออก" — คืนผลภายใน timeoutMs (~5 วิ ตาม UX 13.3) แม้การส่งยังไม่จบ (ส่งต่อเบื้องหลังได้)
  * ไม่จบเซสชันที่เล่นอยู่ให้ (Lead ตัดสิน · D5 ดูแล) · ลบฐานทำที่ resetDeviceAfterSignOut หลัง signOut สำเร็จ
+ * B2: ห้ามตอบ "ว่าง" เพราะฐานยังเปิดไม่เสร็จ/นับไม่ได้ — รอเปิดเสร็จ (มีเพดานเวลา) หรือนับจากเครื่องตรงๆ
  */
 export async function flushBeforeSignOut(timeoutMs = SIGN_OUT_FLUSH_MS, opts: UnsentOptions = {}): Promise<SignOutFlush> {
-  // B2: ห้ามตอบ "ว่าง" เพราะฐานยังเปิดไม่เสร็จ — รอเปิดเสร็จ หรือนับจากเครื่องตรงๆ
-  const c = await settledCtx(opts.userId);
-  if (!c) {
-    const n = await readUnsentCounts(opts);
-    return { clean: n.pending === 0 && n.rejected === 0, pending: n.pending + n.rejected, rejected: n.rejected, outcome: "not_ready" };
-  }
-  if (!c.verified) {
-    const s = await c.engine.refreshStatus();
-    return { clean: s.pending === 0 && s.rejected === 0, pending: s.pending + s.rejected, rejected: s.rejected, outcome: "pending" };
-  }
+  const readMs = opts.timeoutMs ?? UNSENT_READ_MS;
+  const c = await within<Ctx | null | "timeout">(settledCtx(opts.userId), readMs, "timeout");
+  if (c === "timeout") return flushResult(UNKNOWN, "timeout");
+  if (!c) return flushResult(await readUnsentCounts(opts), "not_ready");
+  const count = () => within(countStore(c.store), readMs, UNKNOWN);
+  if (!c.verified) return flushResult(await count(), "pending");
   if (c.engine.getStatus().phase === "auth_required") {
-    if (!(await verifySameUser(c)) || c.closed) {
-      const s = await c.engine.refreshStatus();
-      return { clean: s.pending === 0 && s.rejected === 0, pending: s.pending + s.rejected, rejected: s.rejected, outcome: "auth_required" };
-    }
+    if (!(await verifySameUser(c)) || c.closed) return flushResult(await count(), "auth_required");
   }
   let timer: unknown = null;
   const outcome = await Promise.race<FlushOutcome | "timeout">([
@@ -884,6 +925,6 @@ export async function flushBeforeSignOut(timeoutMs = SIGN_OUT_FLUSH_MS, opts: Un
     }),
   ]);
   if (timer !== null) c.deps.clearTimeout(timer);
-  const s = await c.engine.refreshStatus();
-  return { clean: s.pending === 0 && s.rejected === 0, pending: s.pending + s.rejected, rejected: s.rejected, outcome };
+  await c.engine.refreshStatus();
+  return flushResult(await count(), outcome);
 }

@@ -337,7 +337,8 @@
       "doneTitle": "All deleted",
       "doneBody": "Thanks for coming along. Your data is gone from our system.",
       "doneButton": "Back to start",
-      "pending": "Including {count, plural, one {# item} other {# items}} not yet synced from this phone"
+      "pending": "Including {count, plural, one {# item} other {# items}} not yet synced from this phone",
+      "pendingUnknown": "Couldn't check this phone for items not yet synced · any that are here will be removed too"
     },
     "adminInvites": "Invite codes",
     "signOutQueue": {
@@ -352,7 +353,9 @@
       "cancel": "Cancel",
       "rejectedTitle": "{count, plural, one {# item} other {# items}} couldn't sync",
       "rejectedBody": "They'll be gone after you sign out. You can view or copy them first.",
-      "view": "View items"
+      "view": "View items",
+      "unknown": "Couldn't check for unsynced items",
+      "unknownBody": "This phone may still have items that haven't synced. If you sign out now, any that are here will be removed and won't be saved."
     }
   },
   "privacy": {

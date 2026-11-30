@@ -48,7 +48,7 @@ export function AccountSection() {
   const [signOutOpen, setSignOutOpen] = useState(false);
   // ออกจากระบบขณะมีคิว (UX 13.3): ลองส่งก่อน → ยังค้าง = แผ่นถาม · มีแต่ส่งไม่ผ่าน = แผ่น "ดูรายการ"
   const [trying, setTrying] = useState(false);
-  const [queueInfo, setQueueInfo] = useState<{ pending: number; rejected: number } | null>(null);
+  const [queueInfo, setQueueInfo] = useState<QueueInfo | null>(null);
   const [rejectedOpen, setRejectedOpen] = useState(false);
   const signOutRow = useRef<HTMLButtonElement>(null);
 
@@ -97,7 +97,7 @@ export function AccountSection() {
     const f = await flushBeforeSignOut(undefined, { userId: me?.user.id });
     setTrying(false);
     if (f.clean) setSignOutOpen(true);
-    else setQueueInfo({ pending: f.pending, rejected: f.rejected });
+    else setQueueInfo({ pending: f.pending, rejected: f.rejected, unknown: f.unknown });
   }
 
   return (
@@ -255,7 +255,10 @@ function SignOutSheet({ busy, offline, onConfirm, onClose }: { busy: boolean; of
  * แผ่นออกจากระบบขณะมีคิว (UX 13.3 · จอ 87): "ส่งก่อน" / "ทิ้งแล้วออก" / ยกเลิก
  * มีแต่ส่งไม่ผ่าน (ไม่มีค้างส่ง) = "ดูรายการ" แทน "ส่งก่อน" · focus เริ่มที่ยกเลิก · Esc/พื้นมืด = ไม่ออก ไม่ล้างอะไร
  */
-function SignOutQueueSheet({ info, busy, onSignOut, onViewRejected, onClose }: { info: { pending: number; rejected: number }; busy: boolean; onSignOut: () => void; onViewRejected: () => void; onClose: () => void }) {
+/** pending รวมส่งไม่ผ่าน · unknown = นับคิวในเครื่องไม่ได้ (L1/L2) → เตือนแบบไม่มีตัวเลข ไม่ถือว่าว่าง */
+type QueueInfo = { pending: number; rejected: number; unknown: boolean };
+
+function SignOutQueueSheet({ info, busy, onSignOut, onViewRejected, onClose }: { info: QueueInfo; busy: boolean; onSignOut: () => void; onViewRejected: () => void; onClose: () => void }) {
   const t = useTranslations("account.signOutQueue");
   const { me } = useMe();
   const titleId = useId();
@@ -264,7 +267,7 @@ function SignOutQueueSheet({ info, busy, onSignOut, onViewRejected, onClose }: {
   const [counts, setCounts] = useState(info);
   // ค้างส่งจริง = นับรวมทั้งหมดลบส่งไม่ผ่าน
   const unsent = counts.pending - counts.rejected;
-  const onlyRejected = unsent <= 0;
+  const onlyRejected = !counts.unknown && unsent <= 0;
 
   async function syncFirst() {
     setSyncing(true);
@@ -272,16 +275,16 @@ function SignOutQueueSheet({ info, busy, onSignOut, onViewRejected, onClose }: {
     const f = await flushBeforeSignOut(undefined, { userId: me?.user.id });
     setSyncing(false);
     if (f.clean) return onSignOut(); // ส่งครบ = ออกต่อเลย ไม่ถามซ้ำ
-    setCounts({ pending: f.pending, rejected: f.rejected });
-    setFailed(f.pending - f.rejected > 0);
+    setCounts({ pending: f.pending, rejected: f.rejected, unknown: f.unknown });
+    setFailed(f.unknown || f.pending - f.rejected > 0);
   }
 
   return (
     <Sheet titleId={titleId} onClose={onClose} busy={syncing || busy}>
       <h2 id={titleId} className="text-section">
-        {onlyRejected ? t("rejectedTitle", { count: counts.rejected }) : t("title", { count: counts.pending })}
+        {counts.unknown ? t("unknown") : onlyRejected ? t("rejectedTitle", { count: counts.rejected }) : t("title", { count: counts.pending })}
       </h2>
-      <p className="text-body text-ink-2">{onlyRejected ? t("rejectedBody") : t("body")}</p>
+      <p className="text-body text-ink-2">{counts.unknown ? t("unknownBody") : onlyRejected ? t("rejectedBody") : t("body")}</p>
       {!onlyRejected && counts.rejected > 0 ? <p className="text-caption text-ink-3">{t("includesRejected", { count: counts.rejected })}</p> : null}
       {failed ? (
         <p role="alert" className="text-caption text-warn">
@@ -322,14 +325,18 @@ function DeleteAccountScreen({ onCancel }: { onCancel: () => void }) {
   useEffect(() => {
     if (known) return;
     let alive = true;
-    void readUnsentCounts({ userId }).then((n) => alive && setDeviceCounts(n));
+    // readUnsentCounts มีเพดานเวลาและไม่โยนอยู่แล้ว · catch กันไว้อีกชั้นให้ปุ่มลบ (สิทธิ์ลบตาม PDPA) ไม่ค้างตลอดไป
+    void readUnsentCounts({ userId })
+      .catch((): UnsentCounts => ({ pending: 0, rejected: 0, unknown: true }))
+      .then((n) => alive && setDeviceCounts(n));
     return () => {
       alive = false;
     };
   }, [known, userId]);
-  const counts = known ? sync : deviceCounts;
+  const counts: UnsentCounts | null = known ? { pending: sync.pending, rejected: sync.rejected, unknown: false } : deviceCounts;
   const unsent = counts ? counts.pending + counts.rejected : 0;
   const counting = counts === null;
+  const unknownCount = counts?.unknown === true;
   const busy = state === "deleting";
 
   async function onDelete() {
@@ -373,7 +380,7 @@ function DeleteAccountScreen({ onCancel }: { onCancel: () => void }) {
               <li>{t("item2")}</li>
               <li>{t("item3")}</li>
               <li>{t("item4")}</li>
-              {unsent > 0 ? <li>{t("pending", { count: unsent })}</li> : null}
+              {unknownCount ? <li>{t("pendingUnknown")}</li> : unsent > 0 ? <li>{t("pending", { count: unsent })}</li> : null}
             </ul>
             <p className="mt-4 text-caption text-ink-3">{t("exportSoon")}</p>
             <p className="mt-1 text-caption text-ink-3">{t("backup")}</p>

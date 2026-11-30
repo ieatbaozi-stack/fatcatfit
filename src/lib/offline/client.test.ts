@@ -759,18 +759,18 @@ describe("B2 (CR6.3): แตะออกจากระบบก่อนฐา�
     const opened = initOffline(USER, { ...h.deps, openStore: async () => slow });
     await settle();
     expect(isSyncStatusKnown()).toBe(false);
-    expect(await readUnsentCounts({ userId: USER })).toEqual({ pending: 1, rejected: 0 });
+    expect(await readUnsentCounts({ userId: USER })).toEqual({ pending: 1, rejected: 0, unknown: false });
     g.open();
     await opened;
     expect(isSyncStatusKnown()).toBe(true);
   });
 
-  it("ยังไม่เปิดฐานเลย: อ่านจากฐานของผู้ใช้นั้นตรงๆ แล้วปิด (ไม่ส่งเครือข่าย) · ไม่มี IndexedDB = 0", async () => {
+  it("ยังไม่เปิดฐานเลย: อ่านจากฐานของผู้ใช้นั้นตรงๆ แล้วปิด (ไม่ส่งเครือข่าย) · เปิดฐานล้ม = unknown ไม่ใช่ว่าง (L1)", async () => {
     const h = await storeWithPending();
     let closed = 0;
     const openStore = async () => ({ ...h.store, close: () => void closed++ });
     const before = h.server.count("place");
-    expect(await readUnsentCounts({ userId: USER, openStore })).toEqual({ pending: 1, rejected: 0 });
+    expect(await readUnsentCounts({ userId: USER, openStore })).toEqual({ pending: 1, rejected: 0, unknown: false });
     expect(await flushBeforeSignOut(50, { userId: USER, openStore })).toMatchObject({ clean: false, pending: 1, outcome: "not_ready" });
     expect(closed).toBe(2);
     expect(h.server.count("place")).toBe(before);
@@ -778,7 +778,39 @@ describe("B2 (CR6.3): แตะออกจากระบบก่อนฐา�
     const broken = async (): Promise<OfflineStore> => {
       throw new Error("no idb");
     };
-    expect(await flushBeforeSignOut(50, { userId: USER, openStore: broken })).toMatchObject({ clean: true, pending: 0 });
+    expect(await flushBeforeSignOut(50, { userId: USER, openStore: broken })).toMatchObject({ clean: false, unknown: true, pending: 0 });
+    expect(await readUnsentCounts({ userId: USER, openStore: broken })).toEqual({ pending: 0, rejected: 0, unknown: true });
+    // อ่านล้มหลังเปิดได้ = unknown + ยังปิดฐาน
+    const badRead = async () => ({ ...h.store, outboxAll: async () => Promise.reject(new Error("read")), close: () => void closed++ });
+    expect(await readUnsentCounts({ userId: USER, openStore: badRead })).toMatchObject({ unknown: true });
+    expect(closed).toBe(3);
+  });
+
+  it("ไม่มี IndexedDB ในเบราว์เซอร์เลย = ไม่มีอะไรให้หาย (ว่างจริง ไม่ใช่ unknown)", async () => {
+    expect(typeof globalThis.indexedDB).toBe("undefined");
+    expect(await readUnsentCounts({ userId: USER })).toEqual({ pending: 0, rejected: 0, unknown: false });
+    expect(await flushBeforeSignOut(50, { userId: USER })).toMatchObject({ clean: true, unknown: false });
+  });
+
+  it("indexedDB.open ไม่ตอบเลย (iOS) = unknown ภายในเพดานเวลา ไม่ค้าง (L2)", async () => {
+    const never = () => new Promise<OfflineStore>(() => {});
+    expect(await readUnsentCounts({ userId: USER, openStore: never, timeoutMs: 30 })).toEqual({ pending: 0, rejected: 0, unknown: true });
+    expect(await flushBeforeSignOut(50, { userId: USER, openStore: never, timeoutMs: 30 })).toMatchObject({ clean: false, unknown: true });
+    // ฐานกำลังเปิดแต่ค้าง → flushBeforeSignOut ก็มีเพดาน
+    const h = setup();
+    const g = gate<void>();
+    const opened = initOffline(USER, { ...h.deps, openStore: async () => (await g.p, h.store) });
+    expect(await flushBeforeSignOut(50, { userId: USER, timeoutMs: 30 })).toMatchObject({ clean: false, unknown: true, outcome: "timeout" });
+    g.open(); // ไม่ทิ้งการเปิดค้างไว้ให้เทสต์ถัดไป
+    await opened;
+  });
+
+  it("ฐานที่เปิดอยู่อ่านคิวล้ม = unknown (ไม่ใช้ status ค่าเก่า)", async () => {
+    const h = setup();
+    await initOffline(USER, h.deps);
+    h.store.outboxAll = async () => Promise.reject(new Error("read"));
+    expect(await readUnsentCounts({ userId: USER })).toMatchObject({ unknown: true });
+    expect(await flushBeforeSignOut(50, { userId: USER })).toMatchObject({ clean: false, unknown: true });
   });
 
   it("คิวว่างจริง: เปิดเสร็จแล้ว status รู้ทันที (ทางปกติไม่ต้องรอ) · ปิดฐาน = กลับเป็นไม่รู้", async () => {
@@ -794,6 +826,6 @@ describe("B2 (CR6.3): แตะออกจากระบบก่อนฐา�
     const h = await storeWithPending();
     const other = setup();
     await initOffline("user_b", other.deps);
-    expect(await readUnsentCounts({ userId: USER, openStore: async () => h.store })).toEqual({ pending: 1, rejected: 0 });
+    expect(await readUnsentCounts({ userId: USER, openStore: async () => h.store })).toEqual({ pending: 1, rejected: 0, unknown: false });
   });
 });

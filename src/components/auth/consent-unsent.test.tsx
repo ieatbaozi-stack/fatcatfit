@@ -9,8 +9,11 @@ import { ConsentScreen } from "./consent-screen";
 
 const reset = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@/pwa/reset-device", () => ({ resetDeviceAfterSignOut: reset }));
-const unsent = vi.hoisted(() => ({ pending: 0, rejected: 0 }));
-vi.mock("@/lib/offline/client", () => ({ readUnsentCounts: vi.fn(async () => ({ ...unsent })) }));
+const unsent = vi.hoisted(() => ({ pending: 0, rejected: 0, unknown: false }));
+// ฐานของอีกบัญชีในเครื่อง (มือถือใช้ร่วมกัน) — userId ไม่ส่งมา = ตกไปใช้ fcf:offline-user แบบเดียวกับของจริง
+const OTHER = "user-a-other";
+const readUnsent = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/offline/client", () => ({ readUnsentCounts: readUnsent }));
 const gate = vi.hoisted(() => ({ me: null as unknown }));
 vi.mock("./auth-gate", async (orig) => ({
   ...(await orig<typeof import("./auth-gate")>()),
@@ -23,6 +26,10 @@ let replace: ReturnType<typeof vi.fn>;
 const warnTitle = (n: number) => th.account.signOutQueue.title.replace("{count}", String(n));
 
 beforeEach(() => {
+  readUnsent.mockImplementation(async (o: { userId?: string } = {}) => {
+    const id = o.userId ?? localStorage.getItem("fcf:offline-user");
+    return id === OTHER ? { pending: 2, rejected: 0, unknown: false } : { ...unsent };
+  });
   fetchMock = vi.fn(async () => json(200, { ok: true }));
   replace = vi.fn();
   reset.mockClear();
@@ -32,6 +39,8 @@ beforeEach(() => {
 afterEach(() => {
   unsent.pending = 0;
   unsent.rejected = 0;
+  unsent.unknown = false;
+  localStorage.clear();
   gate.me = null;
   cleanup();
   vi.unstubAllGlobals();
@@ -90,5 +99,40 @@ describe("ConsentScreen · ของค้างในเครื่องก�
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/welcome"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(reset).toHaveBeenCalledWith({ accountDeleted: false });
+  });
+
+  it("M1: มือถือใช้ร่วมกัน fcf:offline-user = อีกบัญชีที่มีของค้าง → ผู้ใช้ปัจจุบันไม่เห็นตัวเลขของเขา และล้างเฉพาะฐานของตัวเอง", async () => {
+    localStorage.setItem("fcf:offline-user", OTHER);
+    gate.me = { state: "consent_required", profile: { display_name: "B" }, user: { id: "user-b-me", email: "b@example.com", name: "B" } };
+    renderWithIntl(<ConsentScreen />);
+    fireEvent.click(screen.getByRole("button", { name: th.consent.decline }));
+    fireEvent.click(screen.getByRole("button", { name: th.consent.existing.signOut }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/welcome"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(readUnsent).toHaveBeenCalledWith({ userId: "user-b-me" });
+    expect(reset).toHaveBeenCalledWith({ accountDeleted: false, userId: "user-b-me" });
+  });
+
+  it("M1: ลบบัญชี ส่ง userId ของผู้ใช้ปัจจุบันไปล้างเครื่อง", async () => {
+    localStorage.setItem("fcf:offline-user", OTHER);
+    gate.me = { state: "consent_required", profile: { display_name: "B" }, user: { id: "user-b-me", email: "b@example.com", name: "B" } };
+    renderWithIntl(<ConsentScreen />);
+    fireEvent.click(screen.getByRole("button", { name: th.consent.decline }));
+    fireEvent.click(screen.getByRole("button", { name: th.consent.existing.delete }));
+    fireEvent.click(screen.getByRole("button", { name: th.consent.existing.confirmDelete }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/welcome"));
+    expect(reset).toHaveBeenCalledWith({ accountDeleted: true, userId: "user-b-me" });
+  });
+
+  it("L1: นับคิวในเครื่องไม่ได้ = แผ่นเตือนแบบไม่มีตัวเลข ไม่ล้างเงียบ", async () => {
+    gate.me = { state: "consent_required", profile: { display_name: "A" } };
+    unsent.unknown = true;
+    renderWithIntl(<ConsentScreen />);
+    fireEvent.click(screen.getByRole("button", { name: th.consent.decline }));
+    fireEvent.click(screen.getByRole("button", { name: th.consent.existing.signOut }));
+    expect(await screen.findByRole("dialog", { name: th.account.signOutQueue.unknown })).toBeTruthy();
+    expect(screen.getByText(th.account.signOutQueue.unknownBody)).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(reset).not.toHaveBeenCalled();
   });
 });

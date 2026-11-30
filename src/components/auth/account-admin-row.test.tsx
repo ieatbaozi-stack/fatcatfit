@@ -153,6 +153,35 @@ describe("AccountSection · B2 (CR6.3) ออกจากระบบตอน�
     await waitFor(() => expect(confirm.disabled).toBe(false));
   });
 
+  it("อ่านคิวในเครื่องไม่ได้ (L1) = แผ่นเตือนแบบไม่มีตัวเลข ไม่ใช่แผ่นยืนยันธรรมดา", async () => {
+    const store = createMemoryStore();
+    store.outboxAll = async () => Promise.reject(new Error("read"));
+    await initOffline("u", deps(store));
+    me.value = { user };
+    renderWithIntl(<AccountSection />);
+    fireEvent.click(screen.getByRole("button", { name: th.account.signOut }));
+    expect(await screen.findByRole("dialog", { name: th.account.signOutQueue.unknown })).toBeTruthy();
+    expect(screen.getByText(th.account.signOutQueue.unknownBody)).toBeTruthy();
+    expect(screen.getByRole("button", { name: th.account.signOutQueue.syncFirst })).toBeTruthy();
+  });
+
+  it("ลบบัญชี: indexedDB ไม่ตอบ (L2) = ปุ่มลบกลับมากดได้ในเพดานเวลา พร้อมบอกว่าเช็กไม่ได้", async () => {
+    const store = createMemoryStore();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const opened = initOffline("u", { ...deps(store), openStore: async () => (await gate, store) });
+    me.value = { user };
+    renderWithIntl(<AccountSection />);
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(th.account.delete) }));
+    const confirm = screen.getByRole("button", { name: th.account.deleteScreen.confirm }) as HTMLButtonElement;
+    for (const b of screen.getAllByRole("checkbox")) fireEvent.click(b);
+    expect(confirm.disabled).toBe(true);
+    await waitFor(() => expect(confirm.disabled).toBe(false), { timeout: 5000 });
+    expect(screen.getByText(th.account.deleteScreen.pendingUnknown)).toBeTruthy();
+    release();
+    await opened;
+  });
+
   it("ฐานโหลดเสร็จและคิวว่างจริง = แผ่นยืนยันเดิมขึ้นทันที (ไม่รอ)", async () => {
     await initOffline("u", deps());
     me.value = { user };
