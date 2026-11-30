@@ -11,7 +11,7 @@ import { HandWord } from "@/components/ui/hand-word";
 import { RejectedSheet } from "@/components/sync/rejected-sheet";
 import { useSyncStatus } from "@/components/sync/use-offline";
 import { Sheet } from "@/components/ui/sheet";
-import { closeOffline, flushBeforeSignOut, getSyncStatus } from "@/lib/offline/client";
+import { closeOffline, flushBeforeSignOut, getSyncStatus, isSyncStatusKnown, readUnsentCounts, type UnsentCounts } from "@/lib/offline/client";
 import { resetDeviceAfterSignOut } from "@/pwa/reset-device";
 import { deleteAccountRequest, signOutRequest } from "./api";
 import { useMe } from "./auth-gate";
@@ -85,13 +85,16 @@ export function AccountSection() {
     window.location.replace("/welcome");
   }
 
-  /** แตะ "ออกจากระบบ": คิวว่าง = แผ่นยืนยันเดิม (CR2) · มีค้าง = ลองส่งก่อน (≤ ~5 วิ) แล้วค่อยตัดสิน */
+  /**
+   * แตะ "ออกจากระบบ": คิวว่าง (นับจากเครื่องแล้ว) = แผ่นยืนยันเดิม (CR2) ทันที · มีค้าง = ลองส่งก่อน (≤ ~5 วิ) แล้วค่อยตัดสิน
+   * B2: ฐานในเครื่องยังเปิด/นับคิวไม่เสร็จ → 0 ใน getSyncStatus ยังไม่จริง → ไปทาง flushBeforeSignOut (รอนับจริงก่อน · ปุ่มขึ้น "กำลังส่ง")
+   */
   async function onSignOutClick() {
     if (trying || signingOut || offline) return;
     const s0 = getSyncStatus();
-    if (s0.pending === 0 && s0.rejected === 0) return setSignOutOpen(true);
+    if (isSyncStatusKnown() && s0.pending === 0 && s0.rejected === 0) return setSignOutOpen(true);
     setTrying(true);
-    const f = await flushBeforeSignOut();
+    const f = await flushBeforeSignOut(undefined, { userId: me?.user.id });
     setTrying(false);
     if (f.clean) setSignOutOpen(true);
     else setQueueInfo({ pending: f.pending, rejected: f.rejected });
@@ -141,6 +144,7 @@ export function AccountSection() {
             type="button"
             disabled={offline || signingOut || trying}
             aria-disabled={offline || signingOut || trying}
+            aria-busy={trying || undefined}
             aria-haspopup="dialog"
             onClick={() => void onSignOutClick()}
             className="flex min-h-13 w-full cursor-pointer items-center text-left text-body text-ink disabled:cursor-not-allowed disabled:text-ink-3"
@@ -253,6 +257,7 @@ function SignOutSheet({ busy, offline, onConfirm, onClose }: { busy: boolean; of
  */
 function SignOutQueueSheet({ info, busy, onSignOut, onViewRejected, onClose }: { info: { pending: number; rejected: number }; busy: boolean; onSignOut: () => void; onViewRejected: () => void; onClose: () => void }) {
   const t = useTranslations("account.signOutQueue");
+  const { me } = useMe();
   const titleId = useId();
   const [syncing, setSyncing] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -264,7 +269,7 @@ function SignOutQueueSheet({ info, busy, onSignOut, onViewRejected, onClose }: {
   async function syncFirst() {
     setSyncing(true);
     setFailed(false);
-    const f = await flushBeforeSignOut();
+    const f = await flushBeforeSignOut(undefined, { userId: me?.user.id });
     setSyncing(false);
     if (f.clean) return onSignOut(); // ส่งครบ = ออกต่อเลย ไม่ถามซ้ำ
     setCounts({ pending: f.pending, rejected: f.rejected });
@@ -310,11 +315,25 @@ function DeleteAccountScreen({ onCancel }: { onCancel: () => void }) {
   const [understood, setUnderstood] = useState(false);
   const [state, setState] = useState<DeleteState>("confirm");
   const sync = useSyncStatus();
-  const unsent = sync.pending + sync.rejected;
+  // B2: ฐานในเครื่องยังนับคิวไม่เสร็จ → อ่านจริงจากเครื่องก่อน · ระหว่างนั้นปุ่มลบกดไม่ได้ (ไม่ให้ลบโดยไม่เห็น "N รายการยังไม่ส่ง")
+  const known = isSyncStatusKnown();
+  const [deviceCounts, setDeviceCounts] = useState<UnsentCounts | null>(null);
+  const userId = me?.user.id;
+  useEffect(() => {
+    if (known) return;
+    let alive = true;
+    void readUnsentCounts({ userId }).then((n) => alive && setDeviceCounts(n));
+    return () => {
+      alive = false;
+    };
+  }, [known, userId]);
+  const counts = known ? sync : deviceCounts;
+  const unsent = counts ? counts.pending + counts.rejected : 0;
+  const counting = counts === null;
   const busy = state === "deleting";
 
   async function onDelete() {
-    if (busy || !understood) return;
+    if (busy || !understood || counting) return;
     setState("deleting");
     const r = await deleteAccountRequest();
     if (r.ok) {
@@ -374,7 +393,7 @@ function DeleteAccountScreen({ onCancel }: { onCancel: () => void }) {
                 {t("understand")}
               </Checkbox>
               <Button
-                loading={busy}
+                loading={busy || counting}
                 disabled={!understood || net === "offline"}
                 onClick={() => void onDelete()}
                 className="border-warn text-warn"

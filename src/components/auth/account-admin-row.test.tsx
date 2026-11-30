@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import th from "../../../messages/th.json";
 import { renderWithIntl } from "../test-utils";
+import { closeOffline, initOffline, writeEntity, type OfflineDeps } from "@/lib/offline/client";
+import { createMemoryStore } from "@/lib/offline/store";
 import { AccountSection } from "./account-section";
 
 const me = vi.hoisted(() => ({ value: null as unknown }));
@@ -55,7 +57,8 @@ describe("AccountSection · ยืนยันออกจากระบบ", (
     renderWithIntl(<AccountSection />);
     const row = screen.getByRole("button", { name: th.account.signOut });
     fireEvent.click(row);
-    const dialog = screen.getByRole("dialog", { name: th.account.signOutSheet.title });
+    // ยังไม่เปิดฐานในเครื่อง (เทสต์นี้) = นับจากเครื่องก่อน (B2) แล้วจึงขึ้นแผ่น
+    const dialog = await screen.findByRole("dialog", { name: th.account.signOutSheet.title });
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(screen.getByText(th.account.signOutSheet.body)).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: th.account.signOutSheet.cancel }));
@@ -66,7 +69,7 @@ describe("AccountSection · ยืนยันออกจากระบบ", (
     expect(document.activeElement).toBe(row);
 
     fireEvent.click(row);
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(row);
     expect(signOutCalls()).toHaveLength(0);
@@ -78,10 +81,83 @@ describe("AccountSection · ยืนยันออกจากระบบ", (
     me.value = { user };
     renderWithIntl(<AccountSection />);
     fireEvent.click(screen.getByRole("button", { name: th.account.signOut }));
-    const dialog = screen.getByRole("dialog");
+    const dialog = await screen.findByRole("dialog");
     fireEvent.click(Array.from(dialog.querySelectorAll("button")).find((b) => b.textContent === th.account.signOutSheet.confirm)!);
     expect(await screen.findByText(th.account.signOutFailed)).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     vi.unstubAllGlobals();
+  });
+});
+
+describe("AccountSection · B2 (CR6.3) ออกจากระบบตอนฐานในเครื่องยังโหลดไม่เสร็จ", () => {
+  const PLACE = "00000000-0000-4000-8000-000000000001";
+  const offlineFetch = (async () => {
+    throw new TypeError("Failed to fetch");
+  }) as unknown as typeof fetch;
+  const deps = (store = createMemoryStore()): Partial<OfflineDeps> => ({
+    openStore: async () => store,
+    fetch: offlineFetch,
+    setTimeout: () => null,
+    clearTimeout: () => {},
+    listen: false,
+    persist: async () => true,
+  });
+  afterEach(() => {
+    closeOffline();
+    vi.unstubAllGlobals();
+  });
+
+  it("แตะก่อน outbox โหลดเสร็จ (มีค้าง 1) = ปุ่มกำลังทำงาน แล้วขึ้นแผ่นเตือน ไม่ใช่แผ่นยืนยันธรรมดา", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    const store = createMemoryStore();
+    await initOffline("u", deps(store));
+    await writeEntity("place", PLACE, { name: "a" });
+    closeOffline();
+
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    void initOffline("u", { ...deps(store), openStore: async () => (await gate, store) });
+
+    me.value = { user };
+    renderWithIntl(<AccountSection />);
+    const row = screen.getByRole("button", { name: th.account.signOut });
+    fireEvent.click(row);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(row.getAttribute("aria-busy")).toBe("true");
+    expect((row as HTMLButtonElement).disabled).toBe(true);
+    release();
+    expect(await screen.findByRole("dialog", { name: th.account.signOutQueue.title.replace("{count}", "1") })).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: th.account.signOutSheet.title })).toBeNull();
+    expect(vi.mocked(fetch).mock.calls.filter((c) => String(c[0]).includes("sign-out"))).toHaveLength(0);
+  });
+
+  it("ลบบัญชีก่อน outbox โหลดเสร็จ = ปุ่มลบกำลังทำงาน แล้วเห็น 'N รายการยังไม่ส่ง' ก่อนกดได้", async () => {
+    const store = createMemoryStore();
+    await initOffline("u", deps(store));
+    await writeEntity("place", PLACE, { name: "a" });
+    closeOffline();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    void initOffline("u", { ...deps(store), openStore: async () => (await gate, store) });
+
+    me.value = { user };
+    renderWithIntl(<AccountSection />);
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(th.account.delete) }));
+    const confirm = screen.getByRole("button", { name: th.account.deleteScreen.confirm }) as HTMLButtonElement;
+    for (const b of screen.getAllByRole("checkbox")) fireEvent.click(b);
+    expect(confirm.disabled).toBe(true);
+    expect(confirm.getAttribute("aria-busy")).toBe("true");
+    expect(screen.queryByText(th.account.deleteScreen.pending.replace("{count}", "1"))).toBeNull();
+    release();
+    expect(await screen.findByText(th.account.deleteScreen.pending.replace("{count}", "1"))).toBeTruthy();
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+  });
+
+  it("ฐานโหลดเสร็จและคิวว่างจริง = แผ่นยืนยันเดิมขึ้นทันที (ไม่รอ)", async () => {
+    await initOffline("u", deps());
+    me.value = { user };
+    renderWithIntl(<AccountSection />);
+    fireEvent.click(screen.getByRole("button", { name: th.account.signOut }));
+    expect(screen.getByRole("dialog", { name: th.account.signOutSheet.title })).toBeTruthy();
   });
 });

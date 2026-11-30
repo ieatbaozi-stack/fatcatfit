@@ -103,8 +103,9 @@ describe("AccountSection", () => {
     expect(document.body.textContent).toContain(th.account.exportSoon);
     expect(screen.queryByRole("button", { name: th.account.export })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: th.account.signOut }));
-    expect(fetchMock).not.toHaveBeenCalled();
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: th.account.signOutSheet.confirm }));
+    // ยังไม่เปิดฐานในเครื่อง = นับคิวจากเครื่องก่อน (B2 · CR6.3) แล้วจึงขึ้นแผ่น
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: th.account.signOutSheet.confirm }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/welcome"));
     expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/sign-out");
     expect(reset).toHaveBeenCalledWith({ accountDeleted: false });
@@ -114,7 +115,7 @@ describe("AccountSection", () => {
     fetchMock.mockResolvedValue(json(500));
     renderWithIntl(<AccountSection />);
     fireEvent.click(screen.getByRole("button", { name: th.account.signOut }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: th.account.signOutSheet.confirm }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: th.account.signOutSheet.confirm }));
     expect((await screen.findByRole("alert")).textContent).toBe(th.account.signOutFailed);
     expect(replace).not.toHaveBeenCalled();
     expect(reset).not.toHaveBeenCalled(); // ล้มแล้วหยุด ไม่ล้างอะไร
@@ -128,6 +129,8 @@ describe("AccountSection", () => {
     const confirm = screen.getByRole("button", { name: th.account.deleteScreen.confirm }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     for (const b of screen.getAllByRole("checkbox")) fireEvent.click(b);
+    // B2: นับคิวในเครื่องเสร็จก่อนจึงกดได้
+    await waitFor(() => expect(confirm.disabled).toBe(false));
     fireEvent.click(confirm);
     const busy = await screen.findByRole("button", { name: th.account.deleteScreen.deleting });
     fireEvent.click(busy);
@@ -144,7 +147,9 @@ describe("AccountSection", () => {
     renderWithIntl(<AccountSection />);
     fireEvent.click(screen.getByRole("button", { name: new RegExp(th.account.delete) }));
     for (const b of screen.getAllByRole("checkbox")) fireEvent.click(b);
-    fireEvent.click(screen.getByRole("button", { name: th.account.deleteScreen.confirm }));
+    const confirm = screen.getByRole("button", { name: th.account.deleteScreen.confirm }) as HTMLButtonElement;
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+    fireEvent.click(confirm);
     expect((await screen.findByRole("alert")).textContent).toBe(th.account.deleteScreen.failed);
     expect(screen.getByRole("button", { name: th.account.deleteScreen.retry })).toBeTruthy();
   });
