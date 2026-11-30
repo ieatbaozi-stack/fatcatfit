@@ -5,10 +5,10 @@
 ## สถานะตอนนี้ (Lead อัปเดตเมื่อสถานะเปลี่ยน)
 
 - รุ่นล่าสุดบน production: **v0.8.1** (CR6.1 แก้หน้าจด `/log` ให้นิ่ง + แป้นตัวเลข + ติ๊กตามลำดับ + ส่วนหัวมาตรฐาน · PR #29 merged 2026-11-29 · tag + Release `v0.8.1` · contract: [CR6_1_LOG_SMOOTH_FIX_CONTRACT.md](../CR6_1_LOG_SMOOTH_FIX_CONTRACT.md))
-- **boss ทดสอบ `v0.8.1` บน iPhone (เปิดจากหน้าจอโฮม) 2026-11-30: ผ่าน** · feedback เพิ่ม 11 ข้อ → **รอบถัดไป CR6.2 (`v0.8.2`)** ปรับหน้าจด `/log` รอบ 2 (Lead กำลังร่าง contract + ต้นแบบ) → ทำก่อน R3b
+- **boss ทดสอบ `v0.8.1` บน iPhone (เปิดจากหน้าจอโฮม) 2026-11-30: ผ่าน** · feedback เพิ่ม 11 ข้อ → **รอบถัดไป CR6.2 (`v0.8.2`)** ปรับหน้าจด `/log` รอบ 2 (contract + ต้นแบบอนุมัติแล้ว · ตรวจ QA ผ่าน · รอ merge) → ทำก่อน R3b
 - **ระหว่าง CR6.2 ห้ามแตะ** (Lead จะแตะต่อ): หน้าจด `/log` `src/components/log/**` · nav `src/components/nav/**` · `src/components/ui/empty-state.tsx` · `src/app/(app)/**` · `src/app/layout.tsx` · `messages/{th,en}.json` · `tests/e2e/**` — จนกว่า PR ของ CR6.2 merge
 - ก่อนหน้า: v0.8.0 (CR6 หน้าจด Active Workout + หน่วย `kg`/`lb` รายท่า · PR #27 · migration `0007`) · v0.7.0 (CR5 · PR #26 merged 2026-11-28) · v0.6.0 (R3a · PR #24)
-- ถัดไป: **CR6.2 (`v0.8.2`)** **กำลังทำ** บน branch `cr6-2-log-polish` (boss อนุมัติ 2026-11-30 · contract [CR6_2_LOG_POLISH_CONTRACT.md](../CR6_2_LOG_POLISH_CONTRACT.md)) · ห้ามแตะเพิ่ม: `src/components/ui/{loading-dots,button}.tsx` กล่องยืนยันใน `src/components/ui/` `src/components/auth/otp-panel.tsx` → **R3b (`v0.9.0`)** แท็บประวัติ + แก้ย้อนหลัง + ตั้งค่าหน่วย/เวลาพัก (ยังไม่มี contract) → **R4 (`v0.10.0`)** เทมเพลต + ร่างกาย → **R5 (`v0.11.0`)** ความคืบหน้า → **R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
+- ถัดไป: **CR6.2 (`v0.8.2`)** **ตรวจแล้ว รอ merge** บน branch `cr6-2-log-polish` (boss อนุมัติ 2026-11-30 · contract [CR6_2_LOG_POLISH_CONTRACT.md](../CR6_2_LOG_POLISH_CONTRACT.md)) · ห้ามแตะเพิ่ม: `src/components/ui/{loading-dots,button}.tsx` กล่องยืนยันใน `src/components/ui/` `src/components/auth/otp-panel.tsx` → **R3b (`v0.9.0`)** แท็บประวัติ + แก้ย้อนหลัง + ตั้งค่าหน่วย/เวลาพัก (ยังไม่มี contract) → **R4 (`v0.10.0`)** เทมเพลต + ร่างกาย → **R5 (`v0.11.0`)** ความคืบหน้า → **R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
 - Thin wrappers ของ Antigravity subagents อยู่ที่ `.agents/agents/*.md` และตาราง routing อยู่ที่ [.agents/MODEL_ROUTING.md](../.agents/MODEL_ROUTING.md)
 
 ## งานที่ทำใน Antigravity ได้
