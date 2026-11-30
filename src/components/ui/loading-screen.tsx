@@ -56,6 +56,7 @@ const prefersReducedMotion = () =>
 
 export const LOADING_SHOW_AFTER_MS = 200;
 export const LOADING_MIN_SHOWN_MS = 600;
+const HOLD_FRAME_SLACK_MS = 50;
 export const LOADING_FADE_IN_MS = 180;
 export const LOADING_FADE_OUT_MS = 220;
 export const LOADING_TIMEOUT_MS = 10_000;
@@ -113,7 +114,8 @@ export function LoadingScreen({
       if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
       holdTimer.current = window.setTimeout(
         () => setHold(false),
-        LOADING_MIN_SHOWN_MS,
+        // นับจากที่เห็นจริง (เฟรมแรกของ fade เข้าช้ากว่าตอน shown ~2 เฟรม) จึงเผื่อ 50 ms
+        LOADING_MIN_SHOWN_MS + HOLD_FRAME_SLACK_MS,
       );
     }, skipDelay.current ? 0 : LOADING_SHOW_AFTER_MS);
     skipDelay.current = false;
@@ -173,6 +175,7 @@ export function LoadingScreen({
   if (!visible && !leaving)
     return portal(
       <div
+        key="pending"
         aria-hidden="true"
         data-loading-screen="pending"
         className="fixed inset-0 z-50"
@@ -181,6 +184,7 @@ export function LoadingScreen({
 
   return portal(
     <div
+      key="screen"
       data-loading-screen={error ? "error" : "loading"}
       role={error ? "alert" : "status"}
       aria-live="polite"

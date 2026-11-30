@@ -120,7 +120,7 @@ describe("LoadingScreen (P1)", () => {
     expect(el()).not.toBeNull();
     tick(LOADING_MIN_SHOWN_MS - 80);
     expect(el()?.style.opacity).toBe("1");
-    tick(100);
+    tick(150);
     // เริ่มหาย: โปร่งใสแต่ยังอยู่ใน DOM + inert
     expect(el()?.style.opacity).toBe("0");
     expect(el()?.style.transitionDuration).toBe("220ms");
