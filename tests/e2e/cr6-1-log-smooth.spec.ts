@@ -4,7 +4,7 @@ import { expect, test } from "./fixtures";
 import { expectNoHorizontalOverflow, msg, presetTheme, setLocale, TOKENS, waitForAuthReady, waitForCachedPages, waitForServiceWorker } from "./helpers";
 import { applySession, signUp, sql, userIdOf, type TestUser } from "./support/auth";
 import { audit, contrast } from "./support/design-audit";
-import { cell, cellText, enterValue, hidePad, pad, padKey, tickAt, tickN } from "./support/log-pad";
+import { cell, cellText, enterValue, hidePad, pad, padKey, skipRest, startSession, tickAt, tickN, untick } from "./support/log-pad";
 
 // CR6.1 หน้าจดนิ่ง + ติ๊กตามลำดับ + ส่วนหัวมาตรฐาน (CR6_1_LOG_SMOOTH_FIX_CONTRACT.md เกณฑ์ 1–9 · UX 15.4 15.8 15.9 16) — qa-test
 // จอมือถือ 360 px · ผู้ใช้สร้างใหม่ต่อเทสต์ · ชื่อสมมติ · ข้อความอ่านจาก messages/*.json
@@ -126,7 +126,7 @@ const padEl = (page: Page) => page.locator("[data-num-pad]");
 
 /** เริ่มเซสชันแล้วเพิ่มท่าตามลำดับ (ค้นด้วยชื่ออังกฤษ · จอไทยแสดงชื่อไทยก่อน) */
 async function startWith(page: Page, l: L, exs: { name: string; name_th: string | null }[]) {
-  await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+  await startSession(page, l);
   await expect(page).toHaveURL(/\/log$/);
   for (const [i, ex] of exs.entries()) {
     const shown = l === "th" && ex.name_th ? ex.name_th : ex.name;
@@ -265,9 +265,8 @@ test.describe("CR6.1 ลำดับติ๊ก T1–T3 (เกณฑ์ 1, 2)"
     await tickAt(sec, 0).click({ force: true });
     await expect(gateToast(page, msg(l, "log.gate.undoLast").replace("{n}", "1"))).toBeVisible();
     await expect(tickAt(sec, 0)).toHaveAttribute("aria-pressed", "true");
-    // เอาติ๊ก 1 (ล่าสุด) ออกได้ → แถว 1 กลับเป็นตาถัดไป · W กลายเป็นล่าสุด
-    await tickAt(sec, 1).click();
-    await expect(tickAt(sec, 1)).toHaveAttribute("aria-pressed", "false");
+    // เอาติ๊ก 1 (ล่าสุด) ออกได้ (CR6.2 P6: ผ่านกล่องยืนยัน) → แถว 1 กลับเป็นตาถัดไป · W กลายเป็นล่าสุด
+    await untick(page, l, tickAt(sec, 1));
     await expect(rows(sec).nth(1)).toHaveAttribute("data-next", "1");
     await expect(tickAt(sec, 0)).toHaveAccessibleName(msg(l, "log.gate.untick").replace("{n}", "W"));
     await tickAt(sec, 1).click();
@@ -355,8 +354,7 @@ test.describe("CR6.1 ลำดับติ๊ก T1–T3 (เกณฑ์ 1, 2)"
     await expect(tickAt(sec2, 0)).toHaveAttribute("aria-pressed", "true");
     // ตาถัดไป = 1 (อยู่เหนือแถวที่ติ๊กแล้ว) · ยกเลิกแถว 2 ได้
     await expect(rows(sec2).nth(1)).toHaveAttribute("data-next", "1");
-    await tickAt(sec2, 2).click();
-    await expect(tickAt(sec2, 2)).toHaveAttribute("aria-pressed", "false");
+    await untick(page, l, tickAt(sec2, 2));
   });
 });
 
@@ -685,7 +683,7 @@ test.describe("CR6.1 จอไม่ขยับ (เกณฑ์ 4 · K2 ช่
     await expect.poll(() => labels(sec)).toEqual(["W", "1", "2", "3"]);
     expect(await page.evaluate(() => PerformanceObserver.supportedEntryTypes.includes("layout-shift")), "เบราว์เซอร์รองรับ layout-shift").toBe(true);
     await tickAt(sec, 0).click(); // W ติ๊กแล้ว (ใช้เป็น "เซ็ตที่ติ๊กแล้ว")
-    await page.getByRole("button", { name: msg(l, "log.rest.skip") }).click().catch(() => undefined);
+    await skipRest(page, l); // CR6.2 P12: ข้ามพักต้องยืนยัน
     await expect(page.locator("[data-rest-bar]")).toHaveCount(0);
     let before = await settle(page);
     await resetShifts(page);
@@ -893,15 +891,16 @@ test.describe("CR6.1 ส่วนหัวมาตรฐาน (เกณฑ์
     }
     // หน้าจด: แถบ ⌄ เวลา จบ ใต้แถบสถานะ สูงเท่าแถบมาตรฐาน
     await page.goto("/");
-    await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+    await startSession(page, l);
     await expect(page).toHaveURL(/\/log$/);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     const logBar = page.locator("[data-app-bar]");
     const lb = (await logBar.boundingBox())!;
     expect(lb.y).toBe(0);
-    const fin = (await page.getByRole("button", { name: msg(l, "log.finish"), exact: true }).boundingBox())!;
-    expect(fin.y, "จบ ใต้แถบสถานะ").toBeGreaterThanOrEqual(INSET);
+    // CR6.2 P8: แถบบนมี ⌄ + เวลา (ปุ่มจบย้ายไปท้ายรายการ)
+    const fin = (await page.locator("[data-app-bar] [data-session-clock]").boundingBox())!;
+    expect(fin.y, "เวลา ใต้แถบสถานะ").toBeGreaterThanOrEqual(INSET);
     expect(Math.round(lb.height), "สูง = inset + 56 (+ เส้น 1)").toBeLessThanOrEqual(INSET + 57);
     expect(Math.round(lb.height)).toBeGreaterThanOrEqual(INSET + 56);
     await cdp.detach();
@@ -1101,7 +1100,7 @@ test.describe("CR6.1 หน้าตา 360 px Light/Dark TH/EN (เกณฑ์
           expect(stray, `${where}: orange outside ticked ✓`).toEqual([]);
         }
 
-        await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+        await startSession(page, l);
         const dialog = page.getByRole("dialog");
         await dialog.getByRole("searchbox").fill("bench press");
         await dialog.getByRole("button", { name: /Bench Press - Medium Grip|เบนช์เพรส กริปกลาง/ }).first().click();

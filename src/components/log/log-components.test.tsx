@@ -212,22 +212,18 @@ describe("SetTypePopover", () => {
   });
 });
 
-describe("FinishDialog", () => {
-  it("A: มีเซ็ตที่ยังไม่ติ๊ก X เซ็ต · โฟกัสเริ่มที่ปุ่มปลอดภัย", () => {
-    const drop = vi.fn();
+describe("FinishDialog (เหลือเฉพาะกรณีจบไม่ได้ · CR6.2 P7)", () => {
+  it("ไม่ได้ติ๊กอะไรเลย → โฟกัสเริ่มที่ปุ่มปลอดภัย · Esc = กลับไปเล่นต่อ", () => {
     const back = vi.fn();
-    renderWithIntl(<FinishDialog dialog={{ kind: "unchecked", count: 3 }} onDrop={drop} onBack={back} onCancelWorkout={() => {}} />);
+    renderWithIntl(<FinishDialog onBack={back} onCancelWorkout={() => {}} />);
     expect(screen.getByRole("alertdialog")).toBeTruthy();
-    expect(screen.getByText("มี 3 เซ็ตที่ยังไม่ได้ติ๊ก")).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "กลับไปแก้" }));
-    fireEvent.click(screen.getByRole("button", { name: "ตัดออกและจบ" }));
-    expect(drop).toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "กลับไปเล่นต่อ" }));
     fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
     expect(back).toHaveBeenCalled();
   });
-  it("B: ไม่ได้ติ๊กอะไรเลย → กลับไปเล่นต่อ / ยกเลิกการฝึก", () => {
+  it("ไม่ได้ติ๊กอะไรเลย → กลับไปเล่นต่อ / ยกเลิกการฝึก", () => {
     const cancel = vi.fn();
-    renderWithIntl(<FinishDialog dialog={{ kind: "empty" }} onDrop={() => {}} onBack={() => {}} onCancelWorkout={cancel} />, "en");
+    renderWithIntl(<FinishDialog onBack={() => {}} onCancelWorkout={cancel} />, "en");
     expect(screen.getByText("Nothing logged yet")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancel workout" }));
     expect(cancel).toHaveBeenCalled();
@@ -256,5 +252,40 @@ describe("SwipeRow", () => {
     expect(del).not.toHaveBeenCalled();
     swipe(300, 60);
     expect(del).toHaveBeenCalledTimes(1);
+  });
+
+  /** P10: ระหว่างลากแถวไม่ถูกวาดใหม่ (ไม่มี setState ทุก pointermove) · เลื่อนด้วย transform ตรง */
+  it("ลากแล้วลูกของแถวไม่ถูกวาดใหม่ระหว่างลาก · เลื่อนด้วย transform · พื้นแดงมุมมนเต็ม", () => {
+    let renders = 0;
+    function Probe() {
+      renders += 1;
+      return <div data-testid="row">row</div>;
+    }
+    const queue: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => queue.push(cb));
+    const flush = () => queue.splice(0).forEach((cb) => cb(0));
+    renderWithIntl(
+      <SwipeRow rowId="r" onDelete={() => {}} bg="bg-paper">
+        <Probe />
+      </SwipeRow>,
+    );
+    const front = screen.getByTestId("row").parentElement!;
+    const wrap = front.parentElement!;
+    Object.defineProperty(wrap, "offsetWidth", { value: 320 });
+    const back = wrap.querySelector<HTMLElement>("[data-swipe-back]")!;
+    expect(back.className).toContain("rounded-blob");
+    expect(front.className).toContain("rounded-blob");
+    expect(back.style.visibility).toBe("hidden");
+    const before = renders;
+    const ev = (x: number, ts: number) => ({ pointerId: 1, isPrimary: true, pointerType: "touch", clientX: x, clientY: 10, timeStamp: ts });
+    fireEvent.pointerDown(front, ev(300, 0));
+    for (let i = 1; i <= 12; i++) {
+      fireEvent.pointerMove(front, ev(300 - i * 5, i * 16));
+      flush();
+    }
+    expect(front.style.transform).toBe("translate3d(-60px, 0px, 0px)");
+    expect(back.style.visibility).toBe("visible");
+    expect(renders).toBe(before);
+    raf.mockRestore();
   });
 });

@@ -3,7 +3,7 @@ import { cx } from "./cx";
 import { LoadingDots } from "./loading-dots";
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  /** กำลังส่ง: ปิดการกดซ้ำ + aria-busy + แสดงจุดเด้ง 3 จุดท้ายข้อความ */
+  /** กำลังส่ง: ปิดการกดซ้ำ + aria-busy + แสดงแมววิ่งตัวเล็กท้ายข้อความ (CR6.2) */
   loading?: boolean;
   /** primary = ปุ่มหลักทึบ · tonal = พื้นรอง · danger = ลบ/เพิกถอน */
   variant?: "primary" | "tonal" | "danger";

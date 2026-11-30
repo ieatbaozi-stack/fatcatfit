@@ -4,7 +4,7 @@ import { expect, test } from "./fixtures";
 import { msg, presetTheme, setLocale, TOKENS, expectNoHorizontalOverflow, waitForAuthReady, waitForCachedPages, waitForServiceWorker } from "./helpers";
 import { applySession, residue, signUp, sql, userIdOf, type TestUser } from "./support/auth";
 import { audit, contrast } from "./support/design-audit";
-import { cell, enterValue, tickN } from "./support/log-pad";
+import { cell, enterValue, finishAndConfirm, finishBtn, startSession, tickN, untick } from "./support/log-pad";
 import { normalizeQuery, rankExercise, searchExercises } from "../../src/lib/data/shared/exercise-search";
 
 // R3a จดการออกกำลังกาย (R3_LOGGING_CONTRACT.md เกณฑ์ 9–17 ส่วน e2e) — qa-test
@@ -184,7 +184,7 @@ test.describe("R3a เส้นทางหลัก + ออฟไลน์ (�
     const sent = countPushOps(page);
 
     await context.setOffline(true);
-    await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+    await startSession(page, l);
     await expect(page).toHaveURL(/\/log$/);
     await pickBySearch(page, "bench press", /Barbell Bench Press - Medium Grip/);
 
@@ -253,8 +253,8 @@ test.describe("R3a เส้นทางหลัก + ออฟไลน์ (�
     expect(await counts(id)).toMatchObject({ s: 1, e: 2, t: 5, open: 1 });
     expect(await outbox(page, id)).toEqual([]);
 
-    // จบ → สรุป
-    await page.getByRole("button", { name: msg(l, "log.finish"), exact: true }).click();
+    // จบ → ยืนยัน (CR6.2 P7) → สรุป
+    await finishAndConfirm(page, l);
     await expect(page.getByText(msg(l, "log.summary.title"))).toBeVisible();
     await expect.poll(async () => (await counts(id)).open, { timeout: 15_000 }).toBe(0);
     expect(await counts(id)).toMatchObject({ s: 1, e: 2, t: 5 });
@@ -269,14 +269,14 @@ test.describe("R3a เส้นทางหลัก + ออฟไลน์ (�
     await installOffline(page, id);
     const sent = countPushOps(page);
     await context.setOffline(true);
-    await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+    await startSession(page, l);
     await pickBySearch(page, "bench press", /Bench Press - Medium Grip|เบนช์เพรส กริปกลาง/);
     await enter(page, l, "weight", "20");
     await enter(page, l, "reps", "5");
     await tick(page, l, 1).click();
     await expect.poll(async () => (await outbox(page, id)).length, { message: "คิว: เซสชัน + ท่า + เซ็ต" }).toBe(3);
-    // เอาติ๊กออก → เซ็ตออกจากคิว (ท่า/เซสชันยังรอ)
-    await tick(page, l, 1).click();
+    // เอาติ๊กออก (CR6.2 P6: ผ่านกล่องยืนยัน) → เซ็ตออกจากคิว (ท่า/เซสชันยังรอ)
+    await untick(page, l, tick(page, l, 1));
     await expect.poll(async () => (await outbox(page, id)).map((o) => o.entity).sort()).toEqual(["session_exercise", "workout_session"]);
     // ทิ้งเซสชัน → คิวว่าง
     await page.getByRole("button", { name: msg(l, "log.sessionMenu") }).click();
@@ -336,7 +336,7 @@ test.describe("R3a ข้ามเที่ยงคืน (เกณฑ์ 9)",
 
     async function session(startMs: number, tickMs: number, endMs: number) {
       await page.clock.setSystemTime(startMs);
-      await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+      await startSession(page, l);
       await expect(page).toHaveURL(/\/log$/);
       await pickBySearch(page, "bench press", /Bench Press - Medium Grip|เบนช์เพรส กริปกลาง/);
       await enter(page, l, "weight", "40");
@@ -344,7 +344,7 @@ test.describe("R3a ข้ามเที่ยงคืน (เกณฑ์ 9)",
       await page.clock.setSystemTime(tickMs);
       await tick(page, l, 1).click();
       await page.clock.setSystemTime(endMs);
-      await page.getByRole("button", { name: msg(l, "log.finish"), exact: true }).click();
+      await finishAndConfirm(page, l);
       await page.getByRole("button", { name: msg(l, "log.summary.done") }).click();
       await expect(page).toHaveURL(/\/$/);
     }
@@ -378,7 +378,7 @@ test.describe("R3a ตัวจับเวลาพักจอดับ (เ�
     await page.goto("/");
     await waitForAuthReady(page);
     await waitLocalReady(page, id);
-    await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+    await startSession(page, l);
     await pickBySearch(page, "bench press", /Barbell Bench Press - Medium Grip/);
     await enter(page, l, "weight", "20");
     await enter(page, l, "reps", "10");
@@ -452,7 +452,7 @@ test.describe("R3a กลับมาทำต่อ D5 (เกณฑ์ 13)", (
 
     async function startAndTick(at: number) {
       await p.clock.setSystemTime(at);
-      await p.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+      await startSession(p, l);
       await pickBySearch(p, "bench press", /Barbell Bench Press - Medium Grip/);
       await enter(p, l, "weight", "20");
       await enter(p, l, "reps", "10");
@@ -530,7 +530,7 @@ test.describe("R3a ส่งไม่ผ่าน / 401 / ออกจากร�
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await installOffline(page, id);
     await context.setOffline(true);
-    await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+    await startSession(page, l);
     await pickBySearch(page, "bench press", /Barbell Bench Press - Medium Grip/);
     await enter(page, l, "weight", "20");
     await enter(page, l, "reps", "10");
@@ -653,7 +653,7 @@ test.describe("R3a เลือกท่า D7 + เติมค่า (เก�
     await waitForAuthReady(page);
     await waitLocalReady(page, id);
     // แตะ 1: เริ่ม → จอเลือกท่าเปิดเอง
-    await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+    await startSession(page, l);
     const recent = page.getByRole("region", { name: msg(l, "log.picker.recent") }).or(page.locator("section[aria-labelledby=recent-heading]"));
     await expect(recent.getByRole("button")).toHaveCount(5);
     const names = await recent.getByRole("button").allTextContents();
@@ -702,7 +702,7 @@ test.describe("R3a เลือกท่า D7 + เติมค่า (เก�
     await ensurePlace(u);
     await page.goto("/");
     await waitLocalReady(page, id);
-    await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+    await startSession(page, l);
     await pickBySearch(page, "bench press", /Bench Press - Medium Grip|เบนช์เพรส กริปกลาง/);
     await expectTickBlocked(tick(page, l, 1));
     // ✓ ที่กดไม่ได้ แตะแล้วพาไปช่องบังคับช่องแรก (ไม่ติ๊กให้ · UX 15.4)
@@ -827,7 +827,7 @@ test.describe("R3a หน้าตา 360 px TH/EN สว่าง/มืด (�
           expect(stray, `${where}: orange outside ticked ✓`).toEqual([]);
         }
 
-        await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+        await startSession(page, l);
         await expect(page.getByRole("dialog")).toBeVisible();
         await check("picker");
         await pickBySearch(page, "bench press", /Bench Press - Medium Grip|เบนช์เพรส กริปกลาง/);
@@ -847,15 +847,16 @@ test.describe("R3a หน้าตา 360 px TH/EN สว่าง/มืด (�
         const vh = page.viewportSize()!.height;
         const bb = (await tick(page, l, 2).boundingBox())!;
         expect(bb.y + bb.height / 2, "อยู่ในระยะนิ้วโป้ง (ต่ำกว่า 1/4 บนของจอ)").toBeGreaterThan(vh * 0.25);
-        const fin = (await page.getByRole("button", { name: msg(l, "log.finish"), exact: true }).boundingBox())!;
-        expect(fin.y + fin.height, "จบ อยู่ในแถบบน").toBeLessThanOrEqual(120);
+        const fin = (await page.locator("[data-app-bar]").boundingBox())!; // CR6.2 P7: ปุ่มจบย้ายไปท้ายรายการ · แถบบนยังอยู่บนสุด
+        expect(fin.y + fin.height, "แถบบน (⌄ · เวลา) อยู่บนสุด").toBeLessThanOrEqual(120);
+        await expect(page.locator("[data-app-bar]").getByRole("button", { name: msg(l, "log.finishWorkout") }), "CR6.2 P7: แถบบนไม่มีปุ่มจบ").toHaveCount(0);
         await context.setOffline(false);
         await expect(page.getByText(msg(l, "sync.bar.done"))).toBeVisible({ timeout: 20_000 });
-        await page.getByRole("button", { name: msg(l, "log.finish"), exact: true }).click();
-        // เซ็ต 2 ยังไม่ติ๊ก → dialog A (UX 15.10) · ตรวจหน้าตา dialog ด้วย
-        await expect(page.getByRole("alertdialog")).toBeVisible();
+        await finishBtn(page, l).click();
+        // เซ็ต 2 ยังไม่ติ๊ก → กล่องยืนยันจบ บอกว่าจะตัด 1 เซ็ต (CR6.2 P7 · UX 15.10) · ตรวจหน้าตากล่องด้วย
+        await expect(page.getByRole("dialog")).toContainText(msg(l, "log.finishConfirm.title"));
         await check("finish-dialog");
-        await page.getByRole("button", { name: msg(l, "log.finishDlg.dropAndFinish"), exact: true }).click();
+        await page.getByRole("dialog").getByRole("button", { name: msg(l, "log.finishConfirm.ok"), exact: true }).click();
         await expect(page.getByText(msg(l, "log.summary.title"))).toBeVisible();
         await check("summary");
       });

@@ -18,7 +18,7 @@ export function SessionExName({ ex, locale, large = false, className }: { ex: Se
   return (
     <span className={cx("flex min-w-0 flex-col", className)}>
       <span className="flex flex-wrap items-center gap-1.5">
-        <span className={cx("line-clamp-2 break-words font-medium text-ink", large ? "text-section" : "text-body")}>{n.primary}</span>
+        <span className={cx("line-clamp-2 break-words font-medium text-ink", large ? "text-card font-semibold" : "text-body")}>{n.primary}</span>
         {ex.exercise_deleted ? (
           <span className="inline-flex flex-none items-center rounded-box border border-line bg-surface-2 px-2 py-0.5 text-caption font-normal text-ink-3">
             {t("deletedBadge")}

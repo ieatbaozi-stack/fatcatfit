@@ -1,5 +1,6 @@
 "use client";
-// dialog จบ (UX 15.10): A = มีเซ็ตที่ยังไม่ติ๊ก (ตัดออกและจบ / กลับไปแก้) · B = ยังไม่ติ๊กอะไรเลย (กลับไปเล่นต่อ / ยกเลิกการฝึก)
+// dialog จบแบบ "ยังไม่ได้ติ๊กอะไรเลย" (UX 15.10 · CR6.2 P7): กลับไปเล่นต่อ / ยกเลิกการฝึก
+// กรณีมีเซ็ตติ๊กแล้ว ใช้กล่องยืนยันชิ้นกลาง (ui/confirm-dialog) ทุกครั้ง · ที่นี่เหลือเฉพาะกรณีจบไม่ได้
 // role="alertdialog" · โฟกัสเริ่มที่ปุ่มปลอดภัย · Esc = ปุ่มปลอดภัย · ไม่มีแมว (จอเครื่องมือ · ไม่ตำหนิ)
 
 import { useEffect, useId, useRef } from "react";
@@ -8,9 +9,7 @@ import { Button } from "@/components/ui/button";
 
 const FOCUSABLE = "button:not(:disabled)";
 
-export type FinishDialogKind = { kind: "unchecked"; count: number } | { kind: "empty" };
-
-export function FinishDialog({ dialog, onDrop, onBack, onCancelWorkout }: { dialog: FinishDialogKind; onDrop: () => void; onBack: () => void; onCancelWorkout: () => void }) {
+export function FinishDialog({ onBack, onCancelWorkout }: { onBack: () => void; onCancelWorkout: () => void }) {
   const t = useTranslations("log");
   const titleId = useId();
   const bodyId = useId();
@@ -45,34 +44,22 @@ export function FinishDialog({ dialog, onDrop, onBack, onCancelWorkout }: { dial
     }
   }
 
-  const unchecked = dialog.kind === "unchecked";
   return (
     <div className="fixed inset-0 z-40 grid place-items-center px-5" onKeyDown={onKeyDown}>
       <div className="absolute inset-0 bg-scrim" aria-hidden="true" onClick={onBack} />
       <div ref={box} role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={bodyId} className="relative flex w-full max-w-90 flex-col gap-3.5 rounded-card border border-line-strong bg-surface-3 p-5 shadow-elevated">
         <h2 id={titleId} className="text-section">
-          {unchecked ? t("finishDlg.uncheckedTitle", { count: dialog.count }) : t("finishDlg.emptyTitle")}
+          {t("finishDlg.emptyTitle")}
         </h2>
         <p id={bodyId} className="text-body text-ink-2">
-          {unchecked ? t("finishDlg.uncheckedBody") : t("finishDlg.emptyBody")}
+          {t("finishDlg.emptyBody")}
         </p>
-        {unchecked ? (
-          <>
-            <Button onClick={onDrop}>{t("finishDlg.dropAndFinish")}</Button>
-            <Button data-autofocus variant="tonal" onClick={onBack}>
-              {t("finishDlg.back")}
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button data-autofocus onClick={onBack}>
-              {t("finishDlg.keepGoing")}
-            </Button>
-            <Button className="border-warn! text-warn!" onClick={onCancelWorkout}>
-              {t("cancelWorkout")}
-            </Button>
-          </>
-        )}
+        <Button data-autofocus onClick={onBack}>
+          {t("finishDlg.keepGoing")}
+        </Button>
+        <Button className="border-warn! text-warn!" onClick={onCancelWorkout}>
+          {t("cancelWorkout")}
+        </Button>
       </div>
     </div>
   );

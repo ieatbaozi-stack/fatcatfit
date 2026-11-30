@@ -12,17 +12,17 @@ import { clampName, PAGE_SIZE, type ExerciseRow, type FilterCategory, type Local
 import { ExerciseName } from "@/components/catalog/exercise-name";
 import { markInApp } from "@/components/catalog/in-app-nav";
 import { QuickCreateExerciseSheet } from "@/components/catalog/quick-create-sheet";
-import { Skeleton } from "@/components/catalog/shared";
 import { useCatalogStore } from "@/components/catalog/store";
 import { MuscleMap } from "@/components/doodle";
 import { useLocalView } from "@/components/sync/use-offline";
 import { Button, TextButton } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
-import { useAfter } from "@/components/ui/use-keyboard-inset";
+import { LoadingScreen } from "@/components/ui/loading-screen";
 import { isEquipment, type Equipment } from "@/lib/data/shared/exercise-meta";
 import { normalizeQuery, searchExercises } from "@/lib/data/shared/exercise-search";
 import { findSimilarExercises, type SimilarExercise } from "@/lib/data/shared/exercise-similar";
 import { useOnline } from "@/pwa/use-online";
+import { SessionClock } from "./session-clock";
 import { recentExercises, type PickedExercise } from "./session-logic";
 import { unitsFromProfile } from "./set-logic";
 
@@ -45,7 +45,7 @@ export function ExercisePicker({ inSession, swapFor = null, swapForLabel = null,
   const locale = useLocale() as Locale;
   const online = useOnline();
   const view = useLocalView();
-  const { catalog, bootstrap } = useCatalogStore({ catalog: true, bootstrap: true }, online);
+  const { catalog, bootstrap, retry } = useCatalogStore({ catalog: true, bootstrap: true }, online);
   const [q, setQ] = useState("");
   const [category, setCategory] = useState<FilterCategory | null>(null);
   const [equipment, setEquipment] = useState<Equipment | null>(null);
@@ -73,7 +73,6 @@ export function ExercisePicker({ inSession, swapFor = null, swapForLabel = null,
 
   const ready = catalog.status === "ready" && catalog.data !== null && bootstrap.status === "ready";
   const pending = !ready && catalog.status !== "error" && bootstrap.status !== "error";
-  const slow = useAfter(pending, 400);
 
   const all = useMemo<ExerciseRow[]>(() => {
     const mine = view.myExercises.map((e) => e as ExerciseRow);
@@ -150,6 +149,8 @@ export function ExercisePicker({ inSession, swapFor = null, swapForLabel = null,
             <h1 className="truncate text-page">{titleText}</h1>
             {isSwap && swapForLabel ? <p className="truncate text-caption text-ink-3">{swapForLabel}</p> : null}
           </div>
+          {/* P4: เวลาเซสชันที่เดินอยู่ ชิดขวาของหัว */}
+          {view.activeSession ? <SessionClock draft={view.activeSession} size="picker" className="flex-none" /> : null}
         </header>
 
         <SearchField
@@ -184,12 +185,8 @@ export function ExercisePicker({ inSession, swapFor = null, swapForLabel = null,
           />
         </div>
 
-        {pending ? <div>{slow ? <Skeleton rows={5} /> : null}</div> : null}
-        {!ready && !pending ? (
-          <p role="alert" className="text-body text-ink-2">
-            {t("exercises.loadFailed")}
-          </p>
-        ) : null}
+        {/* P1: ข้อมูลยังไม่พร้อม = หน้ารอโหลดกลางจอ (ล้ม/เกิน 10 วิ = ข้อความ + ลองใหม่) */}
+        <LoadingScreen active={pending} failed={!ready && !pending} offline={catalog.reason === "network" || bootstrap.reason === "network"} onRetry={retry} />
 
         {/* โหมดสลับท่าทดแทน (CR5 D6): ท่าทดแทนที่คล้ายกันอยู่บนสุดก่อน ล่าสุด */}
         {ready && browsing && isSwap ? (

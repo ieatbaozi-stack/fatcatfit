@@ -34,6 +34,9 @@ const APP_ENV: Record<string, string> = {
   SMTP_PASS: "e2e",
   PRIVACY_CONTROLLER_NAME: "Example Controller",
   PRIVACY_CONTACT_EMAIL: "privacy@example.com",
+  // ชุด e2e ทั้งชุดส่ง OTP เกินเพดานรายวันของ production (400) ในฐานจำลองเดียว → ยกเพดานเฉพาะเทสต์
+  // (เทสต์ที่ตรวจเพดานเองตั้งค่าของมันใน unit test otp-gate.test.ts)
+  OTP_DAILY_CAP: "5000",
 };
 
 export default defineConfig({

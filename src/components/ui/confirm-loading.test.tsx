@@ -1,0 +1,171 @@
+// @vitest-environment jsdom
+// CR6.2: กล่องยืนยันชิ้นกลาง (P3/P6/P7/P12) + หน้ารอโหลดทับทั้งจอ (P1)
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import th from "../../../messages/th.json";
+import { renderWithIntl } from "../test-utils";
+import { ConfirmDialog } from "./confirm-dialog";
+import { LoadingScreen, LOADING_MIN_SHOWN_MS, LOADING_SHOW_AFTER_MS, LOADING_TIMEOUT_MS } from "./loading-screen";
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe("ConfirmDialog", () => {
+  function open(over: Partial<React.ComponentProps<typeof ConfirmDialog>> = {}) {
+    const cancel = vi.fn();
+    const ok = vi.fn();
+    renderWithIntl(<ConfirmDialog title="จบการฝึก?" body="ทำไป 3 เซ็ต" cancelLabel="ฝึกต่อ" okLabel="จบการฝึก" onCancel={cancel} onOk={ok} {...over} />);
+    return { cancel, ok };
+  }
+
+  it("role dialog + aria-modal + ชื่อ · โฟกัสเริ่มที่ปุ่มยกเลิก (ซ้าย) · ปุ่มทำจริงอยู่ขวา", () => {
+    open();
+    const dlg = screen.getByRole("dialog");
+    expect(dlg.getAttribute("aria-modal")).toBe("true");
+    expect(dlg.getAttribute("aria-labelledby")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "จบการฝึก?" })).toBeTruthy();
+    const cancel = screen.getByRole("button", { name: "ฝึกต่อ" });
+    const ok = screen.getByRole("button", { name: "จบการฝึก" });
+    expect(document.activeElement).toBe(cancel);
+    expect(cancel.compareDocumentPosition(ok) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("ยกเลิก = onCancel เท่านั้น · ยืนยัน = onOk เท่านั้น", () => {
+    const { cancel, ok } = open();
+    fireEvent.click(screen.getByRole("button", { name: "ฝึกต่อ" }));
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(ok).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "จบการฝึก" }));
+    expect(ok).toHaveBeenCalledTimes(1);
+  });
+
+  it("Esc = ยกเลิก · แตะพื้นหลัง = ยกเลิก · ไม่เรียก onOk", () => {
+    const { cancel, ok } = open();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(cancel).toHaveBeenCalledTimes(1);
+    fireEvent.click(document.querySelector(".bg-scrim")!);
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(ok).not.toHaveBeenCalled();
+  });
+
+  it("Tab วนอยู่ในกล่อง (focus trap)", () => {
+    open();
+    const cancel = screen.getByRole("button", { name: "ฝึกต่อ" });
+    const ok = screen.getByRole("button", { name: "จบการฝึก" });
+    ok.focus();
+    fireEvent.keyDown(ok, { key: "Tab" });
+    expect(document.activeElement).toBe(cancel);
+    fireEvent.keyDown(cancel, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(ok);
+  });
+
+  it("danger = ปุ่มทำจริงใช้โทนเตือน (ไม่สื่อด้วยสีอย่างเดียว: ข้อความบอกการกระทำ)", () => {
+    open({ danger: true, okLabel: "ยกเลิกการฝึก" });
+    expect(screen.getByRole("button", { name: "ยกเลิกการฝึก" }).className).toContain("text-warn");
+  });
+});
+
+describe("LoadingScreen (P1)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  const tick = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  const wrap = (el: React.ReactElement) => (
+    <NextIntlClientProvider locale="th" messages={th}>
+      {el}
+    </NextIntlClientProvider>
+  );
+
+  it("ก่อน 200 ms ไม่เห็นแมวแต่บล็อกการแตะ · ครบ 200 ms เห็นแมววิ่งกลางจอ + กำลังโหลด…", () => {
+    const { rerender } = render(wrap(<LoadingScreen active />));
+    expect(document.querySelector('[data-loading-screen="pending"]')).not.toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+    tick(LOADING_SHOW_AFTER_MS - 1);
+    expect(screen.queryByRole("status")).toBeNull();
+    tick(1);
+    const status = screen.getByRole("status");
+    expect(status.textContent).toContain("กำลังโหลด…");
+    expect(status.className).toContain("fixed");
+    expect(status.className).toContain("inset-x-0");
+    expect(status.querySelector('svg[data-pose="running"]')).not.toBeNull();
+    expect(status.querySelector(".fcf-cat-motion")).not.toBeNull();
+    rerender(wrap(<LoadingScreen active />));
+  });
+
+  it("โหลดเร็วกว่า 200 ms = ไม่เคยเห็นแมว (ไม่กะพริบ)", () => {
+    const { rerender } = render(wrap(<LoadingScreen active />));
+    tick(100);
+    rerender(wrap(<LoadingScreen active={false} />));
+    tick(1000);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(document.querySelector("[data-loading-screen]")).toBeNull();
+  });
+
+  it("แสดงแล้วอยู่อย่างน้อย 400 ms แม้ข้อมูลพร้อมแล้ว", () => {
+    const { rerender } = render(wrap(<LoadingScreen active />));
+    tick(LOADING_SHOW_AFTER_MS + 10);
+    expect(screen.getByRole("status")).toBeTruthy();
+    rerender(wrap(<LoadingScreen active={false} />));
+    expect(document.querySelector("[data-loading-screen]")).not.toBeNull();
+    tick(LOADING_MIN_SHOWN_MS - 20);
+    expect(document.querySelector("[data-loading-screen]")).not.toBeNull();
+    tick(30);
+    expect(document.querySelector("[data-loading-screen]")).toBeNull();
+  });
+
+  it("ไม่ active ตั้งแต่แรก (ออฟไลน์ที่มีข้อมูลในเครื่อง) = ไม่มีหน้ารอเลย", () => {
+    renderWithIntl(<LoadingScreen active={false} />);
+    expect(document.querySelector("[data-loading-screen]")).toBeNull();
+  });
+
+  it("เกิน 10 วิ = ข้อความ + ปุ่มลองใหม่ · กดลองใหม่เรียก onRetry", () => {
+    const retry = vi.fn();
+    renderWithIntl(<LoadingScreen active onRetry={retry} />);
+    tick(LOADING_TIMEOUT_MS - 1);
+    expect(screen.queryByRole("alert")).toBeNull();
+    tick(1);
+    expect(screen.getByRole("alert").textContent).toContain("โหลดไม่สำเร็จ");
+    fireEvent.click(screen.getByRole("button", { name: "ลองใหม่" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("เนื้อหาข้างหลัง inert + aria-busy ตั้งแต่ 200 ms แรก และปลดเมื่อหน้ารอหาย · ปุ่มข้างหลังโฟกัสไม่ได้", () => {
+    document.body.innerHTML = '<main id="main"><div id="page"><button id="behind">behind</button></div><nav><a href="#x" id="tab">tab</a></nav></main>';
+    const main = document.getElementById("main")!;
+    const { rerender } = render(wrap(<LoadingScreen active />));
+    expect(main.hasAttribute("inert")).toBe(true);
+    expect(main.getAttribute("aria-busy")).toBe("true");
+    tick(LOADING_SHOW_AFTER_MS + LOADING_MIN_SHOWN_MS + 50);
+    expect(main.hasAttribute("inert")).toBe(true);
+    rerender(wrap(<LoadingScreen active={false} />));
+    tick(LOADING_MIN_SHOWN_MS + 10);
+    expect(main.hasAttribute("inert")).toBe(false);
+    expect(main.hasAttribute("aria-busy")).toBe(false);
+  });
+
+  it("ล้มแบบ leaveTabs: เนื้อหา inert แต่แถบแท็บยังใช้ได้", () => {
+    document.body.innerHTML = '<main id="main"><div id="page"><button>behind</button></div><nav id="tabs"><a href="#x">tab</a></nav></main>';
+    render(wrap(<LoadingScreen active={false} failed leaveTabs />));
+    expect(document.getElementById("page")!.hasAttribute("inert")).toBe(true);
+    expect(document.getElementById("tabs")!.hasAttribute("inert")).toBe(false);
+    expect(document.getElementById("main")!.hasAttribute("inert")).toBe(false);
+  });
+
+  it("ล้ม = แมว confused · ออฟไลน์ไม่มีข้อมูล = แมว offline", () => {
+    const { rerender } = render(wrap(<LoadingScreen active={false} failed />));
+    expect(screen.getByRole("alert").querySelector('svg[data-pose="confused"]')).not.toBeNull();
+    rerender(wrap(<LoadingScreen active={false} failed offline />));
+    expect(screen.getByRole("alert").querySelector('svg[data-pose="offline"]')).not.toBeNull();
+  });
+
+  it("โหลดล้ม (failed) = แสดงข้อความ + ลองใหม่ทันที · leaveTabs เว้นแถบล่างไว้", () => {
+    const retry = vi.fn();
+    renderWithIntl(<LoadingScreen active={false} failed onRetry={retry} leaveTabs />);
+    const box = screen.getByRole("alert");
+    expect(box.className).toContain("bottom-[calc(5.25rem");
+    fireEvent.click(screen.getByRole("button", { name: "ลองใหม่" }));
+    expect(retry).toHaveBeenCalled();
+  });
+});

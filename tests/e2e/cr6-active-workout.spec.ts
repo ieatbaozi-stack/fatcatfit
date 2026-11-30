@@ -4,7 +4,7 @@ import { expect, test } from "./fixtures";
 import { expectNoHorizontalOverflow, msg, presetTheme, setLocale, TOKENS, waitForAuthReady, waitForCachedPages, waitForServiceWorker } from "./helpers";
 import { applySession, signUp, sql, userIdOf, type TestUser } from "./support/auth";
 import { audit, contrast } from "./support/design-audit";
-import { cell, enterValue, hidePad, padKey, tickAt, tickN } from "./support/log-pad";
+import { cell, confirmBox, enterValue, finishAndConfirm, hidePad, padKey, startSession, tickAt, tickN, untick } from "./support/log-pad";
 
 // CR6 Active Workout ใหม่ (CR6_ACTIVE_WORKOUT_REDESIGN_CONTRACT.md เกณฑ์ 3–7, 9–11, 13 ส่วน e2e · UX 15) — qa-test
 // จอมือถือ 360 px · ผู้ใช้สร้างใหม่ต่อเทสต์ · ชื่อสมมติ · ข้อความอ่านจาก messages/*.json
@@ -135,7 +135,8 @@ const tick = (scope: Page | Locator, l: L, n: string | number) => tickN(scope, l
 const input = (scope: Page | Locator, l: L, field: string) => cell(scope, l, field);
 const badge = (scope: Page | Locator) => scope.getByRole("button", { name: /\. Tap to change type or delete\.$|· แตะเพื่อเปลี่ยนประเภทหรือลบ$/ });
 const hideKb = (page: Page, l: L) => hidePad(page, l);
-const finishBtn = (page: Page, l: L) => page.getByRole("button", { name: msg(l, "log.finish"), exact: true });
+// CR6.2 P7: ปุ่ม "จบการฝึก" ย้ายไปท้ายรายการ (ในโฟลว์ ไม่ลอย)
+const finishBtn = (page: Page, l: L) => page.getByRole("button", { name: msg(l, "log.finishWorkout"), exact: true });
 const padState = (page: Page) => page.locator("[data-num-pad]");
 
 async function type(page: Page, l: L, loc: Locator, value: string) {
@@ -143,7 +144,7 @@ async function type(page: Page, l: L, loc: Locator, value: string) {
 }
 
 async function startWith(page: Page, l: L, names: string[]) {
-  await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+  await startSession(page, l);
   await expect(page).toHaveURL(/\/log$/);
   for (const [i, name] of names.entries()) {
     if (i > 0) await page.getByRole("button", { name: new RegExp(esc(msg(l, "log.addExercise"))) }).click();
@@ -202,8 +203,11 @@ test.describe("CR6 โครงจอ · ปุ่มไม่ลอย (เก�
     for (const n of [bench.name, curl.name]) await expect(tick(region(page, n), l, 1)).toBeVisible();
     for (const n of [bench.name, curl.name]) await region(page, n).getByRole("button", { name: msg(l, "log.addSet"), exact: true }).click();
 
-    expect(await pinned(finishBtn(page, l)), "จบ อยู่ในแถบบน sticky").toEqual([expect.stringContaining(":sticky")]);
+    // CR6.2 P7/P8: แถบบน sticky มีเวลา ไม่มีปุ่มจบ · จบการฝึกอยู่ในโฟลว์ท้ายรายการ
+    expect(await pinned(page.locator("[data-session-clock]").first()), "เวลาอยู่ในแถบบน sticky").toEqual([expect.stringContaining(":sticky")]);
+    await expect(page.locator("[data-app-bar]").getByRole("button", { name: msg(l, "log.finishWorkout") })).toHaveCount(0);
     for (const b of [
+      finishBtn(page, l),
       page.getByRole("button", { name: msg(l, "log.addSet"), exact: true }).first(),
       page.getByRole("button", { name: new RegExp(esc(msg(l, "log.addExercise"))) }),
       page.getByRole("button", { name: msg(l, "log.cancelWorkout"), exact: true }),
@@ -222,8 +226,8 @@ test.describe("CR6 โครงจอ · ปุ่มไม่ลอย (เก�
     const bb = (await padState(page).boundingBox())!;
     expect(ib.y + ib.height, "ช่องที่แตะอยู่เหนือขอบบนแป้น").toBeLessThanOrEqual(bb.y);
     expect(bb.y + bb.height, "แป้นอยู่ในจอ").toBeLessThanOrEqual(500.5);
-    const fb = (await finishBtn(page, l).boundingBox())!;
-    expect(fb.y, "จบ ยังอยู่บนสุด").toBeLessThan(80);
+    const fb = (await page.locator("[data-session-clock]").first().boundingBox())!;
+    expect(fb.y, "แถบบน (เวลา) ยังอยู่บนสุด").toBeLessThan(80);
     expect(fb.y).toBeGreaterThanOrEqual(0);
     // ไม่มี modal กรอกเลข
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -543,7 +547,9 @@ test.describe("CR6 แก้แถวที่ติ๊ก · ประเภท
     const rows = sec.locator("[data-set-wrap]");
     await swipeLeft(page, rows.nth(0), 40, 30);
     await expect(rows).toHaveCount(2);
-    await expect(rows.nth(0).getByText(msg(l, "log.swipe.delete"), { exact: true })).toHaveCount(0);
+    // CR6.2 P10: พื้นแดง + ปุ่มลบอยู่ใน DOM ตลอด (ซ่อนด้วย visibility) → ตรวจว่ามองไม่เห็นและแถวกลับที่เดิม
+    await expect(rows.nth(0).getByText(msg(l, "log.swipe.delete"), { exact: true })).toBeHidden();
+    await expect.poll(() => rows.nth(0).locator("[data-swipe-front]").evaluate((el) => el.style.transform)).toBe("");
     // ขอบซ้าย (ท่าย้อนกลับของ iOS)
     const box = (await rows.nth(1).boundingBox())!;
     const cdp = await page.context().newCDPSession(page);
@@ -559,14 +565,14 @@ test.describe("CR6 แก้แถวที่ติ๊ก · ประเภท
 test.describe("CR6 จบแบบ Auto-Discard (เกณฑ์ 9)", () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "mobile", "จอมือถือ"));
 
-  test("4 เซ็ต ติ๊ก 3 → จบ → บอก 1 เซ็ต · กลับไปแก้ = เล่นต่อ · ตัดออกและจบ → สรุป + เซิร์ฟเวอร์ 3 เซ็ต", async ({ page, baseURL }) => {
+  test("4 เซ็ต ติ๊ก 3 → จบ → กล่องยืนยันบอก 1 เซ็ตจะถูกตัด · ฝึกต่อ/Esc = ไม่เปลี่ยน · จบการฝึก → สรุป + เซิร์ฟเวอร์ 3 เซ็ต", async ({ page, baseURL }) => {
     const l: L = "th";
     const { u, id } = await asUser(page, baseURL!, l);
     await ensurePlace(u);
     const bench = await catalogEx("source_ref = $1", [BENCH_REF]);
     await page.goto("/");
     await waitLocalReady(page, id);
-    await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+    await startSession(page, l);
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("searchbox").fill("bench press");
     await dialog.getByRole("button", { name: /Bench Press - Medium Grip|เบนช์เพรส กริปกลาง/ }).first().click();
@@ -577,23 +583,26 @@ test.describe("CR6 จบแบบ Auto-Discard (เกณฑ์ 9)", () => {
     for (const n of [1, 2, 3]) await tick(page, l, n).click();
     await expect(page.getByRole("button", { pressed: true })).toHaveCount(3);
 
+    // CR6.2 P7: กล่องยืนยันชิ้นกลาง "จบการฝึก?" + บรรทัดบอกเซ็ตค้างที่จะถูกตัด
     await finishBtn(page, l).click();
-    const dlg = page.getByRole("alertdialog");
+    const dlg = confirmBox(page);
     await expect(dlg).toBeVisible();
-    await expect(dlg.getByRole("heading")).toHaveText(msg(l, "log.finishDlg.uncheckedTitle").replace("{count}", "1"));
-    // โฟกัสเริ่มที่ปุ่มปลอดภัย
-    await expect(dlg.getByRole("button", { name: msg(l, "log.finishDlg.back") })).toBeFocused();
-    await dlg.getByRole("button", { name: msg(l, "log.finishDlg.back") }).click();
+    await expect(dlg.getByRole("heading")).toHaveText(msg(l, "log.finishConfirm.title"));
+    await expect(dlg).toContainText(msg(l, "log.finishConfirm.left").replace("{count}", "1")); // th ไม่มี plural
+    // โฟกัสเริ่มที่ปุ่มปลอดภัย (ฝึกต่อ)
+    await expect(dlg.getByRole("button", { name: msg(l, "log.finishConfirm.back") })).toBeFocused();
+    await dlg.getByRole("button", { name: msg(l, "log.finishConfirm.back") }).click();
     await expect(dlg).toHaveCount(0);
     await expect(page).toHaveURL(/\/log$/);
     await expect(tick(page, l, 4)).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator("[data-set-wrap]")).toHaveCount(4);
     // Esc = ปุ่มปลอดภัยเหมือนกัน
     await finishBtn(page, l).click();
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(confirmBox(page)).toHaveCount(0);
+    await expect(page.locator("[data-set-wrap]")).toHaveCount(4);
 
-    await finishBtn(page, l).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: msg(l, "log.finishDlg.dropAndFinish") }).click();
+    await finishAndConfirm(page, l);
     await expect(page.getByText(msg(l, "log.summary.title"))).toBeVisible();
     await expect.poll(async () => (await sql<{ n: number }>("select count(*)::int n from workout_session where user_id=$1 and ended_at is not null", [id]))[0].n, { timeout: 20_000 }).toBe(1);
     expect((await serverSets(id)).length).toBe(3);
@@ -608,7 +617,7 @@ test.describe("CR6 จบแบบ Auto-Discard (เกณฑ์ 9)", () => {
     await page.goto("/");
     await waitLocalReady(page, id);
     // เซสชันไม่มีท่า
-    await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+    await startSession(page, l);
     await page.getByRole("dialog").getByRole("button", { name: msg(l, "log.close") }).first().click().catch(async () => page.keyboard.press("Escape"));
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await finishBtn(page, l).click();
@@ -672,7 +681,7 @@ test.describe("CR6 หน่วย kg/lb รายท่า + โน้ต (เ�
     await type(page, l, input(sd, l, "weight").first(), "25");
     await type(page, l, input(sd, l, "reps").first(), "10");
     await tick(sd, l, 1).click();
-    await finishBtn(page, l).click();
+    await finishAndConfirm(page, l); // CR6.2 P7: จบต้องยืนยันทุกครั้ง
     await expect(page.getByText(msg(l, "log.summary.title"))).toBeVisible();
     await expect.poll(async () => (await serverSets(id)).length, { timeout: 20_000 }).toBe(3); // + เซ็ตครั้งก่อนที่ seed ไว้ 1
     const sets = await serverSets(id);
@@ -692,6 +701,8 @@ test.describe("CR6 หน่วย kg/lb รายท่า + โน้ต (เ�
     await expect(region(page, db.name).getByText("Seat at 30°")).toBeVisible();
     await expect(input(region(page, bench.name), l, "weight").first()).toHaveAccessibleName(/^Weight kg/);
 
+    // เซสชันแรกจบบนเซิร์ฟเวอร์แล้ว (ended_at ถึงก่อน) — ไม่งั้นอีกเครื่องเห็นเป็นเซสชันค้างให้เล่นต่อ
+    await expect.poll(async () => (await sql<{ n: number }>("select count(*)::int n from workout_session where user_id=$1 and ended_at is null and deleted_at is null", [id]))[0].n, { timeout: 20_000 }).toBe(0);
     // อีกเครื่อง (context ใหม่ ฐานในเครื่องว่าง) → bootstrap ได้ pref มา
     const ctx2 = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true, locale: "en-US" });
     await setLocale(ctx2, baseURL!, l);
@@ -809,7 +820,7 @@ test.describe("CR6 ออฟไลน์ (เกณฑ์ 11)", () => {
     const rows = sec.locator("[data-set-wrap]");
     await swipeLeft(page, rows.nth(3), 200, 30);
     await expect(rows).toHaveCount(3);
-    await finishBtn(page, l).click();
+    await finishAndConfirm(page, l); // CR6.2 P7: จบต้องยืนยันทุกครั้ง
     await expect(page.getByText(msg(l, "log.summary.title"))).toBeVisible();
     expect((await outbox(page, id)).length).toBeGreaterThan(0);
     // reload ตอนออฟไลน์ก่อนส่ง (ปิดแอปกลางคัน) → คิวยังอยู่
@@ -1020,7 +1031,7 @@ test.describe("CR6 หน้าตา 360 px Light/Dark TH/EN (เกณฑ์ 1
           expect(stray, `${where}: orange outside ticked ✓`).toEqual([]);
         }
 
-        await page.getByRole("button", { name: msg(l, "log.start"), exact: true }).click();
+        await startSession(page, l);
         const dialog = page.getByRole("dialog");
         await dialog.getByRole("searchbox").fill("bench press");
         await dialog.getByRole("button", { name: /Bench Press - Medium Grip|เบนช์เพรส กริปกลาง/ }).first().click();
@@ -1066,14 +1077,13 @@ test.describe("CR6 หน้าตา 360 px Light/Dark TH/EN (เกณฑ์ 1
         expect(contrast(del.c, del.bg), "ปุ่ม ลบ ตอนปัดค้าง").toBeGreaterThanOrEqual(4.5);
         await page.mouse.click(180, 400);
         // dialog A
-        await page.getByRole("button", { name: msg(l, "log.finish"), exact: true }).click();
-        await expect(page.getByRole("alertdialog")).toBeVisible();
-        await check("finish dialog A");
-        await page.getByRole("alertdialog").getByRole("button", { name: msg(l, "log.finishDlg.back") }).click();
+        await finishBtn(page, l).click();
+        await expect(confirmBox(page)).toBeVisible();
+        await check("finish confirm (CR6.2)");
+        await confirmBox(page).getByRole("button", { name: msg(l, "log.finishConfirm.back") }).click();
         // dialog B: เอาติ๊กออก → ไม่มีเซ็ตติ๊ก
-        await tickAt(sec, 0).click();
-        await expect(tickAt(sec, 0)).toHaveAttribute("aria-pressed", "false");
-        await page.getByRole("button", { name: msg(l, "log.finish"), exact: true }).click();
+        await untick(page, l, tickAt(sec, 0));
+        await finishBtn(page, l).click();
         await expect(page.getByRole("alertdialog").getByRole("heading")).toHaveText(msg(l, "log.finishDlg.emptyTitle"));
         await check("finish dialog B");
       });

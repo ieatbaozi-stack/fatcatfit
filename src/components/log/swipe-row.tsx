@@ -1,11 +1,20 @@
 "use client";
 // ปัดซ้ายเพื่อลบเซ็ต (UX 15.11 · ทางรอง · research ข้อ 6): ทางลบหลักคือเมนูประเภทเซ็ต
+// CR6.2 P10: ลื่น 60 fps — ระหว่างลากเลื่อนแถวด้วย transform ตรงผ่าน ref + requestAnimationFrame ไม่มี setState ทุก pointermove
+// (แถวและลูกของมันไม่ถูกวาดใหม่เลยระหว่างลาก) · ปล่อยนิ้วแล้วเด้งเข้าที่ด้วย transition นุ่มๆ · พื้นแดงมุมมนเท่าแถว (เต็มมน) ปลายขวามนรับกับ ✓ วงกลม
 // - รับท่าเฉพาะนิ้ว/ปากกา · เริ่มห่างขอบซ้าย ≥ 24px (กันท่าย้อนกลับของ iOS) · `touch-action: pan-y`
 // - ล็อกแนวนอนเมื่อขยับ > 10px และ |dx| > 1.5|dy| ไม่งั้นปล่อยให้เลื่อนหน้า · แถวที่มีโฟกัสไม่รับท่า
 // - ปล่อย: < 72px เด้งกลับ · 72px ถึงครึ่งแถว ค้างโชว์ปุ่ม ลบ · เกินครึ่ง/ปัดเร็ว ลบเลย · reduced-motion: ไม่มีแอนิเมชัน
-// - ซ่อนจาก screen reader (ไม่มีบทบาท) · เปิดค้างได้ทีละแถว
+// - ซ่อนจาก screen reader (ไม่มีบทบาท) · เปิดค้างได้ทีละแถว · state เดียวคือ "ค้างเปิดอยู่" (เปลี่ยนตอนปล่อยนิ้วเท่านั้น)
 
-import { useEffect, useRef, useState, type ReactNode, type PointerEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type PointerEvent,
+} from "react";
 import { useTranslations } from "next-intl";
 import { Icon } from "@/components/ui/icon";
 import { cx } from "@/components/ui/cx";
@@ -13,27 +22,91 @@ import { cx } from "@/components/ui/cx";
 export const SWIPE_EDGE_PX = 24;
 const LOCK_PX = 10;
 const HOLD_PX = 72;
+/** ตำแหน่งที่ค้างโชว์ปุ่มลบ (ปุ่มกว้าง 96) */
+const HELD_PX = 96;
+/** ลากได้ไม่เกิน 60% ของความกว้างแถว (UX 15.11) */
+const MAX_FRAC = 0.6;
 const FAST_PX_PER_MS = 0.8;
+/** ปัดเร็วลบเลยได้ต่อเมื่อถึงอย่างน้อยเท่านี้ของความกว้างแถว (กันนิ้วแตะกวาดเร็วๆ ลบโดยไม่ตั้งใจ) */
+const FAST_MIN_FRAC = 0.4;
 const OPEN_EVENT = "fcf-swipe-open";
+const SETTLE = "transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1)";
 
-type Gesture = { x0: number; y0: number; t0: number; locked: boolean; base: number; id: number };
+type Gesture = {
+  x0: number;
+  y0: number;
+  t0: number;
+  locked: boolean;
+  base: number;
+  id: number;
+};
 
-export function SwipeRow({ rowId, onDelete, bg, children }: { rowId: string; onDelete: () => void; bg: string; children: ReactNode }) {
+const reducedMotion = () =>
+  typeof window !== "undefined" &&
+  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+
+export function SwipeRow({
+  rowId,
+  onDelete,
+  bg,
+  children,
+}: {
+  rowId: string;
+  onDelete: () => void;
+  bg: string;
+  children: ReactNode;
+}) {
   const t = useTranslations("log");
   const box = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const back = useRef<HTMLDivElement>(null);
   const g = useRef<Gesture | null>(null);
-  const [offset, setOffset] = useState(0);
-  const [dragging, setDragging] = useState(false);
-  const held = offset <= -HOLD_PX && !dragging;
+  /** ตำแหน่งแถวตอนนี้ (px · ≤ 0) */
+  const off = useRef(0);
+  const target = useRef(0);
+  const frame = useRef(0);
+  const [held, setHeld] = useState(false);
 
-  // เปิดค้างได้ทีละแถว + แตะที่อื่นปิด
+  /** กลับที่เดิมแล้ว: ซ่อนพื้นแดง + ปล่อย overflow (ไม่ตัดวงโฟกัสของปุ่มข้างใน) */
+  const rest = useCallback(() => {
+    if (off.current !== 0) return;
+    if (back.current) back.current.style.visibility = "hidden";
+    if (box.current) box.current.style.overflow = "";
+  }, []);
+
+  /** วางแถวที่ x · settle = เด้งเข้าที่แบบมี transition */
+  const place = useCallback(
+    (x: number, settle: boolean) => {
+      const r = row.current;
+      const b = back.current;
+      const wrap = box.current;
+      if (!r || !b || !wrap) return;
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+      const animate = settle && !reducedMotion() && x !== off.current;
+      off.current = x;
+      r.style.transition = animate ? SETTLE : "none";
+      r.style.transform = x === 0 ? "" : `translate3d(${x}px, 0, 0)`;
+      if (x !== 0) {
+        b.style.visibility = "visible";
+        wrap.style.overflow = "hidden";
+      } else if (!animate) rest();
+    },
+    [rest],
+  );
+
+  // เปิดค้างได้ทีละแถว + แตะที่อื่นปิด (ฟังเฉพาะตอนค้างเปิด)
   useEffect(() => {
-    if (offset === 0) return;
+    if (!held) return;
+    const close = () => {
+      setHeld(false);
+      place(0, true);
+    };
     const onOther = (e: Event) => {
-      if ((e as CustomEvent<string>).detail !== rowId) setOffset(0);
+      if ((e as CustomEvent<string>).detail !== rowId) close();
     };
     const onDown = (e: globalThis.PointerEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOffset(0);
+      if (!box.current?.contains(e.target as Node)) close();
     };
     window.addEventListener(OPEN_EVENT, onOther);
     document.addEventListener("pointerdown", onDown, true);
@@ -41,13 +114,26 @@ export function SwipeRow({ rowId, onDelete, bg, children }: { rowId: string; onD
       window.removeEventListener(OPEN_EVENT, onOther);
       document.removeEventListener("pointerdown", onDown, true);
     };
-  }, [offset, rowId]);
+  }, [held, rowId, place]);
+
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   function down(e: PointerEvent<HTMLDivElement>) {
     if (e.pointerType === "mouse" || !e.isPrimary) return;
     if (e.clientX < SWIPE_EDGE_PX) return;
-    if (box.current?.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement) return;
-    g.current = { x0: e.clientX, y0: e.clientY, t0: e.timeStamp, locked: false, base: held ? -HOLD_PX : 0, id: e.pointerId };
+    if (
+      box.current?.contains(document.activeElement) &&
+      document.activeElement instanceof HTMLInputElement
+    )
+      return;
+    g.current = {
+      x0: e.clientX,
+      y0: e.clientY,
+      t0: e.timeStamp,
+      locked: false,
+      base: off.current,
+      id: e.pointerId,
+    };
   }
 
   function move(e: PointerEvent<HTMLDivElement>) {
@@ -62,61 +148,88 @@ export function SwipeRow({ rowId, onDelete, bg, children }: { rowId: string; onD
       }
       if (Math.abs(dx) > LOCK_PX && Math.abs(dx) > 1.5 * Math.abs(dy)) {
         s.locked = true;
-        setDragging(true);
         e.currentTarget.setPointerCapture?.(e.pointerId);
+        // เริ่มลาก: เอา transition ออก แสดงพื้นแดง (ไม่ผ่าน React)
+        if (row.current) row.current.style.transition = "none";
+        if (back.current) back.current.style.visibility = "visible";
+        if (box.current) box.current.style.overflow = "hidden";
       } else return;
     }
     const width = box.current?.offsetWidth ?? 320;
-    setOffset(Math.max(-width, Math.min(0, s.base + dx)));
+    target.current = Math.max(-width * MAX_FRAC, Math.min(0, s.base + dx));
+    if (frame.current === 0) {
+      frame.current = requestAnimationFrame(() => {
+        frame.current = 0;
+        off.current = target.current;
+        if (row.current)
+          row.current.style.transform = `translate3d(${target.current}px, 0, 0)`;
+      });
+    }
   }
 
   function up(e: PointerEvent<HTMLDivElement>) {
     const s = g.current;
     g.current = null;
     if (!s || !s.locked) return;
-    setDragging(false);
     const width = box.current?.offsetWidth ?? 320;
     const dx = e.clientX - s.x0;
     const v = Math.abs(dx) / Math.max(1, e.timeStamp - s.t0);
-    const final = Math.max(-width, Math.min(0, s.base + dx));
-    if (final <= -width / 2 || (final <= -HOLD_PX && v > FAST_PX_PER_MS && dx < 0)) {
-      setOffset(0);
+    const final = Math.max(-width * MAX_FRAC, Math.min(0, s.base + dx));
+    if (
+      final <= -width / 2 ||
+      (final <= -width * FAST_MIN_FRAC && v > FAST_PX_PER_MS && dx < 0)
+    ) {
+      place(0, false);
+      setHeld(false);
       onDelete();
     } else if (final <= -HOLD_PX) {
-      setOffset(-HOLD_PX);
+      place(-HELD_PX, true);
+      setHeld(true);
       window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: rowId }));
-    } else setOffset(0);
+    } else {
+      place(0, true);
+      setHeld(false);
+    }
   }
 
   return (
-    <div ref={box} className={cx("relative", offset !== 0 && "overflow-hidden")}>
-      {offset !== 0 ? (
-        <div aria-hidden="true" className="absolute inset-y-0 right-0 flex w-full items-center justify-end rounded-hand bg-warn">
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={() => {
-              setOffset(0);
-              onDelete();
-            }}
-            className="flex h-full w-18 cursor-pointer flex-col items-center justify-center gap-0.5 text-caption font-semibold text-paper"
-          >
-            <Icon name="trash" size={18} strokeWidth={2.4} />
-            {t("swipe.delete")}
-          </button>
-        </div>
-      ) : null}
+    <div ref={box} data-swipe-row className="relative -mx-1.5 rounded-blob">
+      {/* พื้นแดงด้านหลัง: มุมมนเท่าแถว (เต็มมน) ปลายขวามนรับกับ ✓ วงกลม · ซ่อนจนกว่าจะลาก */}
       <div
+        ref={back}
+        aria-hidden="true"
+        data-swipe-back
+        style={{ visibility: "hidden" }}
+        className="absolute inset-y-0 right-0 left-3 flex items-center justify-end rounded-blob bg-warn"
+      >
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={() => {
+            place(0, false);
+            setHeld(false);
+            onDelete();
+          }}
+          className="flex h-full w-24 cursor-pointer flex-col items-center justify-center gap-0.5 text-caption font-semibold text-paper"
+        >
+          <Icon name="trash" size={18} strokeWidth={2.4} />
+          {t("swipe.delete")}
+        </button>
+      </div>
+      <div
+        ref={row}
+        data-swipe-front
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
         onPointerCancel={() => {
           g.current = null;
-          setDragging(false);
-          setOffset(0);
+          setHeld(false);
+          place(0, true);
         }}
-        style={{ transform: offset === 0 ? undefined : `translateX(${offset}px)`, touchAction: "pan-y" }}
-        className={cx("relative rounded-hand", bg, !dragging && "transition-transform duration-150 motion-reduce:transition-none")}
+        onTransitionEnd={rest}
+        style={{ touchAction: "pan-y" }}
+        className={cx("relative rounded-blob will-change-transform", bg)}
       >
         {children}
       </div>

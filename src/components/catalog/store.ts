@@ -25,7 +25,7 @@ export function useCatalogStore(need: { catalog: boolean; bootstrap: boolean }, 
   useEffect(() => {
     if (!view.ready || !online) return;
     // ดึงข้อมูลจากภายนอกตอนเปิดหน้า/กลับมาออนไลน์ — setState เกิดหลังคำตอบ ไม่ใช่ตอน render
-    if (need.bootstrap && !hasSnapshot) void refreshSnapshot().then((ok) => ok || setFailed((f) => ({ ...f, bootstrap: true })));
+    if (need.bootstrap && !hasSnapshot) void refreshSnapshot(tries > 0 ? { fresh: true } : undefined).then((ok) => ok || setFailed((f) => ({ ...f, bootstrap: true })));
     if (need.catalog && !hasCatalog) void refreshCatalog().then((ok) => ok || setFailed((f) => ({ ...f, catalog: true })));
   }, [view.ready, online, need.bootstrap, need.catalog, hasSnapshot, hasCatalog, tries]);
 

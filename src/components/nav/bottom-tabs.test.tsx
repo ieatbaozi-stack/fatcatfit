@@ -65,6 +65,6 @@ describe("BottomTabs", () => {
     linkPending.value = true;
     const { container } = renderWithIntl(<BottomTabs />);
     expect(screen.queryByRole("status")).toBeNull();
-    expect(container.querySelector(".fcf-dot")).toBeNull();
+    expect(container.querySelector("[data-loading-cat]")).toBeNull();
   });
 });
