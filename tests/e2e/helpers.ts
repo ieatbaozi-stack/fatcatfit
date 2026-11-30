@@ -141,3 +141,13 @@ export async function waitForAuthReady(page: Page) {
 
 /** หน้าที่มีแถบล่าง (กลุ่ม (app) ตาม ADR 0006) — /styleguide, 404 อยู่นอกกลุ่ม ไม่มีแถบล่างแล้ว */
 export const APP_PAGES = ["/", "/history", "/progress", "/me"] as const;
+
+/**
+ * CR6.2 P1: หน้าแอปรอข้อมูลด้วยหน้ารอโหลด (แมว) ทับจอ · #main เป็น inert จนพร้อม · แสดงแล้วค้าง ≥ 400 ms
+ * เทสต์ที่อ่านสถานะครั้งเดียว (นับแมว · ไล่ Tab · fill) ต้องรอให้พร้อมก่อน
+ */
+export async function waitAppReady(page: Page) {
+  await expect(page.locator("[data-loading-screen]")).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.locator("#main")).not.toHaveAttribute("inert", "");
+  await expect(page.locator("[data-app-header] [data-loading-cat]")).toHaveCount(0);
+}

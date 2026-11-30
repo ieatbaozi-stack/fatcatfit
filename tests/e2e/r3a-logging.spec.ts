@@ -142,6 +142,8 @@ async function pickBySearch(page: Page, term: string, name: RegExp) {
   await dialog.getByRole("searchbox").or(dialog.getByRole("textbox")).first().fill(term);
   await dialog.getByRole("button", { name }).first().click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  // การ์ดของท่าที่เพิ่งเลือกวาดแล้ว (ตัวช่วยที่ใช้ .last() จะได้ไม่ชี้การ์ดก่อนหน้า)
+  await expect(page.getByRole("region", { name }).last()).toBeVisible();
 }
 
 /** ติดตั้ง SW + เก็บหน้าครบก่อนตัดเน็ต */

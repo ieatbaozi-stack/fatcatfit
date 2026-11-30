@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { collectErrors, expectNoHorizontalOverflow, msg, PAGES, TABS, TOKENS } from "./helpers";
+import { collectErrors, expectNoHorizontalOverflow, msg, PAGES, TABS, TOKENS, waitAppReady } from "./helpers";
 
 // Smoke test ของ R0 (contract: แถว qa-test + เกณฑ์ข้อ 15)
 // เปิดแอป · สลับ 4 แท็บ · สลับโหมด (จำหลัง reload) · สลับภาษา (จำหลัง reload)
@@ -8,12 +8,6 @@ import { collectErrors, expectNoHorizontalOverflow, msg, PAGES, TABS, TOKENS } f
 
 const bodyBg = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 const nav = (page: Page) => page.getByRole("navigation", { name: msg("th", "nav.label") });
-
-/** CR6.2 P1: ระหว่างรอข้อมูล หน้ารอโหลดทับจอและ #main เป็น inert (Tab ไม่ถึงโดยตั้งใจ) → รอให้พร้อมก่อนไล่ Tab */
-async function waitAppReady(page: Page) {
-  await expect(page.locator("[data-loading-screen]")).toHaveCount(0, { timeout: 15_000 });
-  await expect(page.locator("#main")).not.toHaveAttribute("inert", "");
-}
 
 test.describe("smoke", () => {
   test("เปิดแอปแล้วสลับครบ 4 แท็บ โดยไม่มี error และไม่ล้นจอ", async ({ page }) => {
