@@ -11,6 +11,8 @@
 - ถัดไป: **CR6.2 (`v0.8.2`)** **ตรวจแล้ว รอ merge** บน branch `cr6-2-log-polish` (boss อนุมัติ 2026-11-30 · contract [CR6_2_LOG_POLISH_CONTRACT.md](../CR6_2_LOG_POLISH_CONTRACT.md)) · ห้ามแตะเพิ่ม: `src/components/ui/{loading-dots,button}.tsx` กล่องยืนยันใน `src/components/ui/` `src/components/auth/otp-panel.tsx` → **R3b (`v0.9.0`)** แท็บประวัติ + แก้ย้อนหลัง + ตั้งค่าหน่วย/เวลาพัก (ยังไม่มี contract) → **R4 (`v0.10.0`)** เทมเพลต + ร่างกาย → **R5 (`v0.11.0`)** ความคืบหน้า → **R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
 - Thin wrappers ของ Antigravity subagents อยู่ที่ `.agents/agents/*.md` และตาราง routing อยู่ที่ [.agents/MODEL_ROUTING.md](../.agents/MODEL_ROUTING.md)
 
+- **กำลังทำ (Lead): CR6.3 กันลบเซ็ตพลาด + คำ + การเคลื่อนไหว (`v0.8.3`)** branch `cr6-3-log-safety` · contract [CR6_3_LOG_SAFETY_MOTION_CONTRACT.md](../CR6_3_LOG_SAFETY_MOTION_CONTRACT.md) · ห้ามแตะ: `src/components/{log,ui,nav}/**` `src/app/(app)/**` `src/app/layout.tsx` `messages/{th,en}.json` `tests/e2e/**` จนกว่า PR ของ CR6.3 merge
+
 ## งานที่ทำใน Antigravity ได้
 
 - แก้บั๊กเล็กที่ทำซ้ำได้ชัด ในหน้าจอที่ **merge เข้า main แล้ว** (welcome/สมัคร/OTP, หน้าฉัน, ออกโค้ดเชิญ, คลังท่า, สถานที่, เครดิต, หน้าจด `/log` (v0.8.1))
