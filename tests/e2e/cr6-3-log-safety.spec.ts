@@ -713,3 +713,192 @@ test.describe("CR6.3 หน้าตา 360 px Light/Dark TH/EN (เกณฑ์
     }
   }
 });
+
+// =====================================================================================================
+test.describe("CR6.3 QA รอบ 1 B2: ออกจากระบบ/ลบบัญชี/หน้ายินยอม ต้องเตือนของที่ยังไม่ส่ง แม้แตะทันทีตอนเครื่องช้า", () => {
+  test.beforeEach(({}, info) => test.skip(info.project.name !== "mobile", "จอมือถือ"));
+
+  const outboxLen = async (page: Page, userId: string) => ((await idbKv(page, userId, "outbox")) as unknown[] | null)?.length ?? 0;
+  const dbExists = (page: Page, userId: string) => page.evaluate(async (n) => (await indexedDB.databases()).some((d) => d.name === n), `fcf:v1:${userId}`);
+
+  /** มีของค้างในเครื่อง 1 รายการ (สถานที่ใหม่ · ส่งไม่ได้เพราะ push ถูกตัด) */
+  async function withUnsent(page: Page, baseURL: string, l: L) {
+    const { u, id } = await asUser(page, baseURL, l);
+    await ensurePlace(u);
+    await page.goto("/");
+    await waitForAuthReady(page);
+    await waitLocalReady(page, id);
+    await page.route("**/api/sync/push", (r) => r.abort("connectionreset"));
+    await page.goto("/me/places");
+    await page.getByRole("button", { name: `+ ${msg(l, "places.add")}` }).click();
+    await page.getByRole("dialog").getByLabel(msg(l, "places.name")).fill(`QA ${randomUUID().slice(0, 4)}`);
+    await page.getByRole("dialog").getByRole("button", { name: msg(l, "places.addButton"), exact: true }).click();
+    await expect.poll(() => outboxLen(page, id)).toBe(1);
+    return { u, id };
+  }
+
+  /** หัวแผ่นเตือน "1 รายการยังไม่ส่ง" (ICU plural · th ไม่มี plural) */
+  const icuOne = (raw: string) => raw.replace(/\{count, plural, one \{([^}]*)\} other \{[^}]*\}\}/, (_m, one: string) => one.replace("#", "1")).replace("{count}", "1");
+  const queueTitle = (l: L) => icuOne(msg(l, "account.signOutQueue.title"));
+
+  test("ออกจากระบบทันทีหลังเปิด /me (CPU ×6 · goto แบบ commit) ×4 รอบ: ขึ้นแผ่นเตือน 1 รายการทุกครั้ง · ยกเลิก = ไม่ลบอะไร ยังล็อกอิน", async ({ page, baseURL }) => {
+    const l: L = "en";
+    const { id } = await withUnsent(page, baseURL!, l);
+    const cdp = await page.context().newCDPSession(page);
+    for (let i = 0; i < 4; i++) {
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+      await page.goto("/me", { waitUntil: "commit" });
+      await page.getByRole("button", { name: msg(l, "account.signOut"), exact: true }).click();
+      const sheet = page.getByRole("dialog");
+      await expect(sheet, `รอบ ${i + 1}`).toBeVisible({ timeout: 20_000 });
+      await expect(sheet.getByRole("heading"), `รอบ ${i + 1}: แผ่นเตือน ไม่ใช่แผ่นยืนยันธรรมดา`).toHaveText(queueTitle(l));
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+      await sheet.getByRole("button", { name: msg(l, "account.signOutQueue.cancel"), exact: true }).click();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(page).toHaveURL(/\/me$/);
+      expect(await dbExists(page, id), "ฐานในเครื่องยังอยู่").toBe(true);
+      await expect.poll(() => outboxLen(page, id), { message: "ของค้างยังอยู่" }).toBe(1);
+    }
+    await cdp.detach();
+  });
+
+  test("ลบบัญชีทันทีหลังเปิด /me (CPU ×6): ปุ่มลบกดได้ก็ต่อเมื่อเห็นจำนวนที่ยังไม่ส่ง · ยกเลิก = ไม่ลบอะไร", async ({ page, baseURL }) => {
+    const l: L = "en";
+    const { u, id } = await withUnsent(page, baseURL!, l);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+    await page.goto("/me", { waitUntil: "commit" });
+    await page.getByRole("button", { name: new RegExp(esc(msg(l, "account.delete"))) }).click();
+    const dlg = page.getByRole("dialog");
+    await dlg.getByText(msg(l, "account.deleteScreen.understand")).click();
+    const confirm = dlg.getByRole("button", { name: msg(l, "account.deleteScreen.confirm") });
+    const raw = msg(l, "account.deleteScreen.pending");
+    const pendingText = raw.replace(/\{count, plural, one \{([^}]*)\} other \{[^}]*\}\}/, (_m, one: string) => one.replace("#", "1"));
+    // ไม่มีจังหวะที่ปุ่มลบกดได้แต่ยังไม่เห็นจำนวน
+    const states: string[] = [];
+    for (let i = 0; i < 60; i++) {
+      const en = await confirm.isEnabled();
+      const seen = await dlg.getByText(pendingText).count();
+      states.push(`${en ? "E" : "d"}${seen ? "P" : "-"}`);
+      if (en) break;
+      await page.waitForTimeout(100);
+    }
+    expect(states.filter((s) => s === "E-"), `ปุ่มกดได้ก่อนเห็นจำนวน ${states.join(",")}`).toEqual([]);
+    await expect(confirm).toBeEnabled({ timeout: 20_000 });
+    await expect(dlg.getByText(pendingText)).toBeVisible();
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+    await dlg.getByRole("button", { name: msg(l, "account.deleteScreen.cancel"), exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await dbExists(page, id)).toBe(true);
+    expect(await outboxLen(page, id)).toBe(1);
+    expect((await sql<{ n: number }>('select count(*)::int n from "user" where id=$1', [id]))[0].n, "บัญชียังอยู่").toBe(1);
+    void u;
+    await cdp.detach();
+  });
+
+  test("หน้ายินยอมใหม่ (ประกาศเปลี่ยน) + มีของค้าง: ออกจากระบบ/ลบบัญชี ขึ้นแผ่นเตือนก่อน · ยกเลิก = ไม่ลบอะไร · ไม่ส่งคำขอออก/ลบ", async ({ page, baseURL }) => {
+    const l: L = "th";
+    const { id } = await withUnsent(page, baseURL!, l);
+    await sql("update consent_record set notice_version = '2000-01-01' where user_id = $1", [id]);
+    const authCalls: string[] = [];
+    page.on("request", (r) => {
+      if (/sign-out|delete-user|\/api\/account/.test(r.url()) && r.method() !== "GET") authCalls.push(r.url());
+    });
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/consent$/, { timeout: 15_000 });
+    await page.getByRole("button", { name: msg(l, "consent.decline") }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(msg(l, "consent.existing.title"));
+    // ออกจากระบบ (คงข้อมูล)
+    await page.getByRole("button", { name: msg(l, "consent.existing.signOut") }).click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet.getByRole("heading")).toHaveText(queueTitle(l));
+    await expect(sheet.getByRole("button", { name: msg(l, "account.signOutQueue.cancel"), exact: true })).toBeFocused();
+    await sheet.getByRole("button", { name: msg(l, "account.signOutQueue.cancel"), exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // ลบบัญชี
+    await page.getByRole("button", { name: msg(l, "consent.existing.delete") }).click();
+    await page.getByRole("button", { name: msg(l, "consent.existing.confirmDelete") }).click();
+    await expect(page.getByRole("dialog").getByRole("heading")).toHaveText(queueTitle(l));
+    await shot(page, `${l}-consent-delete-warn`);
+    await page.getByRole("dialog").getByRole("button", { name: msg(l, "account.signOutQueue.cancel"), exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/consent$/);
+    expect(await dbExists(page, id)).toBe(true);
+    expect(await outboxLen(page, id)).toBe(1);
+    expect(authCalls, "ไม่มีคำขอออก/ลบ").toEqual([]);
+    expect((await sql<{ n: number }>('select count(*)::int n from "user" where id=$1', [id]))[0].n).toBe(1);
+  });
+});
+
+// =====================================================================================================
+test.describe("CR6.3 QA รอบ 1: หน้าหลักโหลดครั้งแรก layout-shift = 0", () => {
+  test.beforeEach(({}, info) => test.skip(info.project.name !== "mobile", "จอมือถือ"));
+
+  for (const delay of [0, 800] as const) {
+    test(`ผู้ใช้ใหม่ bootstrap ${delay ? "ช้า (เห็นแมว)" : "ปกติ"}: ไม่มี layout-shift บนหน้าหลักตั้งแต่เปิดจนพร้อม`, async ({ page, baseURL }) => {
+      const l: L = "en";
+      const { u } = await asUser(page, baseURL!, l);
+      await ensurePlace(u);
+      await page.addInitScript(() => {
+        const w = window as unknown as { __ls: string[] };
+        w.__ls = [];
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries() as unknown as { value: number; sources?: { node?: Node | null }[] }[]) {
+            w.__ls.push(`${e.value.toFixed(4)} ${(e.sources ?? []).map((s) => (s.node instanceof Element ? `${s.node.tagName}.${String(s.node.className).slice(0, 50)}` : "")).join("|")}`);
+          }
+        }).observe({ type: "layout-shift", buffered: true });
+      });
+      if (delay) {
+        await page.route("**/api/bootstrap", async (route) => {
+          await new Promise((r) => setTimeout(r, delay));
+          await route.continue();
+        });
+      }
+      await page.goto("/");
+      await waitAppReady(page);
+      await expect(page.getByRole("button", { name: msg(l, "log.start"), exact: true })).toBeEnabled();
+      await page.waitForTimeout(800);
+      expect(await page.evaluate(() => (window as unknown as { __ls: string[] }).__ls), "layout-shift").toEqual([]);
+    });
+  }
+});
+
+// =====================================================================================================
+test.describe("CR6.3 B2 (security): โทรศัพท์ใช้ร่วมกัน — หน้ายินยอมของอีกบัญชีต้องนับ/ลบเฉพาะฐานของตัวเอง", () => {
+  test.beforeEach(({}, info) => test.skip(info.project.name !== "mobile", "จอมือถือ"));
+
+  const outboxOf = async (page: Page, userId: string) => ((await idbKv(page, userId, "outbox")) as unknown[] | null)?.length ?? 0;
+  const dbNames = (page: Page) => page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name ?? ""));
+
+  test("A มีของค้าง (fcf:offline-user = A) → B ล็อกอินเครื่องเดียวกันแล้วติดหน้ายินยอม: ออกจากระบบไม่ขึ้นเตือน (ของ B ว่าง) และฐานของ A ไม่ถูกลบ", async ({ page, baseURL }) => {
+    const l: L = "en";
+    // A: มีสถานที่ค้างส่ง 1
+    const { id: idA } = await asUser(page, baseURL!, l);
+    await page.goto("/");
+    await waitForAuthReady(page);
+    await waitLocalReady(page, idA);
+    await page.route("**/api/sync/push", (r) => r.abort("connectionreset"));
+    await page.goto("/me/places");
+    await page.getByRole("button", { name: `+ ${msg(l, "places.add")}` }).click();
+    await page.getByRole("dialog").getByLabel(msg(l, "places.name")).fill(`QA A ${randomUUID().slice(0, 4)}`);
+    await page.getByRole("dialog").getByRole("button", { name: msg(l, "places.addButton"), exact: true }).click();
+    await expect.poll(() => outboxOf(page, idA)).toBe(1);
+    expect(await page.evaluate(() => localStorage.getItem("fcf:offline-user"))).toBe(idA);
+    // B: เครื่องเดียวกัน (cookie เปลี่ยน · ฐาน/ localStorage ของ A ยังอยู่) · ประกาศเปลี่ยน → หน้ายินยอม
+    await page.context().clearCookies();
+    const uB = await signUp(baseURL!, { locale: l });
+    const idB = (await userIdOf(uB.email))!;
+    await sql("update consent_record set notice_version = '2000-01-01' where user_id = $1", [idB]);
+    await setLocale(page.context(), baseURL!, l);
+    await applySession(page.context(), uB);
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/consent$/, { timeout: 15_000 });
+    await page.getByRole("button", { name: msg(l, "consent.decline") }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(msg(l, "consent.existing.title"));
+    await page.getByRole("button", { name: msg(l, "consent.existing.signOut") }).click();
+    // ของค้างเป็นของ A ไม่ใช่ของ B → ไม่ขึ้นแผ่นเตือน · ออกจากระบบไปเลย
+    await expect(page).toHaveURL(/\/welcome/, { timeout: 15_000 });
+    expect(await dbNames(page), "ฐานของ A ยังอยู่").toContain(`fcf:v1:${idA}`);
+    expect(await outboxOf(page, idA), "ของค้างของ A ยังอยู่").toBe(1);
+  });
+});
