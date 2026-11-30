@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { CDPSession, Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { expectNoHorizontalOverflow, msg, presetTheme, setLocale, TOKENS, waitForAuthReady, waitForCachedPages, waitForServiceWorker } from "./helpers";
+import { expectNoHorizontalOverflow, msg, presetTheme, setLocale, TOKENS, waitForAuthReady, waitForCachedPages, waitForServiceWorker, waitPageEnter } from "./helpers";
 import { applySession, signUp, sql, userIdOf, type TestUser } from "./support/auth";
 import { audit, contrast } from "./support/design-audit";
 import { cell, cellText, enterValue, hidePad, pad, padKey, skipRest, startSession, tickAt, tickN, untick } from "./support/log-pad";
@@ -787,6 +787,7 @@ test.describe("CR6.1 ส่วนหัวมาตรฐาน (เกณฑ์
       await page.goto(p);
       await waitForAuthReady(page);
       await page.evaluate(() => document.fonts.ready);
+      await waitPageEnter(page); // CR6.3 Q6: h1 เลื่อนขึ้น 6 px ตอนเข้าหน้า → วัดหลังจบ
       const bar = page.locator("[data-app-header]");
       await expect(bar, p).toHaveCount(1);
       const name = bar.getByText(/fat cat fit/i);

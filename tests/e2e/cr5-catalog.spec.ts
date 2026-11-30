@@ -344,7 +344,7 @@ test.describe("CR5 เกณฑ์ 6 · Auto-Swap ท่าทดแทน (อ�
     await enter(page, l, "weight", "80");
     await enter(page, l, "reps", "10");
     await tick(page, l, 1).click();
-    await expect(page.getByRole("button", { name: msg(l, "log.tick").replace("{n}", "1"), pressed: true })).toBeVisible();
+    await expect(tick(page, l, 1).and(page.locator("[aria-pressed=true]"))).toBeVisible();
 
     await menuOf("Hack Squat \\(Machine\\)|แฮคสควอท \\(เครื่อง\\)").click();
     const menu2 = page.getByRole("dialog");

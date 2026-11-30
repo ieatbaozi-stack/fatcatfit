@@ -506,9 +506,12 @@ test.describe("CR6 แก้แถวที่ติ๊ก · ประเภท
     await pickKind(1, new RegExp(`^1 ${esc(msg(l, "log.setType.normal"))}`));
     await expect.poll(() => labels(sec)).toEqual(["1", "2", "3", "D", "F"]);
 
-    // ปัดซ้ายเกินครึ่งแถว (ช้า) = ลบเลย + toast เลิกทำ
+    // ปัดซ้ายยาว (ช้า) → CR6.3 Q2: ค้างโชว์ปุ่ม ลบ ไม่ลบเอง → แตะ ลบ = ลบ + toast เลิกทำ
     const rows = sec.locator("[data-set-wrap]");
     await swipeLeft(page, rows.nth(2), 200, 30);
+    await page.waitForTimeout(300);
+    await expect(rows).toHaveCount(5);
+    await rows.nth(2).getByText(msg(l, "log.swipe.delete"), { exact: true }).click();
     await expect(rows).toHaveCount(4);
     await expect.poll(() => labels(sec)).toEqual(["1", "2", "D", "F"]);
     await expect(page.getByRole("status").filter({ hasText: msg(l, "log.setDeleted") })).toBeVisible();
@@ -528,7 +531,12 @@ test.describe("CR6 แก้แถวที่ติ๊ก · ประเภท
     await page.getByRole("status").filter({ hasText: msg(l, "log.setDeleted") }).getByRole("button").click();
     await expect(rows).toHaveCount(3);
 
-    // ลบเซ็ตที่ติ๊กแล้วจากเมนู → หายจากเซิร์ฟเวอร์
+    // เซ็ตที่ทำแล้ว (CR6.3): เมนูไม่มีลบ บอกให้ถอนก่อน → ถอน (เซ็ตที่ทำล่าสุด) แล้วลบจากเมนู → หายจากเซิร์ฟเวอร์
+    await badge(sec).nth(1).click();
+    await expect(page.getByRole("menu").getByRole("menuitem", { name: msg(l, "log.deleteSet") })).toHaveCount(0);
+    await expect(page.getByRole("menu")).toContainText(msg(l, "log.swipe.doneBlocked"));
+    await page.keyboard.press("Escape");
+    await untick(page, l, rows.nth(1).locator("button[aria-pressed]"));
     await badge(sec).nth(1).click();
     await page.getByRole("menuitem", { name: msg(l, "log.deleteSet") }).click();
     await expect.poll(async () => (await serverSets(id)).length, { timeout: 20_000 }).toBe(1);
@@ -605,7 +613,7 @@ test.describe("CR6 จบแบบ Auto-Discard (เกณฑ์ 9)", () => {
     await finishAndConfirm(page, l);
     await expect(page.getByText(msg(l, "log.summary.title"))).toBeVisible();
     await expect.poll(async () => (await sql<{ n: number }>("select count(*)::int n from workout_session where user_id=$1 and ended_at is not null", [id]))[0].n, { timeout: 20_000 }).toBe(1);
-    expect((await serverSets(id)).length).toBe(3);
+    await expect.poll(async () => (await serverSets(id)).length, { timeout: 20_000 }).toBe(3);
     expect((await serverSets(id)).every((s) => s.ex === bench.id)).toBe(true);
   });
 
@@ -816,9 +824,10 @@ test.describe("CR6 ออฟไลน์ (เกณฑ์ 11)", () => {
     await sec.getByRole("button", { name: msg(l, "log.note.add") }).click();
     await sec.getByRole("textbox", { name: msg(l, "log.note.label") }).fill("Bench notch 4");
     await sec.getByRole("textbox", { name: msg(l, "log.note.label") }).blur();
-    // ปัดลบแถวที่ยังไม่ติ๊ก (แถวสุดท้าย)
+    // ปัดลบแถวที่ยังไม่ทำ (แถวสุดท้าย) · CR6.3 Q2: ปัดแล้วต้องแตะ ลบ
     const rows = sec.locator("[data-set-wrap]");
     await swipeLeft(page, rows.nth(3), 200, 30);
+    await rows.nth(3).getByText(msg(l, "log.swipe.delete"), { exact: true }).click();
     await expect(rows).toHaveCount(3);
     await finishAndConfirm(page, l); // CR6.2 P7: จบต้องยืนยันทุกครั้ง
     await expect(page.getByText(msg(l, "log.summary.title"))).toBeVisible();

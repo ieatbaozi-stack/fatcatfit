@@ -151,3 +151,8 @@ export async function waitAppReady(page: Page) {
   await expect(page.locator("#main")).not.toHaveAttribute("inert", "");
   await expect(page.locator("[data-app-header] [data-loading-cat]")).toHaveCount(0);
 }
+
+/** CR6.3 Q6: เนื้อหาหน้าใหม่จางเข้า + เลื่อนขึ้น 6 px ใน 200 ms → วัดตำแหน่ง/ขนาดหลังแอนิเมชันเข้าหน้าจบ (แมวขยับไม่นับ) */
+export async function waitPageEnter(page: Page) {
+  await page.waitForFunction(() => document.getAnimations().filter((a) => (a as CSSAnimation).animationName === "fcf-page-in").every((a) => a.playState !== "running"));
+}
