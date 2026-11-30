@@ -18,6 +18,8 @@ export function NoteRow({ note, onSave }: { note: string | null; onSave: (text: 
   const area = useRef<HTMLInputElement>(null);
   const timer = useRef<number | null>(null);
   const last = useRef<string | null>(note);
+  const closeTimer = useRef<number | null>(null);
+  const closeNow = useRef(false);
   const save = useRef(onSave);
   useEffect(() => {
     save.current = onSave;
@@ -52,6 +54,7 @@ export function NoteRow({ note, onSave }: { note: string | null; onSave: (text: 
   useEffect(
     () => () => {
       if (timer.current !== null) window.clearTimeout(timer.current);
+      if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
     },
     [],
   );
@@ -91,12 +94,25 @@ export function NoteRow({ note, onSave }: { note: string | null; onSave: (text: 
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
+            closeNow.current = true;
             e.currentTarget.blur();
           }
         }}
         onBlur={() => {
           flush(text);
-          setEditing(false);
+          // แตะช่องตัวเลขแล้วโน้ตหุบ → เนื้อหาเลื่อนก่อน click จึงพลาด · รอให้ click นั้นเสร็จก่อนค่อยหุบ (Enter = หุบทันที)
+          if (closeNow.current) {
+            closeNow.current = false;
+            return setEditing(false);
+          }
+          const done = () => {
+            document.removeEventListener("click", done);
+            if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
+            closeTimer.current = null;
+            setEditing(false);
+          };
+          document.addEventListener("click", done);
+          closeTimer.current = window.setTimeout(done, 700);
         }}
         className="h-11 w-full rounded-hand border border-line bg-paper-2 px-3 text-body text-ink placeholder:text-ink-3"
       />

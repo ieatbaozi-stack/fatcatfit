@@ -222,6 +222,8 @@ function SetRowImpl({
   const headOf = (f: SetField) => t(`field.${fieldKey(f, ex.load_mode)}`);
   const textOf = (n: number | null, f: SetField): string => (n === null ? "" : f === "duration" ? formatClock(n) : formatNumber(n, decimalsOfField(f)));
 
+  // ช่องแคบ 60/52/72 (UX 15.3): ระยะในเหลือ 4 เพื่อให้ค่ายาวสุด (12.5 · 1:30:00 · 100.5) แสดงเต็ม ไม่ถูกตัดเป็น …
+  const compact = track === "distance_duration" || track === "weight_duration" || track === "incline_speed_duration";
   const cell = (f: SetField): ReactNode => {
     if (f === "duration" && running) {
       return (
@@ -257,7 +259,8 @@ function SetRowImpl({
         aria-describedby={bad ? `${set.id}-err` : undefined}
         onClick={() => onPad(ex.id, set.id, f)}
         className={cx(
-          "num grid h-11 w-full min-w-0 cursor-pointer place-items-center rounded-hand border-2 px-1 text-center text-body",
+          "num grid h-11 w-full min-w-0 cursor-pointer place-items-center rounded-hand border-2 text-center text-body",
+          compact ? "px-0" : "px-1",
           // เลือกอยู่ (พื้นไฮไลต์) ใช้ ink-2 ขึ้นไปเพื่อคอนทราสต์ ≥ 4.5:1 · ตัวจางปกติ ink-3
           isGhost || text === "–" ? (on ? "font-normal text-ink-2" : "font-normal text-ink-3") : "font-semibold text-ink",
           // ติ๊กแล้ว: ช่องไม่มีพื้น (อ่านจาก ✓ ส้ม + ค่าหนา) · ยังไม่ติ๊ก: พื้น surface-2 · กำลังแก้: ขอบ ink 2px พื้น surface-3
@@ -265,7 +268,7 @@ function SetRowImpl({
           on ? "border-ink" : bad ? "border-warn" : "border-transparent",
         )}
       >
-        <span className={cx("block w-full min-w-0 truncate rounded-box px-2 text-left", on && pad.fresh && "bg-surface-2")}>{text === "" ? "\u00a0" : text}</span>
+        <span className={cx("block w-full min-w-0 truncate rounded-box text-left", compact ? "px-1" : "px-2", on && pad.fresh && "bg-surface-2")}>{text === "" ? "\u00a0" : text}</span>
       </button>
     );
   };

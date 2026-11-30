@@ -24,7 +24,11 @@ const LOCK_PX = 10;
 const HOLD_PX = 72;
 /** ตำแหน่งที่ค้างโชว์ปุ่มลบ (ปุ่มกว้าง 96) */
 const HELD_PX = 96;
+/** ลากได้ไม่เกิน 60% ของความกว้างแถว (UX 15.11) */
+const MAX_FRAC = 0.6;
 const FAST_PX_PER_MS = 0.8;
+/** ปัดเร็วลบเลยได้ต่อเมื่อถึงอย่างน้อยเท่านี้ของความกว้างแถว (กันนิ้วแตะกวาดเร็วๆ ลบโดยไม่ตั้งใจ) */
+const FAST_MIN_FRAC = 0.4;
 const OPEN_EVENT = "fcf-swipe-open";
 const SETTLE = "transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1)";
 
@@ -152,7 +156,7 @@ export function SwipeRow({
       } else return;
     }
     const width = box.current?.offsetWidth ?? 320;
-    target.current = Math.max(-width, Math.min(0, s.base + dx));
+    target.current = Math.max(-width * MAX_FRAC, Math.min(0, s.base + dx));
     if (frame.current === 0) {
       frame.current = requestAnimationFrame(() => {
         frame.current = 0;
@@ -170,10 +174,10 @@ export function SwipeRow({
     const width = box.current?.offsetWidth ?? 320;
     const dx = e.clientX - s.x0;
     const v = Math.abs(dx) / Math.max(1, e.timeStamp - s.t0);
-    const final = Math.max(-width, Math.min(0, s.base + dx));
+    const final = Math.max(-width * MAX_FRAC, Math.min(0, s.base + dx));
     if (
       final <= -width / 2 ||
-      (final <= -HOLD_PX && v > FAST_PX_PER_MS && dx < 0)
+      (final <= -width * FAST_MIN_FRAC && v > FAST_PX_PER_MS && dx < 0)
     ) {
       place(0, false);
       setHeld(false);
@@ -196,7 +200,7 @@ export function SwipeRow({
         aria-hidden="true"
         data-swipe-back
         style={{ visibility: "hidden" }}
-        className="absolute inset-0 flex items-center justify-end rounded-blob bg-warn"
+        className="absolute inset-y-0 right-0 left-3 flex items-center justify-end rounded-blob bg-warn"
       >
         <button
           type="button"

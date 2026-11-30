@@ -45,16 +45,16 @@ export function RestBar({ rest, hidden }: { rest: RestTimer; hidden: boolean }) 
             {done ? t("go") : formatClock(restRemainingS(rest, now))}
           </span>
         </p>
-        <TextButton className="bg-surface-2 px-2.5" aria-label={t("minus", { s: REST_STEP_S })} disabled={done} onClick={() => void adjustRestTimer(-REST_STEP_S)}>
+        <TextButton className="bg-surface-2! px-2.5" aria-label={t("minus", { s: REST_STEP_S })} disabled={done} onClick={() => void adjustRestTimer(-REST_STEP_S)}>
           −{REST_STEP_S}
         </TextButton>
-        <TextButton className="bg-surface-2 px-2.5" aria-label={t("plus", { s: REST_STEP_S })} onClick={() => void adjustRestTimer(REST_STEP_S)}>
+        <TextButton className="bg-surface-2! px-2.5" aria-label={t("plus", { s: REST_STEP_S })} onClick={() => void adjustRestTimer(REST_STEP_S)}>
           +{REST_STEP_S}
         </TextButton>
         {/* P12: ข้าม = ปุ่มสีเข้มเด่น + ยืนยันก่อน · พักครบแล้ว "ปิด" ไม่ต้องยืนยัน */}
         <TextButton
           data-rest-skip
-          className="min-h-12 min-w-19 border-ink bg-ink px-3 text-paper"
+          className="min-h-12 min-w-19 border-ink! bg-ink! px-3 text-paper!"
           onClick={() => (done ? void skipRest() : setConfirmSkip(true))}
         >
           {done ? t("dismiss") : t("skip")}
