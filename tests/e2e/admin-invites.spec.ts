@@ -84,9 +84,13 @@ async function openAdminPage(browser: Browser, baseURL: string, admin: TestUser,
   await applySession(context, admin);
   if (opts.share) await mockShare(context, opts.share);
   const page = await context.newPage();
+  // หน้าโหลดรายการโค้ดเองตอนเปิด (GET /api/admin/invites) · ได้ 404 = reload ทั้งหน้า → รอให้คำขอนี้จบก่อนคืนหน้า
+  // ไม่งั้นเทสต์ที่ถอนสิทธิ์ต่อทันทีจะชนกับคำขอแรกของหน้า (CI 2026-11-30: หน้า reload เป็น 404 ก่อน fill)
+  const listed = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/admin/invites" && r.request().method() === "GET", { timeout: 20_000 });
   const res = await page.goto(PAGE);
   expect(res?.status(), "admin opens the admin page").toBe(200);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(A("title", opts.locale));
+  expect((await listed).status(), "รายการโค้ดโหลดแล้ว").toBe(200);
   return { context, page };
 }
 

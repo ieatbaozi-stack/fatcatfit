@@ -5,6 +5,7 @@
 // เทสต์ชุดนี้ไม่ขึ้นกับขนาดจอ จึงรันทั้งสอง project
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
+import { waitAppReady } from "./helpers";
 
 type Locale = "th" | "en";
 type Scheme = "light" | "dark";
@@ -20,6 +21,8 @@ async function open(page: Page, path: string, opts: { locale?: Locale; scheme?: 
   });
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(path, { waitUntil: "load" });
+  // CR6.2: หน้าแอปอาจมีแมวของหน้ารอโหลด/ช่องโหลดในแถบหัวโผล่ชั่วคราว → รอให้หน้าพร้อมก่อนนับแมว
+  if (path !== "/styleguide") await waitAppReady(page);
   return errors;
 }
 
@@ -31,6 +34,8 @@ function visibleLayers(page: Page) {
   return page.evaluate(() =>
     [...document.querySelectorAll("svg[data-pose]")]
       .filter((svg) => svg.querySelector(".fcf-cat-frame"))
+      // แมวสถานะโหลด (หน้ารอโหลด · ช่องโหลดในแถบหัว · ปุ่มกำลังทำงาน) โผล่/หายเองตามเวลา ไม่ใช่แมวของหน้า → ไม่นับ
+      .filter((svg) => !svg.closest("[data-loading-screen], [data-loading-cat]"))
       .map((svg) => {
         const shown = (el: Element) => getComputedStyle(el).visibility === "visible";
         const out: number[] = [];
@@ -115,7 +120,8 @@ for (const path of ["/", "/me", "/styleguide"]) {
       test(`${path} ${scheme} ${locale}: moving cats never stack frames, dark mode is line-only`, async ({ page }) => {
         const errors = await open(page, path, { scheme, locale });
         await expect(page.locator("html")).toHaveAttribute("lang", locale);
-        const moving = await page.locator("svg[data-pose]:has(.fcf-cat-frame)").count();
+        // นับแบบเดียวกับตอนสุ่มตรวจ (ไม่รวมแมวสถานะโหลด)
+        const moving = (await visibleLayers(page)).length;
         expect(moving).toBeGreaterThanOrEqual(path === "/styleguide" ? 5 : 1);
 
         for (const sample of await sampleFrames(page, 800, 60)) {

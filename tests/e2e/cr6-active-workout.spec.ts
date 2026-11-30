@@ -822,11 +822,10 @@ test.describe("CR6 ออฟไลน์ (เกณฑ์ 11)", () => {
     await expect(rows).toHaveCount(3);
     await finishAndConfirm(page, l); // CR6.2 P7: จบต้องยืนยันทุกครั้ง
     await expect(page.getByText(msg(l, "log.summary.title"))).toBeVisible();
-    expect((await outbox(page, id)).length).toBeGreaterThan(0);
+    await expect.poll(async () => (await outbox(page, id)).length).toBeGreaterThan(0);
     // reload ตอนออฟไลน์ก่อนส่ง (ปิดแอปกลางคัน) → คิวยังอยู่
     await page.goto("/");
-    const pending = (await outbox(page, id)).length;
-    expect(pending).toBeGreaterThan(0);
+    await expect.poll(async () => (await outbox(page, id)).length).toBeGreaterThan(0);
 
     await context.setOffline(false);
     await expect.poll(async () => (await outbox(page, id)).length, { timeout: 30_000 }).toBe(0);
