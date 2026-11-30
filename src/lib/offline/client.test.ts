@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   applySessionChange,
   BOOTSTRAP_AFTER_APPLY_MS,
+  BOOTSTRAP_TIMEOUT_MS,
   checkActiveSession,
   closeOffline,
   deleteEntity,
@@ -587,5 +588,134 @@ describe("CR6 H1: ส่งแล้ว (applied/stale) ออกจากคิ
     expect(getLocalView().places).toEqual([]);
     await runBootstrapTimer(h);
     expect(getLocalView().places).toEqual([]);
+  });
+});
+
+describe("bootstrap: timeout + ลองใหม่ (CR6.2 B2)", () => {
+  /** /api/bootstrap ถูกกั้นไว้ (ไม่สน signal = จำลองเน็ตรับคำขอแต่ไม่ตอบ) · release(i) ปล่อยคำตอบที่ถามไว้ตอนคำขอนั้นเริ่ม */
+  function gated(h: ReturnType<typeof setup>) {
+    const calls: { signal?: AbortSignal | null; res: Promise<Response>; release: () => void }[] = [];
+    let gate = false;
+    const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (!gate || !String(url).endsWith("/api/bootstrap")) return h.server.fetch(url, init);
+      const answer = h.server.fetch(url, init); // เนื้อหา ณ ตอนถาม
+      let release: () => void = () => {};
+      const res = new Promise<Response>((r) => (release = () => void answer.then(r)));
+      calls.push({ signal: init?.signal, res, release });
+      return res;
+    }) as typeof globalThis.fetch;
+    return { fetch, calls, on: () => (gate = true) };
+  }
+  const timeoutTimers = (h: ReturnType<typeof setup>) => h.timers.filter((t) => t.ms === BOOTSTRAP_TIMEOUT_MS);
+
+  it("ค้างเกิน BOOTSTRAP_TIMEOUT_MS → false + signal ถูกยกเลิก · เรียกครั้งถัดไปเป็นคำขอใหม่", async () => {
+    const h = setup();
+    const g = gated(h);
+    await initOffline(USER, { ...h.deps, fetch: g.fetch });
+    await settle();
+    g.on();
+    const p = refreshSnapshot();
+    await settle();
+    expect(g.calls).toHaveLength(1);
+    expect(BOOTSTRAP_TIMEOUT_MS).toBe(10_000);
+    const t = timeoutTimers(h);
+    expect(t).toHaveLength(1);
+    t[0].fn();
+    expect(await p).toBe(false);
+    expect(g.calls[0].signal?.aborted).toBe(true);
+    expect(timeoutTimers(h)).toHaveLength(0);
+    // ไม่ติดคำขอเดิมที่ค้าง
+    const p2 = refreshSnapshot();
+    await settle();
+    expect(g.calls).toHaveLength(2);
+    g.calls[1].release();
+    expect(await p2).toBe(true);
+  });
+
+  it("ตอบทันเวลา → ล้าง timer · ไม่มี timer ค้าง", async () => {
+    const h = setup();
+    await initOffline(USER, h.deps);
+    await settle();
+    expect(await refreshSnapshot()).toBe(true);
+    expect(timeoutTimers(h)).toHaveLength(0);
+  });
+
+  it("ไม่ fresh = dedupe คำขอเดิม (พฤติกรรมเดิม)", async () => {
+    const h = setup();
+    const g = gated(h);
+    await initOffline(USER, { ...h.deps, fetch: g.fetch });
+    await settle();
+    g.on();
+    const a = refreshSnapshot();
+    const b = refreshSnapshot();
+    await settle();
+    expect(g.calls).toHaveLength(1);
+    g.calls[0].release();
+    expect(await a).toBe(true);
+    expect(await b).toBe(true);
+  });
+
+  it("fresh ยกเลิกคำขอค้าง แล้วถามใหม่ · คนที่รอคำขอเก่าได้ผลของคำขอใหม่", async () => {
+    const h = setup();
+    const g = gated(h);
+    await initOffline(USER, { ...h.deps, fetch: g.fetch });
+    await settle();
+    g.on();
+    const old = refreshSnapshot();
+    await settle();
+    const retry = refreshSnapshot({ fresh: true });
+    await settle();
+    expect(g.calls).toHaveLength(2);
+    expect(g.calls[0].signal?.aborted).toBe(true);
+    expect(g.calls[1].signal?.aborted).toBe(false);
+    g.calls[1].release();
+    expect(await retry).toBe(true);
+    expect(await old).toBe(true);
+    expect(timeoutTimers(h)).toHaveLength(0);
+  });
+
+  it("กัน race: คำตอบของคำขอเก่าที่มาช้าหลัง fresh ไม่ทับผลใหม่", async () => {
+    const h = setup();
+    const g = gated(h);
+    await initOffline(USER, { ...h.deps, fetch: g.fetch });
+    await settle();
+    g.on();
+    const old = refreshSnapshot(); // ถามตอนยังไม่มียิม
+    await settle();
+    h.server.seed("place", U(30), { name: "ยิมใหม่", map_url: null, archived_at: null });
+    const retry = refreshSnapshot({ fresh: true });
+    await settle();
+    g.calls[1].release();
+    expect(await retry).toBe(true);
+    expect(getLocalView().places.map((x) => x.name)).toEqual(["ยิมใหม่"]);
+    g.calls[0].release(); // คำตอบเก่า (ไม่มียิม) มาช้า
+    await settle();
+    expect(await old).toBe(true);
+    expect(getLocalView().places.map((x) => x.name)).toEqual(["ยิมใหม่"]);
+  });
+
+  it("fresh ตอนไม่มีคำขอค้าง = ถามปกติ · fresh ตอนออฟไลน์ → false ทันที ไม่ค้าง", async () => {
+    const h = setup();
+    await initOffline(USER, h.deps);
+    await settle();
+    const before = h.server.bootstrapCalls;
+    expect(await refreshSnapshot({ fresh: true })).toBe(true);
+    expect(h.server.bootstrapCalls).toBe(before + 1);
+    h.server.next("offline");
+    expect(await refreshSnapshot({ fresh: true })).toBe(false);
+  });
+
+  it("closeOffline ระหว่างค้าง → ยกเลิกคำขอ + ไม่ apply", async () => {
+    const h = setup();
+    const g = gated(h);
+    await initOffline(USER, { ...h.deps, fetch: g.fetch });
+    await settle();
+    g.on();
+    const p = refreshSnapshot();
+    await settle();
+    closeOffline();
+    expect(g.calls[0].signal?.aborted).toBe(true);
+    expect(await p).toBe(false);
+    expect(getLocalView().snapshot).toBeNull();
   });
 });

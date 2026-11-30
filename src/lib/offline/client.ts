@@ -35,6 +35,8 @@ export const WRITE_DEBOUNCE_MS = 1500;
 export const PERIODIC_FLUSH_MS = 60_000;
 export const BOOTSTRAP_AFTER_APPLY_MS = 5000;
 export const BOOTSTRAP_STALE_MS = 5 * 60 * 1000;
+/** /api/bootstrap ไม่ตอบภายในนี้ (ต่อรอบ: ทั้งรอหัวและอ่าน body) → ยกเลิกแล้วคืน false · เท่ากับเวลาหน้ารอโหลดก่อนขึ้น "ลองใหม่" (CR6.2 P1) */
+export const BOOTSTRAP_TIMEOUT_MS = 10_000;
 export const SIGN_OUT_FLUSH_MS = 5000;
 const SENT_KEEP_MS = 90 * 24 * 60 * 60 * 1000;
 
@@ -129,6 +131,10 @@ type Ctx = {
   settled: OutboxOp[];
   bootstrapTimer: unknown;
   bootstrapInflight: Promise<boolean> | null;
+  /** ยกเลิกรอบ bootstrap ที่กำลังถาม (fresh / timeout / ปิด) */
+  bootstrapAbort: AbortController | null;
+  /** เพิ่มทุกครั้งที่เริ่มคำขอชุดใหม่ — ชุดเก่าที่ถูกแทนห้าม apply (กันผลเก่าทับผลใหม่) */
+  bootstrapGen: number;
   cleanup: (() => void)[];
   closed: boolean;
 };
@@ -283,6 +289,8 @@ async function open(userId: string, deps: OfflineDeps, verified: boolean): Promi
     settled: [],
     bootstrapTimer: null,
     bootstrapInflight: null,
+    bootstrapAbort: null,
+    bootstrapGen: 0,
     cleanup: [],
     closed: false,
   };
@@ -401,6 +409,7 @@ export function closeOffline(): void {
   if (!c) return;
   c.closed = true;
   if (c.bootstrapTimer !== null) c.deps.clearTimeout(c.bootstrapTimer);
+  c.bootstrapAbort?.abort();
   for (const f of c.cleanup) f();
   c.engine.stop();
   try {
@@ -624,25 +633,68 @@ function scheduleBootstrap(c: Ctx, ms: number) {
 const isBootstrap = (v: unknown): v is BootstrapResponse =>
   typeof v === "object" && v !== null && Array.isArray((v as BootstrapResponse).places) && Array.isArray((v as BootstrapResponse).my_exercises);
 
-/** ดึง /api/bootstrap แทน snapshot ทั้งก้อน · คำตอบที่ถามก่อน apply ล่าสุดถูกทิ้งแล้วถามใหม่ (≤ 3 รอบ) · คืน true = ได้ของใหม่ */
-export async function refreshSnapshot(): Promise<boolean> {
+class BootstrapAborted extends Error {}
+
+/**
+ * ถาม /api/bootstrap หนึ่งครั้ง (หัว + body) ภายใต้ signal · ยกเลิก/หมดเวลา → BootstrapAborted
+ * แข่งกับ signal เองด้วย ไม่พึ่งว่า fetch จะเคารพ signal (เครือข่ายรับแต่ไม่ตอบต้องจบให้ได้)
+ */
+async function fetchBootstrapOnce(c: Ctx, ac: AbortController): Promise<{ ok: false } | { ok: true; body: unknown }> {
+  const aborted = new Promise<never>((_, reject) => {
+    if (ac.signal.aborted) reject(new BootstrapAborted());
+    ac.signal.addEventListener("abort", () => reject(new BootstrapAborted()), { once: true });
+  });
+  aborted.catch(() => {});
+  const timer = c.deps.setTimeout(() => ac.abort(), BOOTSTRAP_TIMEOUT_MS);
+  try {
+    return await Promise.race([
+      aborted,
+      (async () => {
+        const res = await c.deps.fetch("/api/bootstrap", { credentials: "same-origin", cache: "no-store", signal: ac.signal });
+        if (!res.ok) return { ok: false } as const;
+        return { ok: true, body: (await res.json()) as unknown } as const;
+      })(),
+    ]);
+  } finally {
+    c.deps.clearTimeout(timer);
+  }
+}
+
+export type RefreshSnapshotOptions = {
+  /** true = ยกเลิกคำขอที่ค้างอยู่ (ถ้ามี) แล้วถามใหม่ · ผลของคำขอเก่าถูกทิ้ง · ใช้กับปุ่ม "ลองใหม่" ของหน้ารอโหลด */
+  fresh?: boolean;
+};
+
+/**
+ * ดึง /api/bootstrap แทน snapshot ทั้งก้อน · คำตอบที่ถามก่อน apply ล่าสุดถูกทิ้งแล้วถามใหม่ (≤ 3 รอบ) · คืน true = ได้ของใหม่
+ * ไม่โยน: ล้ม/ออฟไลน์/หมดเวลา BOOTSTRAP_TIMEOUT_MS → false · คำขอที่ถูก fresh แทน → คืนผลของคำขอใหม่
+ * เรียกซ้ำระหว่างค้าง = ได้คำขอเดิม (dedupe) ยกเว้น `{ fresh: true }`
+ */
+export async function refreshSnapshot(opts: RefreshSnapshotOptions = {}): Promise<boolean> {
   const c = ctx;
   if (!c || c.closed || !c.verified || c.engine.getStatus().phase === "auth_required") return false;
-  if (c.bootstrapInflight) return c.bootstrapInflight;
-  c.bootstrapInflight = (async () => {
+  if (c.bootstrapInflight && !opts.fresh) return c.bootstrapInflight;
+  c.bootstrapAbort?.abort();
+  const gen = ++c.bootstrapGen;
+  const current = () => gen === c.bootstrapGen && !c.closed && c.verified;
+  const attempt = async (): Promise<boolean> => {
     for (let i = 0; i < 3; i++) {
+      if (!current()) return false;
       const epoch = c.appliedEpoch;
-      let body: unknown;
+      const ac = new AbortController();
+      c.bootstrapAbort = ac;
+      let r: Awaited<ReturnType<typeof fetchBootstrapOnce>>;
       try {
-        const res = await c.deps.fetch("/api/bootstrap", { credentials: "same-origin", cache: "no-store" });
-        if (!res.ok) return false;
-        body = await res.json();
+        r = await fetchBootstrapOnce(c, ac);
       } catch {
         return false;
+      } finally {
+        if (c.bootstrapAbort === ac) c.bootstrapAbort = null;
       }
+      if (!current() || !r.ok) return false;
+      const body = r.body;
       if (!isBootstrap(body)) return false;
       if (epoch !== c.appliedEpoch) continue;
-      if (c.closed || !c.verified) return false;
       // ถามหลังรายการ settled ทุกตัวถูกส่งแล้ว (epoch ไม่เปลี่ยนระหว่างถาม) → bootstrap นี้รวมผลแล้ว ล้าง settled
       const rec: SnapshotRecord = { data: body, fetched_at: c.deps.now() };
       c.settled = [];
@@ -659,10 +711,15 @@ export async function refreshSnapshot(): Promise<boolean> {
       return true;
     }
     return false;
-  })().finally(() => {
-    c.bootstrapInflight = null;
-  });
-  return c.bootstrapInflight;
+  };
+  // ถูกแทนด้วย fresh → คนที่รอคำขอเก่าได้ผลของคำขอใหม่ (หน้าจอไม่เห็น false จากคำขอที่ถูกยกเลิกเอง)
+  const run: Promise<boolean> = attempt()
+    .then((ok) => (gen !== c.bootstrapGen && !c.closed && c.bootstrapInflight && c.bootstrapInflight !== run ? c.bootstrapInflight : ok))
+    .finally(() => {
+      if (c.bootstrapInflight === run) c.bootstrapInflight = null;
+    });
+  c.bootstrapInflight = run;
+  return run;
 }
 
 /** ดึงคลังท่ากลางเก็บในเครื่อง (ใช้ตอนออฟไลน์) · เรียกเองเมื่อ catalog_version เปลี่ยน */
