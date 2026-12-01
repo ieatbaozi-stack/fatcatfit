@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { useCatalogStore } from "@/components/catalog/store";
 import { activeCount } from "@/components/places/place-logic";
+import { useLocalView } from "@/components/sync/use-offline";
+import { formatClock } from "@/lib/offline/timer";
 import { useOnline } from "@/pwa/use-online";
 
 const ROW = "flex min-h-14 w-full items-center justify-between gap-3 text-body font-medium text-ink no-underline transition-opacity active:opacity-70";
@@ -31,12 +33,16 @@ function NavRow({ href, children, trailing }: { href: string; children: ReactNod
   );
 }
 
-/** ส่วน "ออกกำลังกาย" ของหน้า "ฉัน" (UX 12.2 · CR4 Studio Minimal): ท่าออกกำลังกาย · สถานที่ */
+/** Training section on the Me tab (UX 12.2 & 20.3 · Studio Minimal): Exercises · Places · Units · Rest timer */
 export function TrainingSection() {
   const t = useTranslations("me");
   const online = useOnline();
+  const view = useLocalView();
   const { bootstrap } = useCatalogStore({ catalog: false, bootstrap: true }, online);
   const places = bootstrap.data?.places;
+  const profile = view.profile ?? bootstrap.data?.profile ?? null;
+  const unitSummary = profile ? (profile.weight_unit === "lb" ? t("units.imperialSummary") : t("units.metricSummary")) : null;
+  const restSummary = profile ? (profile.rest_seconds === 0 ? t("rest.off") : formatClock(profile.rest_seconds)) : null;
   return (
     <section aria-labelledby="training-heading" className="flex flex-col gap-1">
       <h2 id="training-heading" className="text-section">
@@ -46,6 +52,12 @@ export function TrainingSection() {
         <NavRow href="/me/exercises">{t("exercises")}</NavRow>
         <NavRow href="/me/places" trailing={places ? <span className="num text-ink-3">{t("placesCount", { count: activeCount(places) })}</span> : null}>
           {t("places")}
+        </NavRow>
+        <NavRow href="/me/units" trailing={unitSummary ? <span className="num text-ink-3">{unitSummary}</span> : null}>
+          {t("units.label")}
+        </NavRow>
+        <NavRow href="/me/rest" trailing={restSummary ? <span className="num text-ink-3">{restSummary}</span> : null}>
+          {t("rest.label")}
         </NavRow>
       </ul>
     </section>

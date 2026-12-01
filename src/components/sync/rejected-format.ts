@@ -124,6 +124,11 @@ export function describeRejected(g: RejectedGroup, t: Translate, locale: string)
       title = d.place_name ?? strOf(data?.name) ?? "";
       detail = it.action === "upsert" && data?.archived_at && d.intent !== "unarchive" ? t("sync.action.archive") : t(intentKey(g));
       break;
+    case "profile":
+      kind = t("sync.entity.profile");
+      title = "";
+      detail = t("sync.action.update");
+      break;
   }
   const when = formatWhen(it.client_updated_at, locale);
   return { kind, title, value: detail, detail: [detail, when].filter(Boolean).join(" · "), reason: t(reasonKey(g.reason)), code: it.code, at: when, childCount: g.children.length };
