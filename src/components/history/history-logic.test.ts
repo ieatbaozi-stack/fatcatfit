@@ -3,11 +3,16 @@ import type { WireSession, WireSet } from "@/lib/data/shared/workout";
 import { DEFAULT_UNITS, unitsFromProfile } from "@/components/log/set-logic";
 import {
   applyOlderSessionEdit,
+  buildSetPayload,
   computeHistoryPrs,
+  draftBaseOf,
   formatCardDay,
   formatHistorySetValue,
   groupSessionsByMonth,
+  isSetDraftDirty,
+  isSetDraftValid,
   mergeHistorySessions,
+  nextHistoryPadTarget,
   parseDurationText,
   sessionDurationMinutes,
   sessionSummaryCounts,
@@ -292,5 +297,60 @@ describe("parseDurationText & applyOlderSessionEdit", () => {
 
     const deleted = applyOlderSessionEdit(withoutSet, { kind: "deleteSession", sessionId: "old-1" });
     expect(deleted).toHaveLength(0);
+  });
+});
+
+describe("R3b.1 inline draft helpers & nextHistoryPadTarget", () => {
+  it("tracks dirty state, validates D4 bounds, and advances across columns -> sets -> exercises", () => {
+    const s = makeSet({
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1",
+      session_exercise_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1",
+      weight_kg: 20,
+      weight_input: 20,
+      weight_unit: "kg",
+      reps: 10,
+    });
+    const base = draftBaseOf(s, "weight_reps", DEFAULT_UNITS);
+    expect(isSetDraftDirty(base, base, "weight_reps")).toBe(false);
+    expect(isSetDraftValid(s, base, "weight_reps", "external")).toBe(true);
+
+    const edited = { ...base, values: { ...base.values, weight_input: 25 } };
+    expect(isSetDraftDirty(base, edited, "weight_reps")).toBe(true);
+    expect(buildSetPayload(s, edited, "weight_reps")).toMatchObject({ weight_input: 25, weight_unit: "kg", reps: 10, set_kind: "normal" });
+
+    const outOfRange = { ...base, values: { ...base.values, weight_input: 1500 } };
+    expect(isSetDraftValid(s, outOfRange, "weight_reps", "external")).toBe(false);
+
+    const exercises = [
+      {
+        id: "ex-1",
+        position: 0,
+        track_type: "weight_reps",
+        sets: [makeSet({ id: "s1", position: 0 }), makeSet({ id: "s2", position: 1 })],
+      },
+      {
+        id: "ex-2",
+        position: 1,
+        track_type: "duration",
+        sets: [makeSet({ id: "s3", position: 0, duration_s: 60 })],
+      },
+    ];
+
+    expect(nextHistoryPadTarget(exercises, { exId: "ex-1", setId: "s1", field: "weight" })).toEqual({
+      exId: "ex-1",
+      setId: "s1",
+      field: "reps",
+    });
+    expect(nextHistoryPadTarget(exercises, { exId: "ex-1", setId: "s1", field: "reps" })).toEqual({
+      exId: "ex-1",
+      setId: "s2",
+      field: "weight",
+    });
+    expect(nextHistoryPadTarget(exercises, { exId: "ex-1", setId: "s2", field: "reps" })).toEqual({
+      exId: "ex-2",
+      setId: "s3",
+      field: "duration",
+    });
+    expect(nextHistoryPadTarget(exercises, { exId: "ex-2", setId: "s3", field: "duration" })).toBeNull();
   });
 });

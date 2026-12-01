@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import th from "../../../messages/th.json";
@@ -109,6 +109,7 @@ beforeEach(() => {
   mockUseOnline.mockReturnValue(true);
   window.history.replaceState({}, "", "/history");
   window.scrollTo = vi.fn();
+  window.scrollBy = vi.fn();
 });
 
 afterEach(() => {
@@ -117,7 +118,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("HistoryScreen (/history & /history?id=<uuid>)", () => {
+describe("HistoryScreen (/history & /history?id=<uuid> · R3b.1 inline NumPad)", () => {
   it("renders empty state with link to / when there are no sessions", async () => {
     vi.stubGlobal(
       "fetch",
@@ -132,7 +133,7 @@ describe("HistoryScreen (/history & /history?id=<uuid>)", () => {
     vi.unstubAllGlobals();
   });
 
-  it("boss test: session 2 (22.5x10) shows PR star, editing 22.5 -> 20 removes star immediately, and validates range", async () => {
+  it("boss test (H1/H2/H3): zero <input>, inline NumPad edits 22.5 -> 20, D4 range disables top-bar Save, Save removes PR star without scroll jump", async () => {
     const s1 = makeSession({
       id: "cccccccc-cccc-4ccc-8ccc-ccccccccccc1",
       local_date: "2026-11-10",
@@ -195,32 +196,99 @@ describe("HistoryScreen (/history & /history?id=<uuid>)", () => {
     expect(window.location.search).toBe(`?id=${s2.id}`);
     expect(screen.getByText("สถิติสูงสุดปัจจุบัน")).toBeTruthy();
 
-    // Tap set row to open edit sheet
-    fireEvent.click(screen.getByRole("button", { name: "แก้ไขเซ็ต 1 ของ เบนช์เพรส" }));
-    const weightInput = screen.getByLabelText(/น้ำหนัก/) as HTMLInputElement;
-    expect(weightInput.value).toBe("22.5");
+    // H1: ZERO <input> elements anywhere on HistoryDetail
+    expect(container.querySelectorAll("input")).toHaveLength(0);
 
-    // Out-of-range check (> 1000 kg) disables Save and shows error
-    fireEvent.change(weightInput, { target: { value: "1500" } });
+    // Tap inline weight cell -> opens shared NumPad
+    const weightCell = container.querySelector<HTMLButtonElement>('[data-pad-cell="1"][data-field="weight"]')!;
+    expect(weightCell.getAttribute("role")).toBe("textbox");
+    expect(weightCell.textContent).toBe("22.5");
+    fireEvent.click(weightCell);
+
+    const numPad = container.querySelector<HTMLElement>("[data-num-pad]")!;
+    expect(numPad.getAttribute("data-open")).toBe("1");
+
+    // Type out-of-range weight "1500" -> inline D4 error & top-bar Save is visible and disabled
+    const pad = within(numPad);
+    fireEvent.click(pad.getByRole("button", { name: "1" }));
+    fireEvent.click(pad.getByRole("button", { name: "5" }));
+    fireEvent.click(pad.getByRole("button", { name: "0" }));
+    fireEvent.click(pad.getByRole("button", { name: "0" }));
+
     expect(screen.getByRole("alert").textContent).toContain("1,000");
-    expect((screen.getByRole("button", { name: "บันทึก" }) as HTMLButtonElement).disabled).toBe(true);
+    const saveBtnDisabled = screen.getByRole("button", { name: "บันทึก" }) as HTMLButtonElement;
+    expect(saveBtnDisabled.disabled).toBe(true);
+    // Still a draft: nothing written to outbox yet!
+    expect(getLocalView().ops.filter((o) => o.entity === "set_record")).toHaveLength(0);
 
-    // Edit weight to 20 and save -> PR star disappears immediately!
-    fireEvent.change(weightInput, { target: { value: "20" } });
+    // Clear with backspace and type "20" -> Save enables
+    fireEvent.click(pad.getByRole("button", { name: "ลบตัวเลขท้าย" }));
+    fireEvent.click(pad.getByRole("button", { name: "ลบตัวเลขท้าย" }));
+    fireEvent.click(pad.getByRole("button", { name: "ลบตัวเลขท้าย" }));
+    fireEvent.click(pad.getByRole("button", { name: "ลบตัวเลขท้าย" }));
+    fireEvent.click(pad.getByRole("button", { name: "2" }));
+    fireEvent.click(pad.getByRole("button", { name: "0" }));
+
     const saveBtn = screen.getByRole("button", { name: "บันทึก" }) as HTMLButtonElement;
     expect(saveBtn.disabled).toBe(false);
+
+    // Clicking Save writes via writeEntity without scrolling and removes PR star immediately!
+    const scrollCallsBeforeSave = (window.scrollTo as ReturnType<typeof vi.fn>).mock.calls.length;
     fireEvent.click(saveBtn);
 
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(screen.getByText("20 kg × 10")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "บันทึก" })).toBeNull());
+    expect((window.scrollTo as ReturnType<typeof vi.fn>).mock.calls.length).toBe(scrollCallsBeforeSave);
+    expect(numPad.getAttribute("data-open")).toBe("0");
+    expect(weightCell.textContent).toBe("20");
+    expect(screen.getByText("บันทึกการแก้ไขแล้ว")).toBeTruthy();
     expect(screen.queryByText("สถิติสูงสุดปัจจุบัน")).toBeNull();
+    expect(getLocalView().ops.filter((o) => o.entity === "set_record")).toHaveLength(1);
 
     // Back to list -> PR star on session 2 card is also gone!
     fireEvent.click(screen.getByRole("button", { name: "กลับไปหน้าประวัติ" }));
     expect(screen.queryByText("มีสถิติใหม่ในการฝึกนี้")).toBeNull();
   });
 
-  it("supports deleted badges, change place, delete set (last set note), and delete session", async () => {
+  it("supports NumPad -/+, Next cell navigation, and Back unsaved changes confirmation", async () => {
+    const s = makeSession();
+    await openTestOffline({ snapshot: { places: [PLACE_1], recent_sessions: [s] }, catalog: CATALOG });
+    const { container } = renderWithIntl(<HistoryScreen />, "th");
+    fireEvent.click(screen.getByRole("button", { name: /อก/ }));
+
+    const weightCell = container.querySelector<HTMLButtonElement>('[data-pad-cell="1"][data-field="weight"]')!;
+    const repsCell = container.querySelector<HTMLButtonElement>('[data-pad-cell="1"][data-field="reps"]')!;
+    fireEvent.click(weightCell);
+
+    const numPad = container.querySelector<HTMLElement>("[data-num-pad]")!;
+    const pad = within(numPad);
+
+    // + 2.5 -> 22.5
+    fireEvent.click(pad.getByRole("button", { name: "เพิ่ม 2.5" }));
+    expect(weightCell.textContent).toBe("22.5");
+    expect(screen.getByRole("button", { name: "บันทึก" })).toBeTruthy();
+
+    // Next -> moves to reps cell
+    fireEvent.click(pad.getByRole("button", { name: "ถัดไป →" }));
+    expect(repsCell.getAttribute("data-active")).toBe("1");
+    // Next at last cell -> closes NumPad
+    fireEvent.click(pad.getByRole("button", { name: "ถัดไป →" }));
+    expect(numPad.getAttribute("data-open")).toBe("0");
+
+    // Back with unsaved draft -> opens ConfirmDialog
+    fireEvent.click(screen.getByRole("button", { name: "กลับไปหน้าประวัติ" }));
+    expect(screen.getByText("ยังไม่ได้บันทึกการแก้ไข?")).toBeTruthy();
+    // Keep editing -> stays on detail with 22.5 intact
+    fireEvent.click(screen.getByRole("button", { name: "กลับไปแก้" }));
+    expect(weightCell.textContent).toBe("22.5");
+
+    // Back again -> discard -> returns to list without writing ops
+    fireEvent.click(screen.getByRole("button", { name: "กลับไปหน้าประวัติ" }));
+    fireEvent.click(screen.getByRole("button", { name: "ทิ้งการแก้ไข" }));
+    expect(getLocalView().ops.filter((o) => o.entity === "set_record")).toHaveLength(0);
+    expect(window.location.search).toBe("");
+  });
+
+  it("supports deleted badges, change place, SetTypePopover kind change + delete set (last set note), and delete session", async () => {
     const s = makeSession({
       place_deleted: true,
       exercises: [
@@ -248,12 +316,17 @@ describe("HistoryScreen (/history & /history?id=<uuid>)", () => {
     await waitFor(() => expect(screen.queryByText("[ ลบสถานที่นี้ไปแล้ว ]")).toBeNull());
     expect(screen.getByText("สวนสาธารณะ")).toBeTruthy();
 
-    // Delete the only set -> shows lastSetNote in ConfirmDialog
-    fireEvent.click(screen.getByRole("button", { name: "แก้ไขเซ็ต 1 ของ เบนช์เพรส" }));
-    fireEvent.click(screen.getByRole("button", { name: "ลบเซ็ต" }));
+    // Tap set badge -> SetTypePopover -> switch to Warm-up (W) -> Save button appears
+    fireEvent.click(screen.getByRole("button", { name: /เซ็ต 1.*เปลี่ยนประเภทหรือลบ/ }));
+    const menu = screen.getByRole("menu");
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: /วอร์มอัพ/ }));
+    expect(screen.getByRole("button", { name: "บันทึก" })).toBeTruthy();
+
+    // Open SetTypePopover again -> Delete set -> shows lastSetNote in ConfirmDialog
+    fireEvent.click(screen.getByRole("button", { name: /วอร์มอัพ.*เปลี่ยนประเภทหรือลบ/ }));
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "ลบเซ็ต" }));
     expect(screen.getByText("นี่คือเซ็ตสุดท้าย หากลบแล้วการฝึกนี้จะไม่เหลือเซ็ต")).toBeTruthy();
-    const confirmDeleteSetBtns = screen.getAllByRole("button", { name: "ลบเซ็ต" });
-    fireEvent.click(confirmDeleteSetBtns[confirmDeleteSetBtns.length - 1]);
+    fireEvent.click(screen.getByRole("button", { name: "ลบเซ็ต" }));
     await waitFor(() => expect(screen.getByText("ไม่มีเซ็ตในการฝึกนี้")).toBeTruthy());
 
     // Delete session -> ConfirmDialog -> returns to list + empty state
@@ -264,7 +337,7 @@ describe("HistoryScreen (/history & /history?id=<uuid>)", () => {
     expect(screen.getByText("ลบการฝึกแล้ว")).toBeTruthy();
   });
 
-  it("loads older history (>60d) when online and enforces offline read-only mode", async () => {
+  it("loads older history (>60d) when online and enforces offline read-only mode (no NumPad / SetTypePopover / inputs)", async () => {
     const recent = makeSession({ id: "cccccccc-cccc-4ccc-8ccc-ccccccccccc2", local_date: "2026-11-15" });
     const older = makeSession({
       id: "cccccccc-cccc-4ccc-8ccc-ccccccccccc9",
@@ -280,14 +353,14 @@ describe("HistoryScreen (/history & /history?id=<uuid>)", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await openTestOffline({ snapshot: { places: [PLACE_1], recent_sessions: [recent] }, catalog: CATALOG });
-    const { rerender } = renderWithIntl(<HistoryScreen />, "th");
+    const { rerender, container } = renderWithIntl(<HistoryScreen />, "th");
 
     fireEvent.click(screen.getByRole("button", { name: "โหลดประวัติเก่ากว่านี้" }));
     await waitFor(() => expect(screen.getByText("Old Gym")).toBeTruthy());
     expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/api/history?limit=30&before=2026-11-15"), expect.anything());
     expect(screen.getByText("แสดงประวัติทั้งหมดแล้ว")).toBeTruthy();
 
-    // Switch to offline: read-only banner + footer + no edit/delete controls in detail
+    // Switch to offline: read-only banner + footer + no edit/delete/NumPad controls in detail
     mockUseOnline.mockReturnValue(false);
     rerender(
       <NextIntlClientProvider locale="th" messages={th}>
@@ -301,7 +374,10 @@ describe("HistoryScreen (/history & /history?id=<uuid>)", () => {
     expect(screen.getByText("ออฟไลน์ · อ่านประวัติได้อย่างเดียว")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "ลบการฝึก" })).toBeNull();
     expect(screen.queryByRole("button", { name: "เปลี่ยนสถานที่" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /แก้ไขเซ็ต/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "บันทึก" })).toBeNull();
+    expect(container.querySelectorAll("[data-pad-cell]")).toHaveLength(0);
+    expect(container.querySelector("[data-num-pad]")).toBeNull();
+    expect(container.querySelectorAll("input")).toHaveLength(0);
 
     vi.unstubAllGlobals();
   });

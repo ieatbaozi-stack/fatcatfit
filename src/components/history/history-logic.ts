@@ -3,10 +3,11 @@
 
 import { isLoadMode, isTrackType, type LoadMode, type TrackType } from "@/lib/data/shared/exercise-meta";
 import type { WirePlace } from "@/lib/data/shared/sync";
-import { computeSetDerived, isValidTimeZone, isWorkingSet, type ExerciseBests, type WireSession, type WireSessionExercise, type WireSet } from "@/lib/data/shared/workout";
+import { computeSetDerived, isValidTimeZone, isWorkingSet, setRecordDataSchema, validateSetFields, type ExerciseBests, type SetKind, type WireSession, type WireSessionExercise, type WireSet } from "@/lib/data/shared/workout";
 import { addSetToBests, bySetOrder, emptyBests, recordsFor, type StatKind, type StatSet } from "@/lib/stats/bests";
+import type { SetValues } from "@/lib/offline/session";
 import { formatClock } from "@/lib/offline/timer";
-import { fmtNum, unitLabel, valuesFromWire, type DisplayUnits } from "@/components/log/set-logic";
+import { columnsOf, fmtNum, getField, onlyColumns, unitLabel, valuesFromWire, type DisplayUnits, type PadTarget } from "@/components/log/set-logic";
 
 const GREGORY_TH = "th-TH-u-ca-gregory-nu-latn";
 const EN_DATE = "en-US";
@@ -397,4 +398,76 @@ export function applyOlderSessionEdit(older: readonly WireSession[], edit: Older
           : s,
       );
   }
+}
+
+// ---------------- R3b.1: Inline NumPad Drafts & Navigation ----------------
+
+export type SetDraft = {
+  kind: SetKind;
+  values: SetValues;
+};
+
+/** Baseline draft values for a WireSet converted to current profile units */
+export function draftBaseOf(set: WireSet, trackType: TrackType, units: DisplayUnits): SetDraft {
+  return {
+    kind: set.set_kind,
+    values: onlyColumns(valuesFromWire(set, units), trackType),
+  };
+}
+
+/** True when kind or any displayed column differs from the baseline set */
+export function isSetDraftDirty(base: SetDraft, draft: SetDraft, trackType: TrackType): boolean {
+  if (base.kind !== draft.kind) return true;
+  for (const f of columnsOf(trackType)) {
+    if (getField(base.values, f) !== getField(draft.values, f)) return true;
+  }
+  return false;
+}
+
+/** Strict wire payload for `writeEntity("set_record", ...)` */
+export function buildSetPayload(set: WireSet, draft: SetDraft, trackType: TrackType) {
+  const cleaned = onlyColumns(draft.values, trackType);
+  return {
+    session_exercise_id: set.session_exercise_id,
+    position: set.position,
+    set_kind: draft.kind,
+    completed_at: set.completed_at,
+    weight_input: cleaned.weight_input,
+    weight_unit: cleaned.weight_unit,
+    reps: cleaned.reps,
+    duration_s: cleaned.duration_s,
+    distance_input: cleaned.distance_input,
+    distance_unit: cleaned.distance_unit,
+    speed_input: cleaned.speed_input,
+    speed_unit: cleaned.speed_unit,
+    incline_pct: cleaned.incline_pct,
+  };
+}
+
+/** True when draft passes strict schema and D4 track_type/load_mode range validation */
+export function isSetDraftValid(set: WireSet, draft: SetDraft, trackType: TrackType, loadMode: LoadMode): boolean {
+  const payload = buildSetPayload(set, draft, trackType);
+  const parsed = setRecordDataSchema.safeParse(payload);
+  if (!parsed.success) return false;
+  return validateSetFields(parsed.data, trackType, loadMode).length === 0;
+}
+
+/** Next editable numeric cell across columns -> sets -> exercises (null at the very end) */
+export function nextHistoryPadTarget(
+  exercises: readonly Pick<WireSessionExercise, "id" | "position" | "track_type" | "sets">[],
+  cur: PadTarget,
+): PadTarget | null {
+  const flat: PadTarget[] = [];
+  for (const ex of [...exercises].sort((a, b) => a.position - b.position)) {
+    const track: TrackType = isTrackType(ex.track_type) ? ex.track_type : "weight_reps";
+    const cols = columnsOf(track);
+    for (const s of [...ex.sets].sort((a, b) => a.position - b.position)) {
+      for (const f of cols) {
+        flat.push({ exId: ex.id, setId: s.id, field: f });
+      }
+    }
+  }
+  const idx = flat.findIndex((t) => t.exId === cur.exId && t.setId === cur.setId && t.field === cur.field);
+  if (idx < 0 || idx + 1 >= flat.length) return null;
+  return flat[idx + 1];
 }

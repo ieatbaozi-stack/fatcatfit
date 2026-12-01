@@ -69,6 +69,7 @@ export function HistoryScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   const autoCheckedEmptyRef = useRef(false);
+  const listScrollRef = useRef(0);
 
   // Keep selectedId in sync with browser Back/Forward navigation
   useEffect(() => {
@@ -79,6 +80,7 @@ export function HistoryScreen() {
 
   const openSession = useCallback((id: string) => {
     if (typeof window !== "undefined") {
+      listScrollRef.current = window.scrollY;
       window.history.pushState({ historyId: id }, "", `/history?id=${encodeURIComponent(id)}`);
       window.scrollTo(0, 0);
     }
@@ -88,7 +90,8 @@ export function HistoryScreen() {
   const closeSession = useCallback(() => {
     if (typeof window !== "undefined") {
       window.history.pushState({}, "", "/history");
-      window.scrollTo(0, 0);
+      const savedY = listScrollRef.current;
+      requestAnimationFrame(() => window.scrollTo(0, savedY));
     }
     setSelectedId(null);
   }, []);
@@ -276,6 +279,7 @@ export function HistoryScreen() {
     return (
       <>
         <HistoryDetail
+          key={selectedSession.id}
           session={selectedSession}
           title={titleOfSession(selectedSession)}
           online={online}
