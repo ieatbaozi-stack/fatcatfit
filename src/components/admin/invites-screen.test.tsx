@@ -130,7 +130,9 @@ describe("InvitesScreen · ฟอร์ม", () => {
     expect(await screen.findByText(t.result.title)).toBeTruthy();
     expect(JSON.parse(String(calls("POST /api/admin/invites")[0][1].body))).toEqual({ label: "ป้ายใหม่", days: 7, maxUses: 2 });
     expect(screen.getByText("ABCD-2345")).toBeTruthy();
-    expect(document.activeElement?.textContent).toBe(t.result.title);
+    await waitFor(() => {
+      expect(document.activeElement?.textContent).toBe(t.result.title);
+    });
     expect(screen.queryByLabelText(t.form.label)).toBeNull(); // ฟอร์มถูกแทนที่
     await waitFor(() => expect(document.getElementById("invite-row-new1")).toBeTruthy());
   });
@@ -326,7 +328,9 @@ describe("InvitesScreen · รายการและเพิกถอน", ()
     fireEvent.click(await screen.findByRole("button", { name: "เพิกถอน เพื่อน" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(t.revoke.title.replace("{label}", "เพื่อน"))).toBeTruthy();
-    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: t.revoke.cancel }));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: t.revoke.cancel }));
+    });
     fireEvent.click(within(dialog).getByRole("button", { name: t.revoke.confirm }));
     // toast + สถานะในแถว ใช้คำเดียวกัน (เพิกถอนแล้ว)
     await waitFor(() => expect(screen.getAllByText(t.toast.revoked)).toHaveLength(2));
