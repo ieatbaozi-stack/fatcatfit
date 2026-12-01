@@ -30,7 +30,6 @@ const H = 3600_000;
 const MIN = 60_000;
 const DAY = 24 * H;
 const BENCH_REF = "Barbell_Bench_Press_-_Medium_Grip";
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 async function push(u: TestUser, ops: Op[]): Promise<Result[]> {
   const body = {

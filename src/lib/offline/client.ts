@@ -18,7 +18,7 @@ import { profileDataSchema, REST_SECONDS_LIMITS, type BootstrapResponse, type Ca
 import { getOfflineUserId, requestPersistentStorage, setOfflineUserId } from "@/pwa/offline-db";
 import { createSyncEngine, type FlushOutcome, type SyncEngine } from "./engine";
 import { openIdbStore } from "./idb-store";
-import { overlayMyExercises, overlayPlaces, overlayProfile, overlayRecentSessions } from "./overlay";
+import { overlayActiveSessions, overlayMyExercises, overlayPlaces, overlayProfile, overlayRecentSessions } from "./overlay";
 import { overlayExercisePrefs, planExercisePref, type ExercisePrefPatch, type ExercisePrefs } from "./prefs";
 import { distinctRows, type EnqueueResult } from "./queue";
 import { groupRejected, type RejectedGroup } from "./rejected";
@@ -86,6 +86,8 @@ export type LocalView = {
   profile: WireProfile | null;
   /** R3b: เซสชัน 60 วันล่าสุด = snapshot.recent_sessions ทับคิว */
   recentSessions: WireSession[];
+  /** snapshot.active_sessions excluding sessions already finished or deleted in local outbox/settled ops */
+  activeServerSessions: WireSession[];
   activeSession: ActiveSessionDraft | null;
 };
 
@@ -101,6 +103,7 @@ const EMPTY_VIEW: LocalView = {
   exercisePrefs: new Map(),
   profile: null,
   recentSessions: [],
+  activeServerSessions: [],
   activeSession: null,
 };
 
@@ -214,6 +217,7 @@ function rebuild(c: Ctx, patch: Partial<LocalView>) {
     v.exercisePrefs = overlayExercisePrefs(v.snapshot?.exercise_prefs ?? [], ops);
     v.profile = overlayProfile(v.snapshot?.profile ?? null, ops);
     v.recentSessions = overlayRecentSessions(v.snapshot?.recent_sessions ?? [], v.places, ops);
+    v.activeServerSessions = overlayActiveSessions(v.snapshot?.active_sessions ?? [], ops);
   }
   c.view = v;
   if (ctx === c) setView(v);

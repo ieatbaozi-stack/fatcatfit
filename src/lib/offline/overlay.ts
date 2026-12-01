@@ -316,3 +316,22 @@ export function overlayRecentSessions(
   }
   return sessions;
 }
+
+/**
+ * Overlay queued/settled `workout_session` finishes and deletes onto `snapshot.active_sessions`.
+ * Prevents a session just finished or deleted locally from re-appearing in `ResumeGate` before the next bootstrap arrives.
+ */
+export function overlayActiveSessions(rows: readonly WireSession[], ops: readonly OutboxOp[]): WireSession[] {
+  if (rows.length === 0) return [];
+  const inactive = new Set<string>();
+  for (const op of [...ops].sort((a, b) => a.seq - b.seq)) {
+    if (op.entity !== "workout_session") continue;
+    if (op.action === "delete") {
+      inactive.add(op.id);
+    } else if (op.data && "ended_at" in op.data && op.data.ended_at !== undefined) {
+      if (op.data.ended_at === null) inactive.delete(op.id);
+      else inactive.add(op.id);
+    }
+  }
+  return rows.filter((s) => !inactive.has(s.id));
+}

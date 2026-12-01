@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WireMyExercise, WirePlace, WireProfile } from "@/lib/data/shared/sync";
 import { computeSetDerived, type WireSession, type WireSet } from "@/lib/data/shared/workout";
-import { overlayMyExercises, overlayPlaces, overlayProfile, overlayRecentSessions, pendingRowIds } from "./overlay";
+import { overlayActiveSessions, overlayMyExercises, overlayPlaces, overlayProfile, overlayRecentSessions, pendingRowIds } from "./overlay";
 import type { OutboxOp } from "./types";
 
 const AT = "2026-11-28T10:00:00.000Z";
@@ -543,5 +543,22 @@ describe("overlayRecentSessions (R3b)", () => {
       incline_pct: 8.5,
       client_updated_at: AT2,
     });
+  });
+});
+
+describe("overlayActiveSessions", () => {
+  it("excludes sessions finished or deleted in local ops while keeping active sessions", () => {
+    const s1 = baseSession({ id: "sess-1", ended_at: null });
+    const s2 = baseSession({ id: "sess-2", ended_at: null });
+    const s3 = baseSession({ id: "sess-3", ended_at: null });
+
+    const out = overlayActiveSessions(
+      [s1, s2, s3],
+      [
+        makeOp(1, { entity: "workout_session", id: "sess-1", action: "upsert", data: { ended_at: AT2 } }),
+        makeOp(2, { entity: "workout_session", id: "sess-2", action: "delete", data: null }),
+      ],
+    );
+    expect(out.map((s) => s.id)).toEqual(["sess-3"]);
   });
 });

@@ -97,7 +97,7 @@ export function ResumeGate({ onLogPage = false }: { onLogPage?: boolean }) {
       let first: AutoEnded["detail"] = null;
       let firstId: string | null = null;
       let pending: Ask | null = null;
-      for (const ws of view.snapshot?.active_sessions ?? []) {
+      for (const ws of view.activeServerSessions) {
         const d = draftFromWire(ws, now);
         const r = resumeDecision(d, now);
         if (r.kind === "auto_end") {
