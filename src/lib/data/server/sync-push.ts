@@ -1,7 +1,7 @@
 import "server-only";
 import { applied, applySessionExercise, applySetRecord, applyUserExercisePref, applyWorkoutSession, exerciseHasHistory, placeHasActiveSession, reject, stale, type Outcome, type Tx } from "@/lib/data/server/sync-workout";
 import { and, count, eq, isNull, lte, ne } from "drizzle-orm";
-import { exercise, place, user } from "@/db/schema";
+import { exercise, place, profile, user } from "@/db/schema";
 import type { AppDb } from "@/db/types";
 import { EXERCISE_LIMITS, isCatalogId, packPipeList } from "@/lib/data/shared/exercise-meta";
 import { HttpError } from "@/lib/data/shared/http-error";
@@ -11,6 +11,7 @@ import {
   PUSH_VERSION,
   exerciseDataSchema,
   placeDataSchema,
+  profileDataSchema,
   pushBodySchema,
   pushOpSchema,
   type PushOp,
@@ -67,6 +68,8 @@ async function pushOne(db: AppDb, userId: string, raw: unknown, now: Date): Prom
         return done(await applyPlace(tx, userId, o, ts, now));
       case "exercise":
         return done(await applyExercise(tx, userId, o, ts, now));
+      case "profile":
+        return done(await applyProfile(tx, userId, o, ts, now));
       case "workout_session":
         return done(await applyWorkoutSession(tx, userId, o, ts, now));
       case "user_exercise_pref":
@@ -287,4 +290,36 @@ async function classifyMiss(tx: Tx, me: string, entity: "place" | "exercise", id
   }
   const [r] = await tx.select({ o: exercise.ownerUserId }).from(exercise).where(eq(exercise.id, id));
   return r && r.o !== me ? reject("id_conflict") : stale;
+}
+
+// ---------------- profile (R3b: units + rest_seconds only) ----------------
+
+async function applyProfile(tx: Tx, me: string, o: PushOp, ts: Date, now: Date): Promise<Outcome> {
+  if (o.action === "delete") return reject("invalid");
+  if (o.id !== me) return reject("id_conflict");
+
+  const d = profileDataSchema.safeParse(o.data);
+  if (!d.success) return reject("invalid");
+  const data = d.data;
+
+  const [ex] = await tx
+    .select({ clientUpdatedAt: profile.clientUpdatedAt })
+    .from(profile)
+    .where(eq(profile.userId, me));
+  if (!ex) return reject("parent_missing");
+  if (ex.clientUpdatedAt.getTime() > ts.getTime()) return stale;
+
+  const rows = await tx
+    .update(profile)
+    .set({
+      weightUnit: data.weight_unit,
+      lengthUnit: data.length_unit,
+      distanceUnit: data.distance_unit,
+      restSeconds: data.rest_seconds,
+      updatedAt: now,
+      clientUpdatedAt: ts,
+    })
+    .where(and(eq(profile.userId, me), lte(profile.clientUpdatedAt, ts)))
+    .returning({ userId: profile.userId });
+  return rows.length > 0 ? applied : stale;
 }

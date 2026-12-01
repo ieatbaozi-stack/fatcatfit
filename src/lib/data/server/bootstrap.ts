@@ -3,9 +3,10 @@ import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import { exercise, place, profile, sessionExercise, userExercisePref, setRecord, workoutSession } from "@/db/schema";
 import type { AppDb } from "@/db/types";
 import { getCatalogVersion } from "@/lib/data/server/catalog";
+import { buildWireSessions, pushToMap, setOrder, wireSet, type SessionExRow, type SessionRow, type SetRow } from "@/lib/data/server/wire-sessions";
 import { isDefaultUnit, isMovementPattern, isMuscle, parsePipeList, type LoadMode, type TrackType } from "@/lib/data/shared/exercise-meta";
 import type { BootstrapResponse, WireMyExercise, WirePlace, WireProfile } from "@/lib/data/shared/sync";
-import { isWorkingSet, type ExerciseSummary, type SetKind, type WireExercisePref, type WireSession, type WireSessionExercise, type WireSet } from "@/lib/data/shared/workout";
+import { isWorkingSet, type ExerciseSummary, type SetKind, type WireExercisePref } from "@/lib/data/shared/workout";
 import { addSetToBests, emptyBests, type StatSet } from "@/lib/stats/bests";
 
 // GET /api/bootstrap (ADR 0004 ข้อ 2 · R3a: + has_history / has_sessions / active_sessions / recent_sessions / exercise_summaries)
@@ -18,10 +19,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const RECENT_DAYS = 60;
 const SUMMARY_DAYS = 90;
 
-type SessionRow = typeof workoutSession.$inferSelect;
-type SessionExRow = typeof sessionExercise.$inferSelect;
-type SetRow = typeof setRecord.$inferSelect;
-
 function parseGoals(text: string): string[] {
   try {
     const v: unknown = JSON.parse(text);
@@ -29,81 +26,6 @@ function parseGoals(text: string): string[] {
   } catch {
     return [];
   }
-}
-
-const wireSet = (r: SetRow): WireSet => ({
-  id: r.id,
-  session_exercise_id: r.sessionExerciseId,
-  position: r.position,
-  set_kind: r.setKind as WireSet["set_kind"],
-  completed_at: iso(r.completedAt),
-  weight_kg: r.weightKg,
-  weight_input: r.weightInput,
-  weight_unit: r.weightUnit,
-  reps: r.reps,
-  duration_s: r.durationS,
-  distance_m: r.distanceM,
-  distance_input: r.distanceInput,
-  distance_unit: r.distanceUnit,
-  speed_mps: r.speedMps,
-  speed_input: r.speedInput,
-  speed_unit: r.speedUnit,
-  incline_pct: r.inclinePct,
-  created_at: iso(r.createdAt),
-  updated_at: iso(r.updatedAt),
-  client_updated_at: iso(r.clientUpdatedAt),
-});
-
-const setOrder = (a: WireSet, b: WireSet) =>
-  a.position - b.position || (a.completed_at < b.completed_at ? -1 : a.completed_at > b.completed_at ? 1 : a.id < b.id ? -1 : 1);
-
-function push<K, V>(m: Map<K, V[]>, k: K, v: V) {
-  const list = m.get(k);
-  if (list) list.push(v);
-  else m.set(k, [v]);
-}
-
-function buildWireSessions(
-  sessions: SessionRow[],
-  seBySession: Map<string, SessionExRow[]>,
-  setsBySe: Map<string, SetRow[]>,
-  placeNames: Map<string, string>,
-  deletedPlaceIds: ReadonlySet<string>,
-  deletedExIds: ReadonlySet<string>,
-): WireSession[] {
-  return sessions.map((s) => {
-    const exRows = seBySession.get(s.id) ?? [];
-    const exercises: WireSessionExercise[] = exRows.map((r) => ({
-      id: r.id,
-      session_id: r.sessionId,
-      exercise_id: r.exerciseId,
-      position: r.position,
-      exercise_name: r.exerciseName,
-      exercise_name_th: r.exerciseNameTh,
-      exercise_deleted: deletedExIds.has(r.exerciseId),
-      track_type: r.trackType,
-      load_mode: r.loadMode,
-      created_at: iso(r.createdAt),
-      updated_at: iso(r.updatedAt),
-      client_updated_at: iso(r.clientUpdatedAt),
-      sets: (setsBySe.get(r.id) ?? []).map(wireSet).sort(setOrder),
-    }));
-    return {
-      id: s.id,
-      place_id: s.placeId,
-      place_name: placeNames.get(s.placeId) ?? "",
-      place_deleted: deletedPlaceIds.has(s.placeId),
-      started_at: iso(s.startedAt),
-      ended_at: s.endedAt ? iso(s.endedAt) : null,
-      local_date: s.localDate,
-      time_zone: s.timeZone,
-      template_id: s.templateId,
-      created_at: iso(s.createdAt),
-      updated_at: iso(s.updatedAt),
-      client_updated_at: iso(s.clientUpdatedAt),
-      exercises,
-    };
-  });
 }
 
 type Acc = {
@@ -166,7 +88,7 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
   for (const se of seRows) {
     seById.set(se.id, se);
     referencedExIds.add(se.exerciseId);
-    if (needChildSessions.has(se.sessionId)) push(seBySession, se.sessionId, se);
+    if (needChildSessions.has(se.sessionId)) pushToMap(seBySession, se.sessionId, se);
   }
 
   // ดึง track_type/load_mode และ deletedAt ปัจจุบันของท่าที่เคยเล่น (รวมท่าคลังและท่าที่ถูกลบ) เฉพาะ id ที่ยังไม่มีใน exRows
@@ -195,7 +117,7 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
     const se = seById.get(r.sessionExerciseId);
     if (!se) continue;
     hasHistory.add(se.exerciseId);
-    if (needChildSessions.has(se.sessionId)) push(setsBySe, r.sessionExerciseId, r);
+    if (needChildSessions.has(se.sessionId)) pushToMap(setsBySe, r.sessionExerciseId, r);
 
     const ses = sessionById.get(se.sessionId);
     if (!ses || ses.endedAt === null) continue;
@@ -247,7 +169,7 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
   }
   if (lastSeSet.size > 0) {
     for (const r of setRows) {
-      if (lastSeSet.has(r.sessionExerciseId)) push(setsBySe, r.sessionExerciseId, r);
+      if (lastSeSet.has(r.sessionExerciseId)) pushToMap(setsBySe, r.sessionExerciseId, r);
     }
   }
 
