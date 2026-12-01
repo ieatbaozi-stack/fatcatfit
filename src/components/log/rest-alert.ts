@@ -1,7 +1,7 @@
 // เตือนพักครบ (UX 7 · ของแถม): สั่น (Android) + เสียงสั้นถ้าแอปเปิดอยู่ · iOS ปลดล็อกเสียงได้หลังผู้ใช้แตะครั้งแรก (แตะ ✓)
 // ไม่มีเสียง/ไม่มีสั่นก็ยังใช้ได้ — ตัวเลขเปลี่ยนเป็น "ไปต่อ" เสมอ
 
-import { tryVibrate } from "@/lib/offline/timer";
+import { getRestSoundEnabled, tryVibrate } from "@/lib/offline/timer";
 
 type AudioCtor = new () => AudioContext;
 let ctx: AudioContext | null = null;
@@ -34,8 +34,8 @@ function beep(): void {
   }
 }
 
-/** พักครบ: สั่น + เสียงสั้น (feature-detect ทั้งคู่) */
+/** Rest done: vibrate (Android) + short tone when sound setting is enabled */
 export function alertRestDone(): void {
   tryVibrate();
-  beep();
+  if (getRestSoundEnabled()) beep();
 }

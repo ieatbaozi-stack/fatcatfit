@@ -19,11 +19,15 @@ import {
   refreshSnapshot,
   resumeOfflineFromDevice,
   resolveWeightUnit,
+  saveProfileSettings,
   setExercisePref,
   syncNow,
   writeEntity,
   type OfflineDeps,
 } from "./client";
+import { PUSH_ENTITIES, type WireProfile } from "@/lib/data/shared/sync";
+import type { WireSession } from "@/lib/data/shared/workout";
+import { OUTBOX_ENTITIES } from "./types";
 import { addExercise, addSet, checkSet, EMPTY_SET_VALUES, newSessionDraft } from "./session";
 import { createMemoryStore, type OfflineStore } from "./store";
 import { createMockServer } from "./testing/mock-server";
@@ -860,5 +864,196 @@ describe("B2 (CR6.3): แตะออกจากระบบก่อนฐา�
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("R3b: profile settings, recentSessions overlay, and onDrained refresh", () => {
+  const USER_UUID = "00000000-0000-4000-8000-000000000101";
+  const AT = "2026-11-24T09:00:00.000Z";
+  const AT_END = "2026-11-24T09:45:00.000Z";
+
+  const makeProfile = (over: Partial<WireProfile> = {}): WireProfile => ({
+    locale: "th",
+    weight_unit: "kg",
+    length_unit: "cm",
+    distance_unit: "km",
+    theme: "system",
+    rest_seconds: 90,
+    birth_year: 1995,
+    height_m: 1.72,
+    height_input: 172,
+    height_unit: "cm",
+    goals: ["fitter"],
+    experience: "some",
+    updated_at: AT,
+    client_updated_at: AT,
+    ...over,
+  });
+
+  const makeSession = (): WireSession => ({
+    id: U(500),
+    place_id: U(501),
+    place_name: "Home Gym",
+    place_deleted: false,
+    started_at: AT,
+    ended_at: AT_END,
+    local_date: "2026-11-24",
+    time_zone: "Asia/Bangkok",
+    template_id: null,
+    created_at: AT,
+    updated_at: AT,
+    client_updated_at: AT,
+    exercises: [
+      {
+        id: U(502),
+        session_id: U(500),
+        exercise_id: U(503),
+        position: 0,
+        exercise_name: "Bench Press",
+        exercise_name_th: null,
+        exercise_deleted: false,
+        track_type: "weight_reps",
+        load_mode: "external",
+        created_at: AT,
+        updated_at: AT,
+        client_updated_at: AT,
+        sets: [
+          {
+            id: U(504),
+            session_exercise_id: U(502),
+            position: 0,
+            set_kind: "normal",
+            completed_at: AT,
+            weight_kg: 60,
+            weight_input: 60,
+            weight_unit: "kg",
+            reps: 8,
+            duration_s: null,
+            distance_m: null,
+            distance_input: null,
+            distance_unit: null,
+            speed_mps: null,
+            speed_input: null,
+            speed_unit: null,
+            incline_pct: null,
+            created_at: AT,
+            updated_at: AT,
+            client_updated_at: AT,
+          },
+        ],
+      },
+    ],
+  });
+
+  it("OUTBOX_ENTITIES matches PUSH_ENTITIES", () => {
+    expect([...OUTBOX_ENTITIES].sort()).toEqual([...PUSH_ENTITIES].sort());
+  });
+
+  it("saveProfileSettings validates state and inputs (not_ready / invalid)", async () => {
+    expect(await saveProfileSettings({ unitSet: "imperial" })).toEqual({ ok: false, reason: "not_ready" });
+
+    const h = setup();
+    await initOffline(USER_UUID, h.deps);
+    await settle();
+    // snapshot.profile is null → not_ready
+    expect(getLocalView().profile).toBeNull();
+    expect(await saveProfileSettings({ unitSet: "imperial" })).toEqual({ ok: false, reason: "not_ready" });
+
+    // Seed profile and refresh
+    h.server.seed("profile", USER_UUID, makeProfile() as unknown as Record<string, unknown>, AT);
+    await refreshSnapshot();
+    expect(getLocalView().profile?.weight_unit).toBe("kg");
+
+    for (const bad of [-15, 7, 14, 615, 90.5, Number.NaN]) {
+      expect(await saveProfileSettings({ rest_seconds: bad })).toEqual({ ok: false, reason: "invalid" });
+    }
+    expect(getLocalView().ops).toHaveLength(0);
+  });
+
+  it("saveProfileSettings merges offline edits, sends ONLY the 4 strict keys with id = userId, and refreshes snapshot on drain", async () => {
+    const h = setup();
+    h.server.seed("profile", USER_UUID, makeProfile() as unknown as Record<string, unknown>, AT);
+    await initOffline(USER_UUID, h.deps);
+    await settle();
+
+    // Sequential edits while offline: unitSet first, then rest_seconds (including 0 = off)
+    expect(await saveProfileSettings({ unitSet: "imperial" })).toEqual({ ok: true, result: "queued" });
+    expect(getLocalView().profile).toMatchObject({ weight_unit: "lb", length_unit: "in", distance_unit: "mi", rest_seconds: 90 });
+
+    expect(await saveProfileSettings({ rest_seconds: 0 })).toEqual({ ok: true, result: "merged" });
+    expect(getLocalView().profile).toMatchObject({ weight_unit: "lb", length_unit: "in", distance_unit: "mi", rest_seconds: 0 });
+    expect(getLocalView().ops).toHaveLength(1);
+    expect(Object.keys(getLocalView().ops[0].data ?? {}).sort()).toEqual(["distance_unit", "length_unit", "rest_seconds", "weight_unit"]);
+
+    // Persists across reload while offline
+    closeOffline();
+    await resumeOfflineFromDevice(h.deps);
+    await settle();
+    expect(getLocalView().profile).toMatchObject({ weight_unit: "lb", length_unit: "in", distance_unit: "mi", rest_seconds: 0 });
+
+    // Online → drains and refreshes snapshot immediately (without waiting 5s)
+    await initOffline(USER_UUID, h.deps);
+    await settle();
+    const sent = h.server.allOps().filter((o) => o.entity === "profile");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      entity: "profile",
+      id: USER_UUID,
+      action: "upsert",
+      data: { weight_unit: "lb", length_unit: "in", distance_unit: "mi", rest_seconds: 0 },
+    });
+    expect(Object.keys(sent[0].data ?? {}).sort()).toEqual(["distance_unit", "length_unit", "rest_seconds", "weight_unit"]);
+    expect(getLocalView().profile).toMatchObject({ weight_unit: "lb", length_unit: "in", distance_unit: "mi", rest_seconds: 0 });
+  });
+
+  it("recentSessions overlay updates immediately on retroactive edit/delete and triggers immediate bootstrap refresh on drain (no infinite loop)", async () => {
+    const h = setup();
+    h.server.seed("place", U(501), { name: "Home Gym", map_url: null, archived_at: null }, AT);
+    h.server.seed("place", U(510), { name: "New Gym", map_url: null, archived_at: null }, AT);
+    h.server.seed("workout_session", U(500), { place_id: U(501), started_at: AT, ended_at: AT_END, local_date: "2026-11-24", time_zone: "Asia/Bangkok" }, AT);
+    h.server.seed("session_exercise", U(502), { session_id: U(500), exercise_id: U(503), position: 0 }, AT);
+    h.server.seed("set_record", U(504), { session_exercise_id: U(502), position: 0, set_kind: "normal", completed_at: AT, weight_input: 60, weight_unit: "kg", reps: 8 }, AT);
+    h.server.setRecentSessions([makeSession()]);
+
+    await initOffline(USER_UUID, h.deps);
+    await settle();
+    expect(getLocalView().recentSessions).toHaveLength(1);
+    expect(getLocalView().recentSessions[0].exercises[0].sets[0].weight_kg).toBe(60);
+
+    // Retroactive set edit + place change → reflected immediately in recentSessions
+    await writeEntity("set_record", U(504), {
+      session_exercise_id: U(502),
+      position: 0,
+      set_kind: "normal",
+      completed_at: AT,
+      weight_input: 50,
+      weight_unit: "kg",
+      reps: 10,
+    });
+    await writeEntity("workout_session", U(500), {
+      place_id: U(510),
+      started_at: AT,
+      ended_at: AT_END,
+      local_date: "2026-11-24",
+      time_zone: "Asia/Bangkok",
+    });
+    expect(getLocalView().recentSessions[0].place_name).toBe("New Gym");
+    expect(getLocalView().recentSessions[0].exercises[0].sets[0]).toMatchObject({ weight_input: 50, weight_kg: 50, reps: 10 });
+
+    // Drain → immediately triggers 1 bootstrap refresh (and cancels the 5s bootstrap timer, no loop)
+    const bootBefore = h.server.bootstrapCalls;
+    await syncNow();
+    await settle();
+    expect(h.server.bootstrapCalls).toBe(bootBefore + 1);
+    expect(h.timers.some((t) => t.ms === BOOTSTRAP_AFTER_APPLY_MS)).toBe(false);
+
+    // Subsequent syncNow on empty queue does NOT re-trigger bootstrap
+    await syncNow();
+    await settle();
+    expect(h.server.bootstrapCalls).toBe(bootBefore + 1);
+
+    // Retroactive session delete → removed immediately from recentSessions
+    await deleteEntity("workout_session", U(500));
+    expect(getLocalView().recentSessions).toEqual([]);
   });
 });

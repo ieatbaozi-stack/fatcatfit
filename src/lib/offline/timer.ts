@@ -119,3 +119,41 @@ export async function requestWakeLock(nav: Navigator | undefined = globalThis.na
     return null;
   }
 }
+
+/** Device-local rest completion sound preference key (R3b D1 · UX 20.3) — not synced */
+export const REST_SOUND_KEY = "fcf:rest-sound";
+
+function restSoundStorage(): Storage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether rest-completion sound is enabled on this device (defaults to true; false only when stored as "0") */
+export function getRestSoundEnabled(): boolean {
+  try {
+    return restSoundStorage()?.getItem(REST_SOUND_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+/** Persist rest-completion sound preference on this device ("1" = on, "0" = off) */
+export function setRestSoundEnabled(enabled: boolean): void {
+  try {
+    restSoundStorage()?.setItem(REST_SOUND_KEY, enabled ? "1" : "0");
+  } catch {
+    // Storage full or blocked
+  }
+}
+
+/** Clear device-local rest sound preference (called on sign-out / account delete) */
+export function clearRestSoundEnabled(): void {
+  try {
+    restSoundStorage()?.removeItem(REST_SOUND_KEY);
+  } catch {
+    // Storage blocked
+  }
+}

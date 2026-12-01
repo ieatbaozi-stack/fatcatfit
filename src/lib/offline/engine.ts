@@ -32,6 +32,8 @@ export interface EngineDeps {
    * ห้ามโยน · ไม่รอ
    */
   onSettled?: (ops: { op: OutboxOp; status: "applied" | "stale" }[]) => void;
+  /** คิวส่งจนว่างหลังส่งในรอบนี้ — ห้ามโยน · ไม่รอ */
+  onDrained?: () => void;
   /** มีรายการถูกปฏิเสธใหม่ */
   onRejected?: (items: RejectedItem[]) => void;
   timeoutMs?: number;
@@ -279,8 +281,16 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
         out = "pending";
       }
       await refreshStatus();
-      if (out === "drained") emit({ phase: "idle", syncingSince: null, ...(sentThisRun ? { lastDrainedAt: deps.now() } : {}) });
-      else if (status.phase === "syncing") emit({ phase: "retry_wait", syncingSince: null });
+      if (out === "drained") {
+        emit({ phase: "idle", syncingSince: null, ...(sentThisRun ? { lastDrainedAt: deps.now() } : {}) });
+        if (sentThisRun) {
+          try {
+            deps.onDrained?.();
+          } catch {
+            // ผู้ฟังพัง — คิวต้องเดินต่อ
+          }
+        }
+      } else if (status.phase === "syncing") emit({ phase: "retry_wait", syncingSince: null });
       else emit({ syncingSince: null });
       return out;
     })().finally(() => {

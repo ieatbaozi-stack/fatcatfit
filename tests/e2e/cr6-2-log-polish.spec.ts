@@ -630,11 +630,11 @@ test.describe("CR6.2 P9 P10 P11 P13 การ์ด · ปัดลบ · โน
     const offs = await front.evaluate((el) => el.style.transform);
     expect(offs, "แถวเลื่อนตามนิ้ว").toMatch(/translate3d\(-\d+/);
     expect(during.filter((m) => !/^attr:style:(front|back|box)$/.test(m)), "ระหว่างลาก: มีแต่ style ของแถว/พื้นแดง").toEqual([]);
-    await shot(page, `${l}-swipe-dragging`);
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await page.evaluate(() => (window as unknown as { __obs: MutationObserver }).__obs.disconnect());
     // 150 px (< ครึ่งแถว) = ค้างโชว์ปุ่มลบที่ -96
     await expect.poll(() => front.evaluate((el) => el.style.transform)).toBe("translate3d(-96px, 0px, 0px)");
+    await shot(page, `${l}-swipe-dragging`);
     const del = row.getByText(msg(l, "log.swipe.delete"), { exact: true });
     await expect(del).toBeVisible();
     const delBox = (await row.locator("[data-swipe-back] button").boundingBox())!;
@@ -650,12 +650,13 @@ test.describe("CR6.2 P9 P10 P11 P13 การ์ด · ปัดลบ · โน
     await expect(rows(sec)).toHaveCount(3);
     // CR6.3 Q2: ลากไกลแค่ไหนก็ไปสุดแค่ตำแหน่งค้าง (96) · ปล่อยแล้วค้าง ไม่ลบเอง — ลากไป 90% แล้วค้างนิ้วไว้
     await drag(box.width * 0.9, 16, false);
-    await page.waitForTimeout(100);
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
     const capped = await front.evaluate((el) => Number(/translate3d\((-?[\d.]+)px/.exec(el.style.transform)?.[1] ?? 0));
     expect(capped, "ไกลสุด = ตำแหน่งค้าง 96").toBeGreaterThanOrEqual(-96.5);
-    await shot(page, `${l}-swipe-capped`);
+    expect(capped, "ไกลสุด = ตำแหน่งค้าง 96").toBeLessThanOrEqual(-95);
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await expect.poll(() => front.evaluate((el) => el.style.transform)).toBe("translate3d(-96px, 0px, 0px)");
+    await shot(page, `${l}-swipe-capped`);
     await page.waitForTimeout(300);
     await expect(rows(sec), "ไม่ลบเอง").toHaveCount(3);
     await row.locator("[data-swipe-back] button").click(); // ต้องแตะ ลบ

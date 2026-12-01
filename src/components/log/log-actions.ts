@@ -29,7 +29,7 @@ export function tickSet(exRowId: string, setId: string, ctx: ActionCtx, values?:
     if (!e || !s || s.completed_at !== null) return null;
     let ch: SessionChange = values ? updateSet(d, exRowId, setId, values, now) : { draft: d, writes: [] };
     ch = chain(ch, (dd) => checkSet(dd, exRowId, setId, now));
-    if (restAppliesTo(e.track_type)) ch = chain(ch, (dd) => setRest(dd, startRest(now, ctx.restS), now));
+    if (ctx.restS > 0 && restAppliesTo(e.track_type)) ch = chain(ch, (dd) => setRest(dd, startRest(now, ctx.restS), now));
     return ch;
   });
 }
@@ -135,7 +135,7 @@ export function stopStopwatchAndTick(ctx: ActionCtx): R {
     let ch = updateSet(d, e.id, s.id, { duration_s: secs }, now);
     ch = chain(ch, (dd) => checkSet(dd, e.id, s.id, now));
     ch = chain(ch, (dd) => setStopwatch(dd, null, now));
-    if (restAppliesTo(e.track_type)) ch = chain(ch, (dd) => setRest(dd, startRest(now, ctx.restS), now));
+    if (ctx.restS > 0 && restAppliesTo(e.track_type)) ch = chain(ch, (dd) => setRest(dd, startRest(now, ctx.restS), now));
     return ch;
   });
 }

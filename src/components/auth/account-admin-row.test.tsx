@@ -69,7 +69,9 @@ describe("AccountSection · ยืนยันออกจากระบบ", (
     const dialog = await screen.findByRole("dialog", { name: th.account.signOutSheet.title });
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(screen.getByText(th.account.signOutSheet.body)).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: th.account.signOutSheet.cancel }));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: th.account.signOutSheet.cancel }));
+    });
     expect(signOutCalls()).toHaveLength(0);
 
     fireEvent.click(screen.getByRole("button", { name: th.account.signOutSheet.cancel }));

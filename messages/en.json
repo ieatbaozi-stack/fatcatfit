@@ -38,6 +38,32 @@
     "exercises": "Exercises",
     "places": "Places",
     "placesCount": "{count, plural, one {# place} other {# places}}",
+    "units": {
+      "label": "Units",
+      "metric": "Metric",
+      "metricSummary": "kg · cm · km",
+      "metricDetail": "kg · cm · km · km/h",
+      "imperial": "Imperial",
+      "imperialSummary": "lb · in · mi",
+      "imperialDetail": "lb · in · mi · mph",
+      "note": "Updates display units across the app right away. Saved logs convert automatically.",
+      "perExerciseNote": "Exercises switched individually between kg/lb during a workout keep their unit until switched back.",
+      "saved": "Units updated."
+    },
+    "rest": {
+      "label": "Rest timer",
+      "sectionTimer": "Rest timer after saving a set",
+      "off": "Off",
+      "minus15": "−15s",
+      "plus15": "+15s",
+      "minus15Label": "Decrease rest timer by 15 seconds",
+      "plus15Label": "Increase rest timer by 15 seconds",
+      "presetsLabel": "Quick rest presets",
+      "timerNote": "Starts automatically after saving a set for strength and timed exercises (not cardio).",
+      "soundLabel": "Sound when rest ends",
+      "soundNote": "Plays only while the app is open. On iPhone in silent mode, sound may not play.",
+      "saved": "Rest timer updated."
+    },
     "about": "About",
     "credits": "Exercise data credits",
     "back": "Back to Me"
@@ -58,7 +84,8 @@
     "slow": "Hang on a sec",
     "loadingScreen": "Loading…",
     "loadFailed": "Couldn't load. Try again.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "cancel": "Cancel"
   },
   "styleguide": {
     "title": "Style guide",
@@ -1035,7 +1062,8 @@
       "session": "Session",
       "exercise": "My exercise",
       "place": "Place",
-      "pref": "Exercise setting"
+      "pref": "Exercise setting",
+      "profile": "Settings"
     },
     "action": {
       "create": "Create",
@@ -1059,5 +1087,62 @@
       "badClock": "Your phone's clock is off by more than a day. Fix it and log again.",
       "limitReached": "Limit reached"
     }
+  },
+  "history": {
+    "startCta": "Start a workout",
+    "offlineReadOnly": "Offline · History is read-only",
+    "offlineLimit": "Offline · Showing the last 60 days (read-only)",
+    "loadMore": "Load older history",
+    "loadingMore": "Loading…",
+    "loadMoreFailed": "Couldn't load older history. Try again.",
+    "allLoaded": "All history loaded",
+    "durationMin": "{count} min",
+    "durationUnderMin": "Under 1 min",
+    "summaryCounts": "{exercises, plural, one {# exercise} other {# exercises}} · {sets, plural, one {# set} other {# sets}}",
+    "hasRecord": "Includes a personal record",
+    "recordBadge": "Current personal record",
+    "viewSession": "View",
+    "back": "Back to History",
+    "notFoundTitle": "Workout not found",
+    "notFoundBack": "Back to History",
+    "changePlace": "Change place",
+    "changePlaceTitle": "Change place",
+    "placeChanged": "Place updated.",
+    "placeChangeFailed": "Couldn't change place. Try again.",
+    "noPlaces": "No places available",
+    "currentPlace": "Current",
+    "deleteSession": "Delete workout",
+    "deleteSessionConfirm": {
+      "title": "Delete this workout?",
+      "body": "All exercises and sets in this workout will be permanently deleted.",
+      "ok": "Delete workout"
+    },
+    "sessionDeleted": "Workout deleted.",
+    "sessionDeleteFailed": "Couldn't delete workout. Try again.",
+    "editSetLabel": "Edit set {n} of {name}",
+    "editSetTitle": "{name} · Set {n}",
+    "setChipWarmup": "W Warm-up",
+    "setChipNormal": "Normal",
+    "setChipDrop": "D Drop set",
+    "setChipFailure": "F Failure",
+    "durationHint": "e.g. 1:30 or 90",
+    "invalidNumber": "Invalid number format",
+    "requiredField": "This field is required",
+    "saveSet": "Save",
+    "savingSet": "Saving…",
+    "deleteSet": "Delete set",
+    "deleteSetConfirm": {
+      "title": "Delete this set?",
+      "body": "This set cannot be restored. Records for this exercise will be recalculated.",
+      "lastSetNote": "This is the last set. Deleting it leaves this workout with no sets.",
+      "ok": "Delete set"
+    },
+    "setDeleted": "Set deleted.",
+    "setDeleteFailed": "Couldn't delete set. Try again.",
+    "bodyweightOnly": "Bodyweight",
+    "inclineLabel": "{pct}% incline",
+    "repsCount": "{count, plural, one {# rep} other {# reps}}",
+    "noSets": "No sets in this workout",
+    "close": "Close"
   }
 }

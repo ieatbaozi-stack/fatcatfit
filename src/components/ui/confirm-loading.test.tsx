@@ -156,12 +156,39 @@ describe("LoadingScreen (P1)", () => {
     const { rerender } = render(wrap(<LoadingScreen active />));
     expect(main.hasAttribute("inert")).toBe(true);
     expect(main.getAttribute("aria-busy")).toBe("true");
-    tick(LOADING_SHOW_AFTER_MS + LOADING_MIN_SHOWN_MS + 50);
+    tick(LOADING_SHOW_AFTER_MS + 10);
+    tick(50); // double-rAF enters fade-in and starts the min-shown hold timer
+    tick(LOADING_MIN_SHOWN_MS + 50);
     expect(main.hasAttribute("inert")).toBe(true);
     rerender(wrap(<LoadingScreen active={false} />));
-    tick(LOADING_MIN_SHOWN_MS + LOADING_FADE_OUT_MS + 10);
+    tick(LOADING_FADE_OUT_MS + 10);
     expect(main.hasAttribute("inert")).toBe(false);
     expect(main.hasAttribute("aria-busy")).toBe(false);
+  });
+
+  it("double-rAF ช้า (เช่น CI โหลดหนัก 120 ms) ยังนับเวลาขั้นต่ำ 600 ms หลังเริ่ม fade เข้าจริง", () => {
+    const origRaf = window.requestAnimationFrame;
+    const origCancel = window.cancelAnimationFrame;
+    window.requestAnimationFrame = (cb) => window.setTimeout(() => cb(performance.now()), 60);
+    window.cancelAnimationFrame = (id) => window.clearTimeout(id);
+    try {
+      const { rerender } = render(wrap(<LoadingScreen active />));
+      tick(LOADING_SHOW_AFTER_MS + 10); // show fires at 200 ms
+      rerender(wrap(<LoadingScreen active={false} />));
+      tick(130); // double-rAF takes 120 ms -> fade-in enters now
+      const el = () => document.querySelector<HTMLElement>("[data-loading-screen]");
+      expect(el()?.style.opacity).toBe("1");
+      // Must remain visible for at least 600 ms AFTER fade-in entered (not from 200 ms)
+      tick(LOADING_MIN_SHOWN_MS - 10);
+      expect(el()?.style.opacity).toBe("1");
+      expect(el()?.getAttribute("data-fade")).toBe("in");
+      tick(40);
+      expect(el()?.style.opacity).toBe("0");
+      expect(el()?.getAttribute("data-fade")).toBe("out");
+    } finally {
+      window.requestAnimationFrame = origRaf;
+      window.cancelAnimationFrame = origCancel;
+    }
   });
 
   it("CR6.3: หน้าล้มหายทันที ไม่ fade", () => {

@@ -56,7 +56,9 @@ describe("ConsentScreen · ของค้างในเครื่องก�
     fireEvent.click(screen.getByRole("button", { name: th.consent.existing.signOut }));
     const sheet = await screen.findByRole("dialog", { name: warnTitle(2) });
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(within(sheet).getByRole("button", { name: th.account.signOutQueue.cancel }));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(within(sheet).getByRole("button", { name: th.account.signOutQueue.cancel }));
+    });
     fireEvent.click(within(sheet).getByRole("button", { name: th.account.signOutQueue.cancel }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();

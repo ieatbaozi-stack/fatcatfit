@@ -1,12 +1,6 @@
-import { getTranslations } from "next-intl/server";
-import { EmptyState, PageHeader } from "@/components/ui/empty-state";
+import { HistoryScreen } from "@/components/history/history-screen";
 
-export default async function HistoryPage() {
-  const t = await getTranslations();
-  return (
-    <>
-      <PageHeader title={t("nav.history")} />
-      <EmptyState pose="peek">{t("empty.history")}</EmptyState>
-    </>
-  );
+// History tab (/history + /history?id=<uuid> · R3b · UX 20.1–20.2)
+export default function HistoryPage() {
+  return <HistoryScreen />;
 }

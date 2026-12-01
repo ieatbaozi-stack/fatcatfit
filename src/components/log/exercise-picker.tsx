@@ -52,7 +52,7 @@ export function ExercisePicker({ inSession, swapFor = null, swapForLabel = null,
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
-  const units = unitsFromProfile(view.snapshot?.profile);
+  const units = unitsFromProfile(view.profile ?? view.snapshot?.profile);
 
   const isSwap = swapFor !== null && typeof onSwap === "function";
 

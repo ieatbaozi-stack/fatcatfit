@@ -3,6 +3,7 @@
 // ครอบทั้งเซสชันของเครื่องนี้ (ร่างในเครื่อง) และเซสชันค้างจากอีกเครื่อง (bootstrap.active_sessions)
 
 import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { Button, TextButton } from "@/components/ui/button";
@@ -16,7 +17,7 @@ import { mutateSession, sessionCategories, categoryLookup } from "./session-logi
 import { titleOfCategories } from "./session-title";
 
 type Ask = { kind: "local"; endAt: number | null } | { kind: "server"; ws: WireSession; endAt: number | null };
-type AutoEnded = { count: number; detail: string | null };
+type AutoEnded = { count: number; detail: string | null; sessionId: string | null };
 
 const AUTO_OPEN_FLAG = "fcf:auto-open";
 const TOAST_MS = 6000;
@@ -49,6 +50,7 @@ async function finishServerSession(ws: WireSession, endAt: number | null): Promi
 export function ResumeGate({ onLogPage = false }: { onLogPage?: boolean }) {
   const t = useTranslations("log");
   const tc = useTranslations("exercise.category");
+  const th = useTranslations("history");
   const locale = useLocale();
   const router = useRouter();
   const view = useLocalView();
@@ -80,7 +82,12 @@ export function ResumeGate({ onLogPage = false }: { onLogPage?: boolean }) {
           if (onLogPage) once(AUTO_OPEN_FLAG);
           else if (once(AUTO_OPEN_FLAG)) router.replace("/log");
         } else if (dec.kind === "ask") setAsk({ kind: "local", endAt: dec.endAt });
-        else if (dec.endAt !== null) setAuto({ count: 1, detail: t("autoEnded.detail", { name: nameOf(draft), date: fmtDate(draft.session.started_at), time: fmtTime(dec.endAt) }) });
+        else if (dec.endAt !== null)
+          setAuto({
+            count: 1,
+            detail: t("autoEnded.detail", { name: nameOf(draft), date: fmtDate(draft.session.started_at), time: fmtTime(dec.endAt) }),
+            sessionId: draft.session.id,
+          });
         return;
       }
       if (!doServer) return;
@@ -88,8 +95,9 @@ export function ResumeGate({ onLogPage = false }: { onLogPage?: boolean }) {
       const now = Date.now();
       let ended = 0;
       let first: AutoEnded["detail"] = null;
+      let firstId: string | null = null;
       let pending: Ask | null = null;
-      for (const ws of view.snapshot?.active_sessions ?? []) {
+      for (const ws of view.activeServerSessions) {
         const d = draftFromWire(ws, now);
         const r = resumeDecision(d, now);
         if (r.kind === "auto_end") {
@@ -97,10 +105,11 @@ export function ResumeGate({ onLogPage = false }: { onLogPage?: boolean }) {
           if (r.endAt !== null) {
             ended += 1;
             first ??= t("autoEnded.detail", { name: nameOf(d), date: fmtDate(ws.started_at), time: fmtTime(r.endAt) });
+            firstId ??= ws.id;
           }
         } else pending ??= { kind: "server", ws, endAt: r.kind === "ask" ? r.endAt : lastSetAt(ws) };
       }
-      if (ended > 0) setAuto({ count: ended, detail: ended === 1 ? first : null });
+      if (ended > 0) setAuto({ count: ended, detail: ended === 1 ? first : null, sessionId: ended === 1 ? firstId : null });
       if (pending) setAsk(pending);
     })();
     // รันครั้งเดียวต่อการเปิดหน้า (ขึ้นกับ ready และการมี snapshot เท่านั้น)
@@ -142,6 +151,15 @@ export function ResumeGate({ onLogPage = false }: { onLogPage?: boolean }) {
               <p className="text-body text-ink">{auto.count > 1 ? t("autoEnded.many", { count: auto.count }) : t("autoEnded.one")}</p>
               {auto.detail ? <p className="text-caption text-ink-3">{auto.detail}</p> : null}
             </div>
+            {auto.sessionId ? (
+              <Link
+                href={`/history?id=${encodeURIComponent(auto.sessionId)}`}
+                onClick={() => setAuto(null)}
+                className="inline-flex min-h-11 flex-none items-center px-2 text-body font-medium text-ink underline-hand"
+              >
+                {th("viewSession")}
+              </Link>
+            ) : null}
             <button type="button" aria-label={t("autoEnded.close")} onClick={() => setAuto(null)} className="grid size-11 flex-none cursor-pointer place-items-center text-ink">
               <Icon name="close" size={20} />
             </button>

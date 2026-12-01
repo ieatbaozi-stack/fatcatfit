@@ -340,15 +340,18 @@ test.describe("CR6.3 Q4 คำ (เกณฑ์ 4)", () => {
       await collect("pad");
       await padKey(page, l, "next").click();
       await page.keyboard.press("Escape");
+      await expect(page.locator("[data-num-pad]")).toHaveAttribute("data-open", "0");
       await tickAt(sec, 2).click({ force: true }); // ยังไม่ถึงตา
       await collect("gate toast doFirst");
       await tickAt(sec, 1).click();
+      await expect(tickAt(sec, 1)).toHaveAttribute("aria-pressed", "true");
       await tickAt(sec, 0).click({ force: true }); // ถอนผิดแถว
       await collect("gate toast undoLast");
       await tickAt(sec, 1).click();
       await expect(confirmBox(page)).toBeVisible();
       await collect("untick confirm");
       await page.keyboard.press("Escape");
+      await expect(confirmBox(page)).toHaveCount(0);
       await sec.getByRole("button", { name: msg(l, "log.exerciseMenu").replace("{name}", (await sec.getAttribute("aria-label"))!) }).click();
       await collect("exercise menu (swap locked)");
       await page.keyboard.press("Escape");
@@ -358,9 +361,11 @@ test.describe("CR6.3 Q4 คำ (เกณฑ์ 4)", () => {
       await finishBtn(page, l).click();
       await collect("finish confirm");
       await page.keyboard.press("Escape");
+      await expect(confirmBox(page)).toHaveCount(0);
       await page.getByRole("button", { name: msg(l, "log.cancelWorkout"), exact: true }).click();
       await collect("discard confirm");
       await page.keyboard.press("Escape");
+      await expect(confirmBox(page)).toHaveCount(0);
       // จบไม่ได้ (ยังไม่มีเซ็ตที่ทำแล้ว)
       await untick(page, l, tickAt(sec, 1));
       await untick(page, l, tickAt(sec, 0));

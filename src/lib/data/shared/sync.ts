@@ -18,7 +18,7 @@ import {
 } from "./exercise-meta";
 
 // รูปแบบบนสายของ POST /api/sync/push (ADR 0004 ข้อ 3–4) — ใช้ร่วมไคลเอนต์ (คิว/ฟอร์ม) กับเซิร์ฟเวอร์ (ตัดสินจริง)
-// R2 รับ `place` `exercise` · R3a เพิ่ม `workout_session` `session_exercise` `set_record` (R3b เพิ่ม `profile`) · ชื่อช่องบนสายเป็น snake_case · data = ทั้งแถว (ที่ไคลเอนต์ตั้งได้)
+// R2 รับ `place` `exercise` · R3a เพิ่ม `workout_session` `session_exercise` `set_record` · CR6 เพิ่ม `user_exercise_pref` · R3b เพิ่ม `profile` · ชื่อช่องบนสายเป็น snake_case · data = ทั้งแถว (ที่ไคลเอนต์ตั้งได้)
 
 export const PUSH_VERSION = 1;
 export const PUSH_LIMITS = {
@@ -30,7 +30,7 @@ export const PUSH_LIMITS = {
   maxFutureMs: 24 * 60 * 60 * 1000,
 } as const;
 
-export const PUSH_ENTITIES = ["place", "exercise", ...WORKOUT_ENTITIES] as const;
+export const PUSH_ENTITIES = ["place", "exercise", "profile", ...WORKOUT_ENTITIES] as const;
 export type PushEntity = (typeof PUSH_ENTITIES)[number];
 export const PUSH_ACTIONS = ["upsert", "delete"] as const;
 
@@ -114,6 +114,30 @@ export const exerciseDataSchema = z
     path: ["is_unilateral"],
   });
 export type ExerciseData = z.infer<typeof exerciseDataSchema>;
+
+/** เวลาพักตั้งต้นที่อนุญาต (R3 D1): 0 = ปิด · 15..600 วิ ทีละ 15 วิ */
+export const REST_SECONDS_LIMITS = { min: 0, step: 15, max: 600 } as const;
+
+const isConsistentUnitSet = (d: { weight_unit: "kg" | "lb"; length_unit: "cm" | "in"; distance_unit: "km" | "mi" }) =>
+  (d.weight_unit === "kg" && d.length_unit === "cm" && d.distance_unit === "km") ||
+  (d.weight_unit === "lb" && d.length_unit === "in" && d.distance_unit === "mi");
+
+// R3b: push `profile` รับเฉพาะชุดหน่วย (D6: kg/cm/km หรือ lb/in/mi เท่านั้น) และ rest_seconds (D1) · ช่องอื่น (user_id, locale, birth_year ฯลฯ) = invalid (strictObject)
+export const profileDataSchema = z
+  .strictObject({
+    ...serverManaged,
+    weight_unit: z.enum(["kg", "lb"]),
+    length_unit: z.enum(["cm", "in"]),
+    distance_unit: z.enum(["km", "mi"]),
+    rest_seconds: z
+      .number()
+      .int()
+      .min(REST_SECONDS_LIMITS.min)
+      .max(REST_SECONDS_LIMITS.max)
+      .refine((v) => v % REST_SECONDS_LIMITS.step === 0, { message: "invalid_rest_step" }),
+  })
+  .refine(isConsistentUnitSet, { path: ["weight_unit"], message: "mixed_unit_set" });
+export type ProfileData = z.infer<typeof profileDataSchema>;
 
 // ---- รูปแถวบนสายของ GET /api/bootstrap และ GET /api/catalog ----
 
@@ -200,4 +224,11 @@ export type BootstrapResponse = {
   exercise_prefs: WireExercisePref[];
   catalog_version: string;
   server_time: string;
+};
+
+/** R3b: คำตอบของ GET /api/history?before=YYYY-MM-DD&limit=30 */
+export type HistoryResponse = {
+  sessions: WireSession[];
+  has_more: boolean;
+  next_before: string | null;
 };

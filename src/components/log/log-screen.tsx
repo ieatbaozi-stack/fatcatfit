@@ -114,9 +114,10 @@ export function LogScreen() {
   const { catalog } = useCatalogStore({ catalog: true, bootstrap: true }, online);
   const [flashNode, show] = useFlash(false, true);
   const d = view.activeSession;
-  const units = useMemo(() => unitsFromProfile(view.snapshot?.profile), [view.snapshot?.profile]);
+  const profile = view.profile ?? view.snapshot?.profile;
+  const units = useMemo(() => unitsFromProfile(profile), [profile]);
   const summaries = useMemo(() => new Map((view.snapshot?.exercise_summaries ?? []).map((s) => [s.exercise_id, s])), [view.snapshot]);
-  const restS = view.snapshot?.profile?.rest_seconds ?? DEFAULT_REST_S;
+  const restS = profile?.rest_seconds ?? DEFAULT_REST_S;
   const ctx = useMemo<ActionCtx>(() => ({ units, restS, summaries }), [units, restS, summaries]);
   const ctxRef = useRef(ctx);
   useEffect(() => {

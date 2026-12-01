@@ -2,7 +2,8 @@
 // ทำตามสัญญา ADR 0004 ข้อ 4: LWW ด้วย client_updated_at · ลบชนะ (tombstone) · ลบแถวที่ไม่มี = applied
 // ลูกของพ่อแม่ที่ลบแล้ว = stale · พ่อแม่ไม่มี = parent_missing · ประมวลผลตามลำดับ แต่ละรายการอิสระ
 
-import type { BootstrapResponse, PushResult } from "@/lib/data/shared/sync";
+import type { BootstrapResponse, PushResult, WireProfile } from "@/lib/data/shared/sync";
+import type { ExerciseSummary, WireSession } from "@/lib/data/shared/workout";
 
 type Row = { entity: string; id: string; data: Record<string, unknown>; client_updated_at: string; deleted: boolean };
 
@@ -21,12 +22,15 @@ export function createMockServer() {
   const requests: { ops: { op_id: string; entity: string; id: string; action: string; data?: Record<string, unknown> }[] }[] = [];
   let reject: (op: { entity: string; id: string; action: string; data?: Record<string, unknown> }) => string | null = () => null;
   let bootstrapCalls = 0;
+  let recentSessions: WireSession[] = [];
+  let exerciseSummaries: ExerciseSummary[] = [];
 
   const key = (e: string, id: string) => `${e}:${id}`;
 
   function applyOne(op: { op_id: string; entity: string; id: string; action: string; data?: Record<string, unknown>; client_updated_at: string }): PushResult {
     const code = reject(op);
     if (code) return { op_id: op.op_id, status: "rejected", code: code as PushResult["code"] };
+    if (op.entity === "profile" && op.action === "delete") return { op_id: op.op_id, status: "rejected", code: "invalid" };
     const k = key(op.entity, op.id);
     const cur = rows.get(k);
     if (op.action === "delete") {
@@ -72,13 +76,14 @@ export function createMockServer() {
       const mode = modes.length > 0 && modes[0] === "offline" ? modes.shift() : "ok";
       if (mode === "offline") throw new TypeError("Failed to fetch");
       const live = (e: string) => [...rows.values()].filter((r) => r.entity === e && !r.deleted);
+      const prof = live("profile")[0];
       const body: BootstrapResponse = {
-        profile: null,
+        profile: prof ? ({ ...prof.data, client_updated_at: prof.client_updated_at } as WireProfile) : null,
         places: live("place").map((r) => ({ id: r.id, ...r.data }) as never),
         my_exercises: live("exercise").map((r) => ({ id: r.id, ...r.data }) as never),
         active_sessions: [],
-        recent_sessions: [],
-        exercise_summaries: [],
+        recent_sessions: recentSessions,
+        exercise_summaries: exerciseSummaries,
         exercise_prefs: live("user_exercise_pref").map((r) => ({
           id: r.id,
           exercise_id: String(r.data.exercise_id),
@@ -115,6 +120,12 @@ export function createMockServer() {
     /** ใส่แถวตรงๆ (จำลองข้อมูลที่อีกเครื่องส่งไว้แล้ว) */
     seed: (entity: string, id: string, data: Record<string, unknown>, client_updated_at = "2026-01-01T00:00:00.000Z") => {
       rows.set(key(entity, id), { entity, id, data, client_updated_at, deleted: false });
+    },
+    setRecentSessions: (list: WireSession[]) => {
+      recentSessions = list;
+    },
+    setExerciseSummaries: (list: ExerciseSummary[]) => {
+      exerciseSummaries = list;
     },
     requests,
     get bootstrapCalls() {
