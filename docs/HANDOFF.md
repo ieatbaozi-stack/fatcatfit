@@ -5,7 +5,7 @@
 ## สถานะตอนนี้ (Lead อัปเดตเมื่อสถานะเปลี่ยน)
 
 - รุ่นล่าสุดบน production: **v0.8.3** (CR6.3 กันลบเซ็ตพลาด · คำที่เป็นทางการ · การเคลื่อนไหวลื่น + แก้ B2 เตือนรายการค้างส่ง · PR #33 merged 2026-12-01 · `37141ad` · tag + Release `v0.8.3` · boss ทดสอบ iPhone 2026-12-01 ผ่านหมด · contract: [CR6_3_LOG_SAFETY_MOTION_CONTRACT.md](../CR6_3_LOG_SAFETY_MOTION_CONTRACT.md))
-- **กำลังทำ (Lead/Antigravity): R3b ประวัติ + ตั้งค่าหน่วย/เวลาพัก (`v0.9.0`)** บน branch `r3b-history` (แตกจาก `origin/main` `37141ad` · contract: [R3_LOGGING_CONTRACT.md](../R3_LOGGING_CONTRACT.md) ที่ boss อนุมัติ D0–D10 แล้ว 2026-11-24)
+- **ตรวจผ่าน → รอ merge (Lead/Antigravity): R3b ประวัติ + ตั้งค่าหน่วย/เวลาพัก (`v0.9.0`)** บน branch `r3b-history` (แตกจาก `origin/main` `37141ad` · release commit `2762ae6` · Security & Privacy PASS + QA PASS · รอ Lead รันเกตและเปิด PR · contract: [R3_LOGGING_CONTRACT.md](../R3_LOGGING_CONTRACT.md) ที่ boss อนุมัติ D0–D10 แล้ว 2026-11-24)
 - **ห้ามแตะจนกว่า PR ของ R3b merge:** `src/app/(app)/history/**` · `src/app/(app)/me/**` · `src/components/{history,catalog,log}/**` · `src/app/api/history/**` · `src/lib/data/**` · `src/lib/offline/**` · `messages/{th,en}.json` · `tests/e2e/**`
 - ก่อนหน้า: v0.8.2 (CR6.2 · PR #31 + PR #32 `fix/e2e-flaky`) · v0.8.1 (CR6.1 · PR #29) · v0.8.0 (CR6 หน้าจด Active Workout + หน่วย `kg`/`lb` รายท่า · PR #27 · migration `0007`) · v0.7.0 (CR5 · PR #26 merged 2026-11-28) · v0.6.0 (R3a · PR #24)
 - ถัดไปหลังปิด R3b: **R4 (`v0.10.0`)** เทมเพลต + ร่างกาย → **R5 (`v0.11.0`)** ความคืบหน้า → **R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
