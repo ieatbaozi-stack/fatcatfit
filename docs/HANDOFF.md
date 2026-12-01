@@ -4,16 +4,16 @@
 
 ## สถานะตอนนี้ (Lead อัปเดตเมื่อสถานะเปลี่ยน)
 
-- รุ่นล่าสุดบน production: **v0.8.1** (CR6.1 แก้หน้าจด `/log` ให้นิ่ง + แป้นตัวเลข + ติ๊กตามลำดับ + ส่วนหัวมาตรฐาน · PR #29 merged 2026-11-29 · tag + Release `v0.8.1` · contract: [CR6_1_LOG_SMOOTH_FIX_CONTRACT.md](../CR6_1_LOG_SMOOTH_FIX_CONTRACT.md))
-- **boss ทดสอบ `v0.8.1` บน iPhone (เปิดจากหน้าจอโฮม) 2026-11-30: ผ่าน** · feedback เพิ่ม 11 ข้อ → **รอบถัดไป CR6.2 (`v0.8.2`)** ปรับหน้าจด `/log` รอบ 2 (contract + ต้นแบบอนุมัติแล้ว · ตรวจ QA ผ่าน · รอ merge) → ทำก่อน R3b
-- **ระหว่าง CR6.2 ห้ามแตะ** (Lead จะแตะต่อ): หน้าจด `/log` `src/components/log/**` · nav `src/components/nav/**` · `src/components/ui/empty-state.tsx` · `src/app/(app)/**` · `src/app/layout.tsx` · `messages/{th,en}.json` · `tests/e2e/**` — จนกว่า PR ของ CR6.2 merge
-- ก่อนหน้า: v0.8.0 (CR6 หน้าจด Active Workout + หน่วย `kg`/`lb` รายท่า · PR #27 · migration `0007`) · v0.7.0 (CR5 · PR #26 merged 2026-11-28) · v0.6.0 (R3a · PR #24)
-- ถัดไป: **CR6.2 (`v0.8.2`)** **ตรวจแล้ว รอ merge** บน branch `cr6-2-log-polish` (boss อนุมัติ 2026-11-30 · contract [CR6_2_LOG_POLISH_CONTRACT.md](../CR6_2_LOG_POLISH_CONTRACT.md)) · ห้ามแตะเพิ่ม: `src/components/ui/{loading-dots,button}.tsx` กล่องยืนยันใน `src/components/ui/` `src/components/auth/otp-panel.tsx` → **R3b (`v0.9.0`)** แท็บประวัติ + แก้ย้อนหลัง + ตั้งค่าหน่วย/เวลาพัก (ยังไม่มี contract) → **R4 (`v0.10.0`)** เทมเพลต + ร่างกาย → **R5 (`v0.11.0`)** ความคืบหน้า → **R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
+- รุ่นล่าสุดบน production: **v0.8.2** (CR6.2 ปรับหน้าจด `/log` รอบ 2 · PR #31 merged 2026-11-30 · `12f1278` · tag + Release `v0.8.2` · ตามด้วย PR #32 `fix/e2e-flaky` merged 2026-11-30 · `df996fd` · contract: [CR6_2_LOG_POLISH_CONTRACT.md](../CR6_2_LOG_POLISH_CONTRACT.md))
+- **ตรวจผ่าน → รอ merge: CR6.3 กันลบเซ็ตพลาด · คำที่เป็นทางการ · การเคลื่อนไหวลื่น + แก้ B2 เตือนรายการค้างส่ง (`v0.8.3`)** บน branch `cr6-3-log-safety` (release commit `dc2d081` · Security & Privacy PASS + QA PASS · รอเปิด PR · contract: [CR6_3_LOG_SAFETY_MOTION_CONTRACT.md](../CR6_3_LOG_SAFETY_MOTION_CONTRACT.md))
+- **ห้ามแตะจนกว่า PR ของ CR6.3 merge:** `src/components/{log,ui,nav,auth,places}/**` · `src/lib/offline/**` · `src/app/(app)/**` · `src/app/globals.css` · `messages/{th,en}.json` · `tests/e2e/**`
+- ก่อนหน้า: v0.8.1 (CR6.1 · PR #29 · boss ทดสอบ iPhone ผ่าน 2026-11-30) · v0.8.0 (CR6 หน้าจด Active Workout + หน่วย `kg`/`lb` รายท่า · PR #27 · migration `0007`) · v0.7.0 (CR5 · PR #26 merged 2026-11-28) · v0.6.0 (R3a · PR #24)
+- ถัดไปหลังปิด CR6.3: **R3b (`v0.9.0`)** แท็บประวัติ + แก้ย้อนหลัง + ตั้งค่าหน่วย/เวลาพัก (ยังไม่มี contract) → **R4 (`v0.10.0`)** เทมเพลต + ร่างกาย → **R5 (`v0.11.0`)** ความคืบหน้า → **R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
 - Thin wrappers ของ Antigravity subagents อยู่ที่ `.agents/agents/*.md` และตาราง routing อยู่ที่ [.agents/MODEL_ROUTING.md](../.agents/MODEL_ROUTING.md)
 
 ## งานที่ทำใน Antigravity ได้
 
-- แก้บั๊กเล็กที่ทำซ้ำได้ชัด ในหน้าจอที่ **merge เข้า main แล้ว** (welcome/สมัคร/OTP, หน้าฉัน, ออกโค้ดเชิญ, คลังท่า, สถานที่, เครดิต, หน้าจด `/log` (v0.8.1))
+- แก้บั๊กเล็กที่ทำซ้ำได้ชัด ในหน้าจอที่ **merge เข้า main แล้ว** (welcome/สมัคร/OTP, หน้าฉัน, ออกโค้ดเชิญ, คลังท่า, สถานที่, เครดิต, หน้าจด `/log` (v0.8.2))
 - ปรับ UI เล็ก: ระยะห่าง สี ขนาดตัวอักษร การจัดวาง คำในปุ่ม/ข้อความ TH/EN — **ต้องตรง [DESIGN.md](design/DESIGN.md)** (ส้ม `#F9A03A` ใช้ไม่เกิน 1 จุดต่อจอ · ปุ่มแตะ ≥ 44px · คอนทราสต์ ≥ 4.5:1 · ฟอนต์ Noto Sans Thai / Gaegu เฉพาะอังกฤษ · ข้อความต้องมีทั้ง `messages/th.json` และ `messages/en.json`)
 - แก้คำผิด/ชื่อไทยของท่าใน `content/exercises/*.json` (ช่อง `name_th`, `search_terms` เท่านั้น · รัน `npm run catalog:check` ด้วย)
 - เอกสาร: แก้คำ อธิบายโค้ด ตอบคำถาม

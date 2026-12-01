@@ -1,7 +1,8 @@
 "use client";
 // หน้ารอโหลดทับทั้งจอ (CR6.2 P1 · ต้นแบบ docs/design/prototypes/cr6-2-log.html):
 // แมววิ่ง (ท่า running · 5 เฟรม) กลางจอ + "กำลังโหลด…" · บล็อกการแตะจนข้อมูลพร้อม
-// - รอ 200 ms ก่อนแสดง (โหลดเร็วจะไม่กะพริบ · ระหว่างนั้นยังบล็อกการแตะแบบโปร่งใส) · แสดงแล้วอยู่ ≥ 400 ms
+// - รอ 200 ms ก่อนแสดง (โหลดเร็วจะไม่กะพริบ · ระหว่างนั้นยังบล็อกการแตะแบบโปร่งใส) · แสดงแล้วอยู่ ≥ 600 ms
+// - CR6.3 Q5: ค่อยๆ ปรากฏ 180 ms · ค่อยๆ หาย 220 ms (ระหว่างหายยังบล็อกการแตะ/inert จนหายจริง) · ลดการเคลื่อนไหว = ไม่ fade
 // - เกิน 10 วิ หรือโหลดล้ม → ข้อความ + ปุ่มลองใหม่ (ไม่ค้างแมวไปตลอด)
 // - ออฟไลน์ที่มีข้อมูลในเครื่อง = ผู้เรียกส่ง active=false ตั้งแต่แรก จึงไม่ติดหน้ารอ
 
@@ -49,8 +50,15 @@ function useInertBehind(on: boolean, keepTabs: boolean) {
 
 const subscribe = () => () => {};
 
+const prefersReducedMotion = () =>
+  typeof window !== "undefined" &&
+  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+
 export const LOADING_SHOW_AFTER_MS = 200;
-export const LOADING_MIN_SHOWN_MS = 400;
+export const LOADING_MIN_SHOWN_MS = 600;
+const HOLD_FRAME_SLACK_MS = 50;
+export const LOADING_FADE_IN_MS = 180;
+export const LOADING_FADE_OUT_MS = 220;
 export const LOADING_TIMEOUT_MS = 10_000;
 
 type Props = {
@@ -78,6 +86,12 @@ export function LoadingScreen({
   const [timedOut, setTimedOut] = useState(false);
   const [prevActive, setPrevActive] = useState(active);
   const [tries, setTries] = useState(0);
+  /** กำลังค่อยๆ หาย (ยังอยู่ใน DOM และบล็อกการแตะ) */
+  const [leaving, setLeaving] = useState(false);
+  /** เฟรมแรกหลังขึ้นแล้ว → เริ่มค่อยๆ ปรากฏ */
+  const [entered, setEntered] = useState(false);
+  const [prevVisible, setPrevVisible] = useState(false);
+  const [prevError, setPrevError] = useState(false);
   const holdTimer = useRef<number | null>(null);
   /** กดลองใหม่แล้ว: รอบถัดไปแสดงแมววิ่งทันที ไม่หน่วง 200 ms ซ้ำ */
   const skipDelay = useRef(false);
@@ -100,7 +114,8 @@ export function LoadingScreen({
       if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
       holdTimer.current = window.setTimeout(
         () => setHold(false),
-        LOADING_MIN_SHOWN_MS,
+        // นับจากที่เห็นจริง (เฟรมแรกของ fade เข้าช้ากว่าตอน shown ~2 เฟรม) จึงเผื่อ 50 ms
+        LOADING_MIN_SHOWN_MS + HOLD_FRAME_SLACK_MS,
       );
     }, skipDelay.current ? 0 : LOADING_SHOW_AFTER_MS);
     skipDelay.current = false;
@@ -124,14 +139,43 @@ export function LoadingScreen({
   const mounted = useSyncExternalStore(subscribe, () => true, () => false);
   const error = failed || (active && timedOut);
   const visible = error || (shown && (active || hold));
-  useInertBehind(mounted && (visible || active), error && leaveTabs);
-  if (!mounted || (!visible && !active)) return null;
+
+  // visible เปลี่ยน → จัดการ fade (ปรับ state ตอน render ตามแบบของ React)
+  if (prevError !== error) setPrevError(error);
+  if (prevVisible !== visible) {
+    setPrevVisible(visible);
+    if (visible) {
+      setLeaving(false);
+    } else {
+      setEntered(false);
+      // หน้าล้ม (ข้อความ + ลองใหม่) ไม่ fade · fade เฉพาะแมวรอโหลดที่โหลดเสร็จ
+      if (!prevError && !prefersReducedMotion()) setLeaving(true);
+    }
+  }
+  useEffect(() => {
+    if (!visible || entered) return;
+    if (prefersReducedMotion()) {
+      const id = window.setTimeout(() => setEntered(true), 0);
+      return () => window.clearTimeout(id);
+    }
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => setEntered(true)));
+    return () => cancelAnimationFrame(id);
+  }, [visible, entered]);
+  useEffect(() => {
+    if (!leaving) return;
+    const id = window.setTimeout(() => setLeaving(false), LOADING_FADE_OUT_MS);
+    return () => window.clearTimeout(id);
+  }, [leaving]);
+
+  useInertBehind(mounted && (visible || active || leaving), error && leaveTabs);
+  if (!mounted || (!visible && !active && !leaving)) return null;
   const portal = (node: ReactNode) => createPortal(node, document.body);
 
   // 200 ms แรก: บล็อกการแตะแบบโปร่งใส (ยังไม่เห็นแมว) · เนื้อหาข้างหลัง inert อยู่แล้ว
-  if (!visible)
+  if (!visible && !leaving)
     return portal(
       <div
+        key="pending"
         aria-hidden="true"
         data-loading-screen="pending"
         className="fixed inset-0 z-50"
@@ -140,11 +184,17 @@ export function LoadingScreen({
 
   return portal(
     <div
+      key="screen"
       data-loading-screen={error ? "error" : "loading"}
       role={error ? "alert" : "status"}
       aria-live="polite"
+      data-fade={visible && (entered || prefersReducedMotion()) ? "in" : "out"}
+      style={{
+        opacity: visible && (entered || prefersReducedMotion()) ? 1 : 0,
+        transitionDuration: `${visible ? LOADING_FADE_IN_MS : LOADING_FADE_OUT_MS}ms`,
+      }}
       className={cx(
-        "fixed inset-x-0 top-0 z-50 flex flex-col items-center justify-center gap-2 bg-paper px-6 text-center text-ink-2",
+        "fixed inset-x-0 top-0 z-50 flex flex-col items-center justify-center gap-2 bg-paper px-6 text-center text-ink-2 transition-opacity ease-out motion-reduce:transition-none",
         error && leaveTabs
           ? "bottom-[calc(5.25rem+env(safe-area-inset-bottom))]"
           : "bottom-0",

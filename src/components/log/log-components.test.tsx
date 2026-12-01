@@ -63,13 +63,13 @@ describe("SetRow (CR6.1)", () => {
   it("ตัวจางแสดงเป็นค่าแนะนำ · กด ✓ แถวตาถัดไปใช้ตัวจางเป็นค่าจริง", () => {
     const p = row();
     expect(screen.getByRole("button", { name: /ค่าแนะนำ 50/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "ติ๊กเซ็ต 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "บันทึกเซ็ต 1" }));
     expect(p.onTick).toHaveBeenCalledTimes(1);
     expect(p.onTick).toHaveBeenCalledWith("e1", expect.objectContaining({ id: "s1" }), expect.objectContaining({ weight_input: 50, reps: 8 }));
   });
   it("T1: แถวที่ไม่ใช่ตาถัดไป ติ๊กไม่ได้ ขึ้นข้อความ ทำเซ็ต … ก่อน", () => {
     const p = row({ isNext: false, nextLabel: "W" });
-    const tick = screen.getByRole("button", { name: "ยังติ๊กไม่ได้ · ทำเซ็ต W ก่อน" });
+    const tick = screen.getByRole("button", { name: "ยังบันทึกไม่ได้ · ทำเซ็ต W ก่อน" });
     expect(tick.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(tick);
     expect(p.onTick).not.toHaveBeenCalled();
@@ -78,18 +78,18 @@ describe("SetRow (CR6.1)", () => {
   it("T2: ยกเลิกติ๊กได้เฉพาะแถวที่ติ๊กล่าสุด", () => {
     const done = dset("s1", { completed_at: "2026-01-01T00:00:00.000Z", weight_input: 50, weight_unit: "kg", reps: 8 });
     const locked = row({ set: done, isNext: false, isLast: false, lastLabel: "3" });
-    fireEvent.click(screen.getByRole("button", { name: "เซ็ต 1 ติ๊กแล้ว" }));
+    fireEvent.click(screen.getByRole("button", { name: "เซ็ต 1 ทำแล้ว" }));
     expect(locked.onUntick).not.toHaveBeenCalled();
-    expect(locked.onGate).toHaveBeenCalledWith("ยกเลิกได้เฉพาะเซ็ตล่าสุด (เซ็ต 3)");
+    expect(locked.onGate).toHaveBeenCalledWith("ถอนได้เฉพาะเซ็ตล่าสุด (เซ็ต 3)");
     cleanup();
     const last = row({ set: done, isNext: false, isLast: true });
-    fireEvent.click(screen.getByRole("button", { name: "เอาติ๊กเซ็ต 1 ออก" }));
+    fireEvent.click(screen.getByRole("button", { name: "ถอนเซ็ต 1" }));
     expect(last.onUntick).toHaveBeenCalledTimes(1);
   });
   it("ค่าที่แป้นพิมพ์ค้างอยู่ถูกรวมเข้าตอนกด ✓ (ไม่ต้อง commit ก่อน)", () => {
     const p = row({ pad: { field: "weight", text: "52.5", fresh: false } });
     expect(screen.getByRole("button", { name: /น้ำหนัก kg · เซ็ต 1: 52.5/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "ติ๊กเซ็ต 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "บันทึกเซ็ต 1" }));
     expect(p.onTick).toHaveBeenCalledWith("e1", expect.anything(), expect.objectContaining({ weight_input: 52.5, reps: 8 }));
   });
   it("แป้น commit ค่า: ถูกช่วง = เขียนลงร่าง · นอกช่วง = เก็บในแถวพร้อมข้อความ ไม่เขียน", () => {
@@ -213,45 +213,83 @@ describe("SetTypePopover", () => {
 });
 
 describe("FinishDialog (เหลือเฉพาะกรณีจบไม่ได้ · CR6.2 P7)", () => {
-  it("ไม่ได้ติ๊กอะไรเลย → โฟกัสเริ่มที่ปุ่มปลอดภัย · Esc = กลับไปเล่นต่อ", () => {
+  it("ไม่ได้ติ๊กอะไรเลย → โฟกัสเริ่มที่ปุ่มปลอดภัย · Esc = ฝึกต่อ", () => {
     const back = vi.fn();
     renderWithIntl(<FinishDialog onBack={back} onCancelWorkout={() => {}} />);
     expect(screen.getByRole("alertdialog")).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "กลับไปเล่นต่อ" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "ฝึกต่อ" }));
     fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
     expect(back).toHaveBeenCalled();
   });
-  it("ไม่ได้ติ๊กอะไรเลย → กลับไปเล่นต่อ / ยกเลิกการฝึก", () => {
+  it("ไม่ได้ติ๊กอะไรเลย → ฝึกต่อ / ยกเลิกการฝึก", () => {
     const cancel = vi.fn();
     renderWithIntl(<FinishDialog onBack={() => {}} onCancelWorkout={cancel} />, "en");
-    expect(screen.getByText("Nothing logged yet")).toBeTruthy();
+    expect(screen.getByText("No sets completed yet")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancel workout" }));
     expect(cancel).toHaveBeenCalled();
   });
 });
 
 describe("SwipeRow", () => {
-  it("ปัดซ้ายเกินครึ่งแถว = ลบ · เริ่มใกล้ขอบซ้าย (< 24px) ไม่รับท่า · เมาส์ไม่รับท่า", () => {
-    const del = vi.fn();
+  const setup = (props: { done?: boolean; onDoneBlocked?: () => void; onDelete?: () => void } = {}) => {
     renderWithIntl(
-      <SwipeRow rowId="r" onDelete={del} bg="bg-paper">
+      <SwipeRow rowId="r" onDelete={props.onDelete ?? (() => {})} done={props.done} onDoneBlocked={props.onDoneBlocked} bg="bg-paper">
         <div data-testid="row">row</div>
       </SwipeRow>,
     );
     const row = screen.getByTestId("row").parentElement!;
     Object.defineProperty(row.parentElement!, "offsetWidth", { value: 320 });
-    const swipe = (x0: number, x1: number, type = "touch") => {
+    const swipe = (x0: number, x1: number, type = "touch", dur = 400) => {
       const ev = (t: string, x: number, ts: number) => ({ pointerId: 1, isPrimary: true, pointerType: type, clientX: x, clientY: 10, timeStamp: ts, type: t });
       fireEvent.pointerDown(row, ev("down", x0, 0));
-      fireEvent.pointerMove(row, ev("move", (x0 + x1) / 2, 50));
-      fireEvent.pointerMove(row, ev("move", x1, 100));
-      fireEvent.pointerUp(row, ev("up", x1, 400));
+      fireEvent.pointerMove(row, ev("move", (x0 + x1) / 2, dur / 2));
+      fireEvent.pointerMove(row, ev("move", x1, dur));
+      fireEvent.pointerUp(row, ev("up", x1, dur));
     };
+    return { row, swipe, back: row.parentElement!.querySelector<HTMLElement>("[data-swipe-back]")! };
+  };
+
+  it("CR6.3 Q2: ปัดซ้ายไกลแค่ไหนหรือเร็วแค่ไหนก็ไม่ลบเอง · ค้างโชว์ปุ่มลบ · แตะ ลบ ถึงลบ · ขอบซ้าย/เมาส์ไม่รับท่า", () => {
+    const del = vi.fn();
+    const { row, swipe } = setup({ onDelete: del });
     swipe(SWIPE_EDGE_PX - 5, 0);
     swipe(300, 20, "mouse");
+    expect(row.style.transform).toBe("");
+    swipe(300, 0, "touch", 40); // ปัดสุดแรง
     expect(del).not.toHaveBeenCalled();
-    swipe(300, 60);
+    expect(row.style.transform).toBe("translate3d(-96px, 0px, 0px)");
+    fireEvent.click(screen.getByRole("button", { name: "ลบ", hidden: true }));
     expect(del).toHaveBeenCalledTimes(1);
+  });
+
+  it("CR6.3 Q2: ปัดสั้น (< 72px) เด้งกลับ ไม่ค้าง", () => {
+    const del = vi.fn();
+    const { row, swipe } = setup({ onDelete: del });
+    swipe(300, 250);
+    expect(row.style.transform).toBe("");
+    expect(del).not.toHaveBeenCalled();
+  });
+
+  it("CR6.3 Q1: แถวที่ทำแล้ว ลากหนืดไม่เกิน 40px ไม่มีพื้นแดง ไม่ลบ เด้งกลับ และแจ้งเตือนเมื่อลากเกินราว 24px", () => {
+    const del = vi.fn();
+    const blocked = vi.fn();
+    const queue: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => queue.push(cb));
+    const { row, swipe, back } = setup({ done: true, onDelete: del, onDoneBlocked: blocked });
+    const ev = (x: number, ts: number) => ({ pointerId: 1, isPrimary: true, pointerType: "touch", clientX: x, clientY: 10, timeStamp: ts });
+    fireEvent.pointerDown(row, ev(300, 0));
+    fireEvent.pointerMove(row, ev(280, 20));
+    fireEvent.pointerMove(row, ev(60, 60));
+    queue.splice(0).forEach((cb) => cb(0));
+    expect(row.style.transform).toBe("translate3d(-40px, 0px, 0px)");
+    expect(back.style.visibility).toBe("hidden");
+    fireEvent.pointerUp(row, ev(60, 100));
+    expect(row.style.transform).toBe("");
+    expect(blocked).toHaveBeenCalledTimes(1);
+    expect(del).not.toHaveBeenCalled();
+    swipe(300, 270); // ลากสั้น: ไม่แจ้งเตือน
+    expect(blocked).toHaveBeenCalledTimes(1);
+    raf.mockRestore();
   });
 
   /** P10: ระหว่างลากแถวไม่ถูกวาดใหม่ (ไม่มี setState ทุก pointermove) · เลื่อนด้วย transform ตรง */

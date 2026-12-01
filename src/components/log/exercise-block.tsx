@@ -181,14 +181,16 @@ function ExerciseBlockImpl({ ex, unilateral, summary, units, weightUnit, note, l
             />
           ))}
 
-          <button
-            type="button"
-            onClick={() => onAddSet(ex)}
-            className="mt-2 inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-hand bg-paper-2 text-body font-medium text-ink transition-[transform,background-color] duration-150 active:scale-[0.985] active:bg-surface-2"
-          >
-            <Icon name="plus" size={18} strokeWidth={2.6} />
-            {t("addSet")}
-          </button>
+          <div className="mt-2 px-6" data-narrow-add>
+            <button
+              type="button"
+              onClick={() => onAddSet(ex)}
+              className="inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-hand bg-paper-2 text-body font-medium text-ink transition-[transform,background-color] duration-150 active:scale-[0.985] active:bg-surface-2"
+            >
+              <Icon name="plus" size={18} strokeWidth={2.6} />
+              {t("addSet")}
+            </button>
+          </div>
         </>
       ) : null}
     </section>

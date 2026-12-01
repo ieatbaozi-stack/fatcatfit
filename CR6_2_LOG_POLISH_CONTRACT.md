@@ -1,6 +1,6 @@
 # CR6.2 — ปรับหน้าจดรอบ 2 ตาม feedback ของ boss (`v0.8.2`)
 
-> ร่าง 1 · 2026-11-30 · ผู้เขียน: Lead · สถานะ: **ตรวจ → รอ merge (`v0.8.2`)** · QA รอบ 2 PASS (`07088fe`) · ยังไม่เปิด PR (boss ลองต้นแบบแล้วอนุมัติ P1–P13 ตามข้อเสนอทั้งหมด 2026-11-30)
+> ร่าง 1 · 2026-11-30 · ผู้เขียน: Lead · สถานะ: **ปิดแล้ว (`v0.8.2` · PR #31 merged 2026-11-30 · `12f1278` · tag + Release `v0.8.2`)** (boss ลองต้นแบบแล้วอนุมัติ P1–P13 ตามข้อเสนอทั้งหมด 2026-11-30)
 > ต่อจาก [CR6_1_LOG_SMOOTH_FIX_CONTRACT.md](CR6_1_LOG_SMOOTH_FIX_CONTRACT.md) (`v0.8.1` · boss ทดสอบบน iPhone ผ่าน 2026-11-30)
 
 ## ทำไมต้องมีรอบนี้
@@ -91,7 +91,7 @@ boss ทดสอบ `v0.8.1` ผ่าน แล้วให้ feedback 11 ข
 
 ## สถานะ
 
-draft → boss อนุมัติ 2026-11-30 → กำลังทำ (ux-brand ∥ frontend) → ตรวจ (qa-test รอบ 2 PASS) → **รอ merge (`v0.8.2`)** → ปิด (หลัง boss ทดสอบ iPhone)
+draft → boss อนุมัติ 2026-11-30 → กำลังทำ (ux-brand ∥ frontend) → ตรวจ (qa-test รอบ 2 PASS) → รอ merge → **ปิดแล้ว (`v0.8.2` · PR #31 merged 2026-11-30 · `12f1278` · tag + Release `v0.8.2`)**
 
 ## บันทึกระหว่างรอบ
 
@@ -104,4 +104,6 @@ draft → boss อนุมัติ 2026-11-30 → กำลังทำ (ux-br
 | 2026-11-30 | qa-test รอบ 1 `be61526` **NOT PASS**: B1 ปุ่มข้ามคอนทราสต์ 1.10 · B2 ลองใหม่ค้าง · B3 ลู่วิ่งตัดค่า · I1 OTP cap | แก้ใน `3974a57` `6e51c60` |
 | 2026-11-30 | qa-test รอบ 2 `07088fe` **PASS** เกณฑ์ 1–13 | e2e 627 ผ่าน · 0 ล้ม · 101 ข้าม (รายงาน qa-test) · unit 1457 (ผลของ Lead/secretary ดู `docs/reports/2026-11-30.md`) |
 | 2026-11-30 | คำตัดสิน Lead ระหว่างทำ | กล่องจบตอนยังไม่ติ๊กเลย = กล่องเดิม · ปุ่มอันตรายแบบกรอบ warn · ปัดเร็วลบเมื่อ > 40% · ช่องกรอกแบบแน่น · `store.ts` ใช้ fresh retry |
-| 2026-11-30 | ตรวจเอกสารทุกไฟล์ (secretary) | ปรับสถานะ contract/PROCESS/README/HANDOFF/VERSIONING · ADR 0004 เพิ่มหมดเวลา/ลองใหม่ · ดูรายงาน |
+| 2026-11-30 | ตรวจเอกสารทุกไฟล์ (secretary `3e8f080`) + Lead `0c71d67` | ปรับสถานะ contract/PROCESS/README/HANDOFF/VERSIONING · ADR 0004 เพิ่มหมดเวลา/ลองใหม่ · ปรับขนาดแมวโหลดในเอกสารและคอมเมนต์ |
+| 2026-11-30 | ปิดรอบการ merge (Lead) | PR #31 merged 15:15 +0700 (`12f1278`) · tag + Release `v0.8.2` · ตามด้วย PR #32 `fix/e2e-flaky` (`df996fd` · commit `19280ed`) แก้ race ของ e2e บน main CI |
+| 2026-11-30 | feedback หลัง `v0.8.2` | boss ให้ feedback เพิ่ม 5 ข้อ → รอบถัดไป [CR6_3_LOG_SAFETY_MOTION_CONTRACT.md](CR6_3_LOG_SAFETY_MOTION_CONTRACT.md) (`v0.8.3`) |

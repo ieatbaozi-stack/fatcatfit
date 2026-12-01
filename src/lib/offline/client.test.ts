@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applySessionChange,
   BOOTSTRAP_AFTER_APPLY_MS,
@@ -10,8 +10,11 @@ import {
   discardRejected,
   flushBeforeSignOut,
   getLocalView,
+  getOfflineUser,
   getSyncStatus,
   initOffline,
+  isSyncStatusKnown,
+  readUnsentCounts,
   listRejected,
   refreshSnapshot,
   resumeOfflineFromDevice,
@@ -717,5 +720,145 @@ describe("bootstrap: timeout + ลองใหม่ (CR6.2 B2)", () => {
     expect(g.calls[0].signal?.aborted).toBe(true);
     expect(await p).toBe(false);
     expect(getLocalView().snapshot).toBeNull();
+  });
+});
+
+describe("B2 (CR6.3): แตะออกจากระบบก่อนฐานในเครื่องนับคิวเสร็จ", () => {
+  /** store ที่มีของค้าง 1 แถว (จดตอนออฟไลน์แล้วปิดแท็บ) */
+  async function storeWithPending() {
+    const h = setup();
+    h.server.next("offline");
+    await initOffline(USER, h.deps);
+    await writeEntity("place", U(1), { name: "a" });
+    closeOffline();
+    return h;
+  }
+
+  function gate<T>() {
+    let open: (v: T) => void = () => {};
+    const p = new Promise<T>((r) => (open = r));
+    return { p, open };
+  }
+
+  it("ฐานกำลังเปิด (openStore ยังไม่ตอบ): status ยังไม่รู้ · flushBeforeSignOut รอเปิดเสร็จแล้วนับจริง ไม่ตอบว่า clean", async () => {
+    const h = await storeWithPending();
+    h.server.next("offline");
+    const g = gate<void>();
+    void initOffline(USER, { ...h.deps, openStore: async () => (await g.p, h.store) });
+    expect(isSyncStatusKnown()).toBe(false);
+    expect(getSyncStatus().pending).toBe(0); // ค่าเริ่มต้นที่เคยทำให้ข้ามกล่องเตือน
+    const r = flushBeforeSignOut(50, { userId: USER });
+    g.open();
+    expect(await r).toMatchObject({ clean: false, pending: 1, rejected: 0 });
+    expect(isSyncStatusKnown()).toBe(true);
+  });
+
+  it("ฐานเปิดแล้วแต่ยังนับคิวไม่เสร็จ: ยังไม่รู้ · readUnsentCounts คืนจำนวนจริง", async () => {
+    const h = await storeWithPending();
+    const g = gate<void>();
+    const slow: OfflineStore = { ...h.store, recoverInflight: async () => (await g.p, h.store.recoverInflight()) };
+    const opened = initOffline(USER, { ...h.deps, openStore: async () => slow });
+    await settle();
+    expect(isSyncStatusKnown()).toBe(false);
+    expect(await readUnsentCounts({ userId: USER })).toEqual({ pending: 1, rejected: 0, unknown: false });
+    g.open();
+    await opened;
+    expect(isSyncStatusKnown()).toBe(true);
+  });
+
+  it("ยังไม่เปิดฐานเลย: อ่านจากฐานของผู้ใช้นั้นตรงๆ แล้วปิด (ไม่ส่งเครือข่าย) · เปิดฐานล้ม = unknown ไม่ใช่ว่าง (L1)", async () => {
+    const h = await storeWithPending();
+    let closed = 0;
+    const openStore = async () => ({ ...h.store, close: () => void closed++ });
+    const before = h.server.count("place");
+    expect(await readUnsentCounts({ userId: USER, openStore })).toEqual({ pending: 1, rejected: 0, unknown: false });
+    expect(await flushBeforeSignOut(50, { userId: USER, openStore })).toMatchObject({ clean: false, pending: 1, outcome: "not_ready" });
+    expect(closed).toBe(2);
+    expect(h.server.count("place")).toBe(before);
+    expect(isSyncStatusKnown()).toBe(false);
+    const broken = async (): Promise<OfflineStore> => {
+      throw new Error("no idb");
+    };
+    expect(await flushBeforeSignOut(50, { userId: USER, openStore: broken })).toMatchObject({ clean: false, unknown: true, pending: 0 });
+    expect(await readUnsentCounts({ userId: USER, openStore: broken })).toEqual({ pending: 0, rejected: 0, unknown: true });
+    // อ่านล้มหลังเปิดได้ = unknown + ยังปิดฐาน
+    const badRead = async () => ({ ...h.store, outboxAll: async () => Promise.reject(new Error("read")), close: () => void closed++ });
+    expect(await readUnsentCounts({ userId: USER, openStore: badRead })).toMatchObject({ unknown: true });
+    expect(closed).toBe(3);
+  });
+
+  it("ไม่มี IndexedDB ในเบราว์เซอร์เลย = ไม่มีอะไรให้หาย (ว่างจริง ไม่ใช่ unknown)", async () => {
+    expect(typeof globalThis.indexedDB).toBe("undefined");
+    expect(await readUnsentCounts({ userId: USER })).toEqual({ pending: 0, rejected: 0, unknown: false });
+    expect(await flushBeforeSignOut(50, { userId: USER })).toMatchObject({ clean: true, unknown: false });
+  });
+
+  it("indexedDB.open ไม่ตอบเลย (iOS) = unknown ภายในเพดานเวลา ไม่ค้าง (L2)", async () => {
+    const never = () => new Promise<OfflineStore>(() => {});
+    expect(await readUnsentCounts({ userId: USER, openStore: never, timeoutMs: 30 })).toEqual({ pending: 0, rejected: 0, unknown: true });
+    expect(await flushBeforeSignOut(50, { userId: USER, openStore: never, timeoutMs: 30 })).toMatchObject({ clean: false, unknown: true });
+    // ฐานกำลังเปิดแต่ค้าง → flushBeforeSignOut ก็มีเพดาน
+    const h = setup();
+    const g = gate<void>();
+    const opened = initOffline(USER, { ...h.deps, openStore: async () => (await g.p, h.store) });
+    expect(await flushBeforeSignOut(50, { userId: USER, timeoutMs: 30 })).toMatchObject({ clean: false, unknown: true, outcome: "timeout" });
+    g.open(); // ไม่ทิ้งการเปิดค้างไว้ให้เทสต์ถัดไป
+    await opened;
+  });
+
+  it("ฐานที่เปิดอยู่อ่านคิวล้ม = unknown (ไม่ใช้ status ค่าเก่า)", async () => {
+    const h = setup();
+    await initOffline(USER, h.deps);
+    h.store.outboxAll = async () => Promise.reject(new Error("read"));
+    expect(await readUnsentCounts({ userId: USER })).toMatchObject({ unknown: true });
+    expect(await flushBeforeSignOut(50, { userId: USER })).toMatchObject({ clean: false, unknown: true });
+  });
+
+  it("คิวว่างจริง: เปิดเสร็จแล้ว status รู้ทันที (ทางปกติไม่ต้องรอ) · ปิดฐาน = กลับเป็นไม่รู้", async () => {
+    const h = setup();
+    await initOffline(USER, h.deps);
+    expect(isSyncStatusKnown()).toBe(true);
+    expect(getSyncStatus()).toMatchObject({ pending: 0, rejected: 0 });
+    closeOffline();
+    expect(isSyncStatusKnown()).toBe(false);
+  });
+
+  it("ฐานที่เปิดอยู่เป็นของคนอื่น: นับจากฐานของผู้ใช้ที่จะถูกลบ", async () => {
+    const h = await storeWithPending();
+    const other = setup();
+    await initOffline("user_b", other.deps);
+    expect(await readUnsentCounts({ userId: USER, openStore: async () => h.store })).toEqual({ pending: 1, rejected: 0, unknown: false });
+  });
+
+  it("closeOffline ระหว่าง openStore ยังไม่ตอบ: ยกเลิกการเปิดที่ค้างอยู่ ปิด store ที่มาทีหลัง ไม่ตั้ง ctx และไม่ตั้ง offline user id", async () => {
+    const h = setup();
+    const g = gate<void>();
+    let closed = 0;
+    const lateStore: OfflineStore = { ...h.store, close: () => void closed++ };
+    const opened = initOffline(USER, { ...h.deps, openStore: async () => (await g.p, lateStore) });
+    closeOffline();
+    g.open();
+    await opened;
+    await settle();
+    expect(getOfflineUser()).toBeNull();
+    expect(getOfflineUserId()).toBeNull();
+    expect(isSyncStatusKnown()).toBe(false);
+    expect(closed).toBe(1);
+    expect(h.server.bootstrapCalls).toBe(0);
+  });
+
+  it("memoryOnly บนเบราว์เซอร์ที่มี IndexedDB: statusKnown เป็น false · readUnsentCounts และ flushBeforeSignOut คืน unknown", async () => {
+    const h = setup();
+    vi.stubGlobal("indexedDB", {});
+    try {
+      await initOffline(USER, { ...h.deps, openStore: async () => Promise.reject(new Error("blocked")) });
+      await settle();
+      expect(getLocalView().memoryOnly).toBe(true);
+      expect(isSyncStatusKnown()).toBe(false);
+      expect(await readUnsentCounts({ userId: USER })).toEqual({ pending: 0, rejected: 0, unknown: true });
+      expect(await flushBeforeSignOut(50, { userId: USER })).toMatchObject({ clean: false, unknown: true });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

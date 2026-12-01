@@ -48,7 +48,7 @@ export function PlaceChip({ className }: { className?: string }) {
       </div>
     );
   } else if (pending) {
-    body = slow ? <div aria-hidden="true" className="h-11 w-35 rounded-hand border-draw-thin border-dashed border-ink-3" /> : null;
+    body = slow ? <div aria-hidden="true" className="h-12 w-35 rounded-hand border-draw-thin border-dashed border-ink-3" /> : null;
   } else if (current) {
     body = (
       <>
@@ -71,7 +71,7 @@ export function PlaceChip({ className }: { className?: string }) {
   }
 
   return (
-    <div className={cx("flex flex-col items-center gap-2", className)}>
+    <div className={cx("flex h-12 w-full flex-col items-center justify-center gap-2", className)}>
       {body}
       {open && places ? <PlacePickerSheet places={places} currentId={current?.id ?? null} onPick={(p) => void pick(p)} onClose={() => setOpen(false)} /> : null}
       {toastNode}

@@ -535,7 +535,7 @@ export function LogScreen() {
   }
 
   return (
-    <div className={cx(HEADER_PULL, "flex flex-1 flex-col", PAD_SPACE_CLASS)} onFocus={onRootFocus}>
+    <div data-page-root className={cx(HEADER_PULL, "flex flex-1 flex-col", PAD_SPACE_CLASS)} onFocus={onRootFocus}>
       {/* แถบบนติดจอ: ⌄ · ป้าย "เริ่มออกกำลังกายมา" + เวลาตัวหนา · ชิปสถานะส่ง — สูง/เว้นแถบสถานะเท่าส่วนหัวมาตรฐาน (H1) · ปุ่มจบอยู่ท้ายรายการ (CR6.2 P7) */}
       <div data-app-bar className="sticky top-0 z-10 -mx-5 border-b border-line bg-paper px-5 pt-[env(safe-area-inset-top)]">
         <header className="flex h-14 items-center gap-1">
@@ -550,7 +550,7 @@ export function LogScreen() {
         </header>
       </div>
 
-      <div className="flex items-start gap-2 pt-4 pb-4">
+      <div data-page-flow className="flex items-start gap-2 pt-4 pb-4">
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-section">{title}</h1>
           <p className="flex flex-wrap items-center gap-1.5 text-caption text-ink-3">
@@ -571,7 +571,7 @@ export function LogScreen() {
       {d.exercises.length === 0 ? (
         <p className="py-6 text-center text-body text-ink-2">{t("noExercises")}</p>
       ) : (
-        <div className="flex flex-col gap-4">
+        <div data-page-flow className="flex flex-col gap-4">
           {d.exercises.map((ex) => (
             <div key={ex.id} id={`ex-${ex.id}`} className="scroll-mt-[calc(4rem+env(safe-area-inset-top))]">
               <ExerciseBlock
@@ -606,16 +606,18 @@ export function LogScreen() {
       )}
 
       {/* ท้ายรายการ: อยู่ในโฟลว์ ไม่ fixed ไม่ลอย */}
-      <div className="mt-6 flex flex-col items-stretch gap-2">
-        <Button
-          variant="tonal"
-          onClick={() => {
-            closePad();
-            setPicker(true);
-          }}
-        >
-          + {t("addExercise")}
-        </Button>
+      <div data-page-flow className="mt-6 flex flex-col items-stretch gap-2">
+        <div className="px-6" data-narrow-add>
+          <Button
+            variant="tonal"
+            onClick={() => {
+              closePad();
+              setPicker(true);
+            }}
+          >
+            + {t("addExercise")}
+          </Button>
+        </div>
         <Button onClick={() => void onFinishTap()}>{t("finishWorkout")}</Button>
         <button type="button" onClick={() => {
             closePad();
@@ -676,6 +678,7 @@ export function LogScreen() {
         <SetTypePopover
           anchor={popover.anchor}
           current={popover.set.set_kind}
+          done={popover.set.completed_at !== null}
           onClose={() => setPopover(null)}
           onPick={(k: SetKind) => {
             const { ex, set } = popover;

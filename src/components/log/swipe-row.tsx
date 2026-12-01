@@ -4,7 +4,8 @@
 // (แถวและลูกของมันไม่ถูกวาดใหม่เลยระหว่างลาก) · ปล่อยนิ้วแล้วเด้งเข้าที่ด้วย transition นุ่มๆ · พื้นแดงมุมมนเท่าแถว (เต็มมน) ปลายขวามนรับกับ ✓ วงกลม
 // - รับท่าเฉพาะนิ้ว/ปากกา · เริ่มห่างขอบซ้าย ≥ 24px (กันท่าย้อนกลับของ iOS) · `touch-action: pan-y`
 // - ล็อกแนวนอนเมื่อขยับ > 10px และ |dx| > 1.5|dy| ไม่งั้นปล่อยให้เลื่อนหน้า · แถวที่มีโฟกัสไม่รับท่า
-// - ปล่อย: < 72px เด้งกลับ · 72px ถึงครึ่งแถว ค้างโชว์ปุ่ม ลบ · เกินครึ่ง/ปัดเร็ว ลบเลย · reduced-motion: ไม่มีแอนิเมชัน
+// - CR6.3: ปัดไม่ลบเองทุกกรณี · ปล่อย: < 72px เด้งกลับ · ≥ 72px ค้างโชว์ปุ่ม ลบ (ไกลสุด = ตำแหน่งค้าง) ต้องแตะ ลบ · reduced-motion: ไม่มีแอนิเมชัน
+// - แถวที่ทำแล้ว (done): ลากได้หนืดไม่เกิน 40px ไม่มีพื้นแดง ปล่อยแล้วเด้งกลับ + เรียก onDoneBlocked เมื่อลากเกิน 24px
 // - ซ่อนจาก screen reader (ไม่มีบทบาท) · เปิดค้างได้ทีละแถว · state เดียวคือ "ค้างเปิดอยู่" (เปลี่ยนตอนปล่อยนิ้วเท่านั้น)
 
 import {
@@ -24,11 +25,10 @@ const LOCK_PX = 10;
 const HOLD_PX = 72;
 /** ตำแหน่งที่ค้างโชว์ปุ่มลบ (ปุ่มกว้าง 96) */
 const HELD_PX = 96;
-/** ลากได้ไม่เกิน 60% ของความกว้างแถว (UX 15.11) */
-const MAX_FRAC = 0.6;
-const FAST_PX_PER_MS = 0.8;
-/** ปัดเร็วลบเลยได้ต่อเมื่อถึงอย่างน้อยเท่านี้ของความกว้างแถว (กันนิ้วแตะกวาดเร็วๆ ลบโดยไม่ตั้งใจ) */
-const FAST_MIN_FRAC = 0.4;
+/** แถวที่ทำแล้ว: ลากหนืดได้ไม่เกินเท่านี้ · ลากเกิน NOTICE_PX แล้วปล่อย = แจ้งเตือน */
+export const DONE_MAX_PX = 40;
+export const DONE_NOTICE_PX = 24;
+const DONE_RESIST = 0.35;
 const OPEN_EVENT = "fcf-swipe-open";
 const SETTLE = "transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1)";
 
@@ -49,11 +49,16 @@ export function SwipeRow({
   rowId,
   onDelete,
   bg,
+  done = false,
+  onDoneBlocked,
   children,
 }: {
   rowId: string;
   onDelete: () => void;
   bg: string;
+  /** เซ็ตที่ทำแล้ว: ลบด้วยการปัดไม่ได้ */
+  done?: boolean;
+  onDoneBlocked?: () => void;
   children: ReactNode;
 }) {
   const t = useTranslations("log");
@@ -81,8 +86,13 @@ export function SwipeRow({
       const b = back.current;
       const wrap = box.current;
       if (!r || !b || !wrap) return;
-      cancelAnimationFrame(frame.current);
-      frame.current = 0;
+      if (frame.current !== 0) {
+        // มีเฟรมค้าง: วางตำแหน่งล่าสุดก่อน เพื่อให้เด้งกลับจากจุดที่นิ้วอยู่จริง
+        cancelAnimationFrame(frame.current);
+        frame.current = 0;
+        off.current = target.current;
+        r.style.transform = `translate3d(${target.current}px, 0, 0)`;
+      }
       const animate = settle && !reducedMotion() && x !== off.current;
       off.current = x;
       r.style.transition = animate ? SETTLE : "none";
@@ -151,12 +161,14 @@ export function SwipeRow({
         e.currentTarget.setPointerCapture?.(e.pointerId);
         // เริ่มลาก: เอา transition ออก แสดงพื้นแดง (ไม่ผ่าน React)
         if (row.current) row.current.style.transition = "none";
-        if (back.current) back.current.style.visibility = "visible";
+        if (back.current && !done) back.current.style.visibility = "visible";
         if (box.current) box.current.style.overflow = "hidden";
       } else return;
     }
-    const width = box.current?.offsetWidth ?? 320;
-    target.current = Math.max(-width * MAX_FRAC, Math.min(0, s.base + dx));
+    // ไกลสุด = ตำแหน่งค้างโชว์ปุ่มลบ (ไม่ลบเองทุกกรณี) · แถวที่ทำแล้วลากหนืดไม่เกิน 40px
+    target.current = done
+      ? Math.max(-DONE_MAX_PX, Math.min(0, dx * DONE_RESIST))
+      : Math.max(-HELD_PX, Math.min(0, s.base + dx));
     if (frame.current === 0) {
       frame.current = requestAnimationFrame(() => {
         frame.current = 0;
@@ -171,18 +183,16 @@ export function SwipeRow({
     const s = g.current;
     g.current = null;
     if (!s || !s.locked) return;
-    const width = box.current?.offsetWidth ?? 320;
     const dx = e.clientX - s.x0;
-    const v = Math.abs(dx) / Math.max(1, e.timeStamp - s.t0);
-    const final = Math.max(-width * MAX_FRAC, Math.min(0, s.base + dx));
-    if (
-      final <= -width / 2 ||
-      (final <= -width * FAST_MIN_FRAC && v > FAST_PX_PER_MS && dx < 0)
-    ) {
-      place(0, false);
+    if (done) {
+      const dragged = Math.min(DONE_MAX_PX, Math.max(0, -dx * DONE_RESIST));
+      place(0, true);
       setHeld(false);
-      onDelete();
-    } else if (final <= -HOLD_PX) {
+      if (dragged > DONE_NOTICE_PX) onDoneBlocked?.();
+      return;
+    }
+    const final = Math.max(-HELD_PX, Math.min(0, s.base + dx));
+    if (final <= -HOLD_PX) {
       place(-HELD_PX, true);
       setHeld(true);
       window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: rowId }));

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import th from "../../../messages/th.json";
 import { renderWithIntl } from "../test-utils";
 import { ConfirmDialog } from "./confirm-dialog";
-import { LoadingScreen, LOADING_MIN_SHOWN_MS, LOADING_SHOW_AFTER_MS, LOADING_TIMEOUT_MS } from "./loading-screen";
+import { LoadingScreen, LOADING_FADE_IN_MS, LOADING_FADE_OUT_MS, LOADING_MIN_SHOWN_MS, LOADING_SHOW_AFTER_MS, LOADING_TIMEOUT_MS } from "./loading-screen";
 
 afterEach(() => {
   cleanup();
@@ -102,16 +102,35 @@ describe("LoadingScreen (P1)", () => {
     expect(document.querySelector("[data-loading-screen]")).toBeNull();
   });
 
-  it("แสดงแล้วอยู่อย่างน้อย 400 ms แม้ข้อมูลพร้อมแล้ว", () => {
+  it("แสดงแล้วอยู่อย่างน้อย 600 ms แม้ข้อมูลพร้อมแล้ว · แล้วค่อยๆ หาย 220 ms ระหว่างนั้นยังกันการแตะ", () => {
+    expect(LOADING_MIN_SHOWN_MS).toBe(600);
+    expect(LOADING_FADE_IN_MS).toBe(180);
+    expect(LOADING_FADE_OUT_MS).toBe(220);
+    document.body.innerHTML = '<main id="main"><div id="page">x</div></main>';
+    const main = document.getElementById("main")!;
     const { rerender } = render(wrap(<LoadingScreen active />));
     tick(LOADING_SHOW_AFTER_MS + 10);
     expect(screen.getByRole("status")).toBeTruthy();
+    // fade เข้า: เฟรมแรกโปร่งใส แล้วค่อยๆ เป็นทึบ
+    tick(50);
+    const el = () => document.querySelector<HTMLElement>("[data-loading-screen]");
+    expect(el()?.style.opacity).toBe("1");
+    expect(el()?.style.transitionDuration).toBe("180ms");
     rerender(wrap(<LoadingScreen active={false} />));
-    expect(document.querySelector("[data-loading-screen]")).not.toBeNull();
-    tick(LOADING_MIN_SHOWN_MS - 20);
-    expect(document.querySelector("[data-loading-screen]")).not.toBeNull();
-    tick(30);
-    expect(document.querySelector("[data-loading-screen]")).toBeNull();
+    expect(el()).not.toBeNull();
+    tick(LOADING_MIN_SHOWN_MS - 80);
+    expect(el()?.style.opacity).toBe("1");
+    tick(150);
+    // เริ่มหาย: โปร่งใสแต่ยังอยู่ใน DOM + inert
+    expect(el()?.style.opacity).toBe("0");
+    expect(el()?.style.transitionDuration).toBe("220ms");
+    expect(main.hasAttribute("inert")).toBe(true);
+    tick(LOADING_FADE_OUT_MS - 20);
+    expect(el()).not.toBeNull();
+    expect(main.hasAttribute("inert")).toBe(true);
+    tick(40);
+    expect(el()).toBeNull();
+    expect(main.hasAttribute("inert")).toBe(false);
   });
 
   it("ไม่ active ตั้งแต่แรก (ออฟไลน์ที่มีข้อมูลในเครื่อง) = ไม่มีหน้ารอเลย", () => {
@@ -140,9 +159,16 @@ describe("LoadingScreen (P1)", () => {
     tick(LOADING_SHOW_AFTER_MS + LOADING_MIN_SHOWN_MS + 50);
     expect(main.hasAttribute("inert")).toBe(true);
     rerender(wrap(<LoadingScreen active={false} />));
-    tick(LOADING_MIN_SHOWN_MS + 10);
+    tick(LOADING_MIN_SHOWN_MS + LOADING_FADE_OUT_MS + 10);
     expect(main.hasAttribute("inert")).toBe(false);
     expect(main.hasAttribute("aria-busy")).toBe(false);
+  });
+
+  it("CR6.3: หน้าล้มหายทันที ไม่ fade", () => {
+    const { rerender } = render(wrap(<LoadingScreen active={false} failed />));
+    expect(screen.getByRole("alert")).toBeTruthy();
+    rerender(wrap(<LoadingScreen active={false} failed={false} />));
+    expect(document.querySelector("[data-loading-screen]")).toBeNull();
   });
 
   it("ล้มแบบ leaveTabs: เนื้อหา inert แต่แถบแท็บยังใช้ได้", () => {

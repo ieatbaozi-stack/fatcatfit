@@ -6,8 +6,8 @@
 //   writeEntity / deleteEntity     เขียนลงคิว (คืนผลทันทีหลังลงเครื่อง ไม่รอเซิร์ฟเวอร์)
 //   applySessionChange             เอาผลจาก session.ts (ร่าง + การเขียน) ลงเครื่อง
 //   setExercisePref                ค่าตั้งต่อท่า (หน่วย/โน้ต · CR6) ลงเครื่องแล้วเข้าคิว · resolveWeightUnit / uncheckedCount (บริสุทธิ์ re-export)
-//   subscribeSyncStatus / getSyncStatus · subscribeLocalView / getLocalView
-//   listRejected / discardRejected · syncNow · flushBeforeSignOut · closeOffline
+//   subscribeSyncStatus / getSyncStatus / isSyncStatusKnown · subscribeLocalView / getLocalView
+//   listRejected / discardRejected · syncNow · readUnsentCounts / flushBeforeSignOut · closeOffline
 //
 // จังหวะ sync (ADR 0004 ข้อ 5): เปิดแอป · online · visible/pageshow · หลังเขียน 1.5 วิ · ทุก 60 วิ ขณะมีค้าง · ก่อนออกจากระบบ
 // ดึง bootstrap: เปิดแอป (หลัง push) · หลัง push ที่มี applied/stale 5 วิ · visible อีกครั้งหลังห่าง > 5 นาที
@@ -20,7 +20,7 @@ import { createSyncEngine, type FlushOutcome, type SyncEngine } from "./engine";
 import { openIdbStore } from "./idb-store";
 import { overlayMyExercises, overlayPlaces } from "./overlay";
 import { overlayExercisePrefs, planExercisePref, type ExercisePrefPatch, type ExercisePrefs } from "./prefs";
-import type { EnqueueResult } from "./queue";
+import { distinctRows, type EnqueueResult } from "./queue";
 import { groupRejected, type RejectedGroup } from "./rejected";
 import { dropRowsFromDraft, finishSession, discardSession, parseDraft, resumeDecision, draftFromWire, type ActiveSessionDraft, type ResumeDecision, type SessionChange } from "./session";
 import { createMemoryStore, OfflineStorageError, toStorageError, type OfflineStore } from "./store";
@@ -142,9 +142,16 @@ type Ctx = {
 let ctx: Ctx | null = null;
 let opening: Promise<void> | null = null;
 let openingUser: string | null = null;
+/** เพิ่มทุกครั้งที่เริ่ม open ใหม่หรือ closeOffline — open ที่ค้างอยู่แต่รุ่นไม่ตรงแล้วต้องปิด store แล้วหยุดทันที */
+let openGen = 0;
 const viewListeners = new Set<() => void>();
 const statusListeners = new Set<() => void>();
 let status: SyncStatus = EMPTY_STATUS;
+/**
+ * จำนวนค้างใน `status` อ่านจากฐานในเครื่องจริงแล้วหรือยัง (B2 · CR6.3) — false = ยังเป็นค่าเริ่มต้น 0 (ยังไม่เปิดฐาน / เปิดอยู่แต่ยังไม่ได้นับคิว)
+ * การตัดสินเรื่องลบข้อมูลในเครื่อง (ออกจากระบบ / ลบบัญชี) ห้ามเชื่อ 0 ตอนนี้ยังเป็น false → ใช้ readUnsentCounts / flushBeforeSignOut
+ */
+let statusKnown = false;
 let view: LocalView = EMPTY_VIEW;
 
 function setView(next: LocalView) {
@@ -217,6 +224,9 @@ async function reloadOps(c: Ctx) {
 
 // ---------------- เปิด/ปิด ----------------
 
+/** เปิด IndexedDB ล้มจึงถอยไปหน่วยความจำทั้งที่เบราว์เซอร์มี IndexedDB — ฐานจริงอาจยังมีคิวค้างอยู่ จึงถือว่าไม่รู้จำนวนค้าง */
+const isMemoryFallbackWithIdb = (c: Ctx): boolean => c.view.memoryOnly && typeof globalThis.indexedDB !== "undefined";
+
 /**
  * เรียกเมื่อรู้ว่าใครล็อกอิน (AuthGate หลัง /api/me ตอบ ready) · เรียกซ้ำด้วยคนเดิม = ส่งคิว (เหมือน "เปิดแอป")
  * คนละคนกับที่เปิดอยู่ = ปิดฐานเดิม (ไม่ลบ) แล้วเปิดของคนใหม่
@@ -237,13 +247,17 @@ export async function initOffline(userId: string, overrides: Partial<OfflineDeps
     }
     return;
   }
-  if (ctx) closeOffline();
+  if (ctx || opening) closeOffline();
+  const gen = ++openGen;
   openingUser = userId;
-  opening = open(userId, { ...defaultDeps(), ...overrides }, true).finally(() => {
-    opening = null;
-    openingUser = null;
+  const run = open(userId, { ...defaultDeps(), ...overrides }, true, gen).finally(() => {
+    if (opening === run) {
+      opening = null;
+      openingUser = null;
+    }
   });
-  return opening;
+  opening = run;
+  return run;
 }
 
 /** เปิดแอปตอนออฟไลน์: ใช้ user id ที่จำไว้ (ไม่มี = false) · อ่าน/เขียนในเครื่องได้ แต่ยังไม่ส่งเครือข่ายจนกว่า AuthGate จะยืนยัน /api/me ผ่าน initOffline */
@@ -253,29 +267,43 @@ export async function resumeOfflineFromDevice(overrides: Partial<OfflineDeps> = 
   if (ctx && ctx.userId === id && !ctx.closed) return true;
   if (opening && openingUser === id) {
     await opening;
-    return true;
+    return getOfflineUser() === id;
   }
-  if (ctx) closeOffline();
+  if (ctx || opening) closeOffline();
+  const gen = ++openGen;
   openingUser = id;
-  opening = open(id, { ...defaultDeps(), ...overrides }, false).finally(() => {
-    opening = null;
-    openingUser = null;
+  const run = open(id, { ...defaultDeps(), ...overrides }, false, gen).finally(() => {
+    if (opening === run) {
+      opening = null;
+      openingUser = null;
+    }
   });
-  await opening;
-  return true;
+  opening = run;
+  await run;
+  return getOfflineUser() === id;
 }
 
-async function open(userId: string, deps: OfflineDeps, verified: boolean): Promise<void> {
-  if (verified) setOfflineUserId(userId);
+async function open(userId: string, deps: OfflineDeps, verified: boolean, gen: number): Promise<void> {
+  const aborted = () => gen !== openGen;
   let store: OfflineStore;
   let memoryOnly = false;
   try {
     store = await deps.openStore(userId);
   } catch {
+    if (aborted()) return;
     // IndexedDB ใช้ไม่ได้ (โหมดส่วนตัว/ถูกบล็อก) — ยังจดได้ แต่อยู่ถึงปิดแท็บ · แถบสถานะบอกผ่าน storageError
     store = createMemoryStore();
     memoryOnly = true;
   }
+  if (aborted()) {
+    try {
+      store.close();
+    } catch {
+      // ปิดไปแล้ว
+    }
+    return;
+  }
+  if (verified) setOfflineUserId(userId);
   const c: Ctx = {
     userId,
     verified,
@@ -310,10 +338,12 @@ async function open(userId: string, deps: OfflineDeps, verified: boolean): Promi
 
   try {
     await store.recoverInflight();
+    if (aborted() || c.closed) return;
     await store.pruneSent(deps.now() - SENT_KEEP_MS);
   } catch {
     // ข้าม
   }
+  if (aborted() || c.closed) return;
   let snap: SnapshotRecord | undefined;
   let cat: CatalogRecord | undefined;
   let draftRaw: unknown;
@@ -326,6 +356,9 @@ async function open(userId: string, deps: OfflineDeps, verified: boolean): Promi
   } catch {
     // อ่านไม่ได้ — เริ่มว่าง
   }
+  if (aborted() || c.closed) return;
+  const ops = await store.outboxAll().catch(() => []);
+  if (aborted() || c.closed) return;
   c.snapshotIds = idsOf(snap?.data ?? null);
   c.settled = Array.isArray(snap?.settled) ? snap.settled.filter((op) => op && FOLDED_ENTITIES.has(op.entity)) : [];
   rebuild(c, {
@@ -334,9 +367,15 @@ async function open(userId: string, deps: OfflineDeps, verified: boolean): Promi
     snapshotAt: snap?.fetched_at ?? null,
     catalog: cat?.data ?? null,
     activeSession: parseDraft(draftRaw),
-    ops: await store.outboxAll().catch(() => []),
+    ops,
   });
+  // นับคิวจากฐานจริง · อ่านล้ม = ยังไม่รู้ (L1: ห้ามให้ 0 ของ status ที่อ่านไม่ได้ผ่านทางลัด "คิวว่าง")
+  const first = await countStore(store);
+  if (aborted() || c.closed) return;
   await c.engine.refreshStatus();
+  if (aborted() || c.closed) return;
+  // ตั้งก่อน setStatus ให้ผู้ฟังเห็นทั้งคู่พร้อมกัน · ถ้าถอยไปหน่วยความจำทั้งที่มี IndexedDB ห้ามถือว่ารู้จำนวน (ฐานจริงอาจมีคิวค้าง)
+  if (ctx === c && !c.closed && !first.unknown && !isMemoryFallbackWithIdb(c)) statusKnown = true;
   setStatus(c.engine.getStatus());
 
   if (deps.listen) installTriggers(c);
@@ -405,8 +444,15 @@ function installTriggers(c: Ctx) {
 
 /** ปิดฐานและหยุดส่ง (ไม่ลบข้อมูล) — ก่อน resetDeviceAfterSignOut เพื่อไม่ให้ฐานที่เปิดอยู่ขวางการลบ */
 export function closeOffline(): void {
+  // ยกเลิกการเปิดฐานที่ยังค้างอยู่ (ctx ยัง null) ด้วย — เมื่อ openStore ตอบช้าภายหลังจะปิด store ทิ้งทันที
+  openGen += 1;
+  opening = null;
+  openingUser = null;
   const c = ctx;
-  if (!c) return;
+  if (!c) {
+    statusKnown = false;
+    return;
+  }
   c.closed = true;
   if (c.bootstrapTimer !== null) c.deps.clearTimeout(c.bootstrapTimer);
   c.bootstrapAbort?.abort();
@@ -418,6 +464,7 @@ export function closeOffline(): void {
     // ปิดไปแล้ว
   }
   ctx = null;
+  statusKnown = false;
   setView(EMPTY_VIEW);
   setStatus(EMPTY_STATUS);
 }
@@ -429,6 +476,8 @@ export const getOfflineUser = (): string | null => ctx?.userId ?? null;
 
 export const getSyncStatus = (): SyncStatus => status;
 export const getServerSyncStatus = (): SyncStatus => EMPTY_STATUS;
+/** true = pending/rejected ใน getSyncStatus() มาจากฐานในเครื่องจริง · false = ยังไม่รู้ (ห้ามถือว่าคิวว่าง) */
+export const isSyncStatusKnown = (): boolean => statusKnown && ctx !== null && !ctx.closed;
 export function subscribeSyncStatus(fn: () => void): () => void {
   statusListeners.add(fn);
   return () => {
@@ -776,32 +825,135 @@ export async function discardRejected(opIds: string[]): Promise<void> {
 
 // ---------------- ออกจากระบบ ----------------
 
+export type UnsentCounts = {
+  /** แถวที่ยังไม่ส่ง (ไม่รวมส่งไม่ผ่าน) */
+  pending: number;
+  rejected: number;
+  /**
+   * true = นับไม่ได้ (เปิด/อ่าน IndexedDB ล้ม ถูกบล็อก หรือไม่ตอบภายในเวลา) → pending/rejected เป็น 0 แต่**ห้าม**ถือว่าว่าง
+   * ไม่มี IndexedDB ในเบราว์เซอร์เลย = ไม่มีอะไรในเครื่องให้หาย → false + 0
+   */
+  unknown: boolean;
+};
+
+/** นับคิวในเครื่องนานสุดเท่านี้ (iOS: indexedDB.open อาจไม่ตอบเลย) — เกินแล้วตอบ unknown ไม่ให้ปุ่มค้าง */
+export const UNSENT_READ_MS = 3000;
+
+export type UnsentOptions = {
+  /** ผู้ใช้ที่ฐานของเขาจะถูกลบ (resetDeviceAfterSignOut ใช้ id เดียวกัน) · ไม่ส่ง = ผู้ใช้ที่จำไว้ในเครื่อง */
+  userId?: string;
+  /** เทสต์แทน IndexedDB ได้ */
+  openStore?: OfflineDeps["openStore"];
+  /** ค่าเริ่มต้น UNSENT_READ_MS */
+  timeoutMs?: number;
+};
+
+const UNKNOWN: UnsentCounts = { pending: 0, rejected: 0, unknown: true };
+const NONE: UnsentCounts = { pending: 0, rejected: 0, unknown: false };
+
+/** คืน fallback ถ้า p ไม่จบใน ms (หรือโยน) */
+async function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let h: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([p, new Promise<T>((r) => (h = setTimeout(() => r(fallback), ms)))]);
+  } catch {
+    return fallback;
+  } finally {
+    if (h !== undefined) clearTimeout(h);
+  }
+}
+
+/** รอให้การเปิดฐานที่กำลังทำอยู่จบก่อน (กันอ่านคิวตอนยังเปิดไม่เสร็จ) แล้วคืน ctx ของ userId (ถ้าระบุ) */
+async function settledCtx(userId?: string): Promise<Ctx | null> {
+  while (!ctx && opening) await opening.catch(() => {});
+  const c = ctx;
+  if (!c || c.closed) return null;
+  if (userId && c.userId !== userId) return null;
+  return c;
+}
+
+/** นับจาก store ตรงๆ (ไม่พึ่ง status ที่ refreshStatus อาจคงค่าเก่าไว้เมื่ออ่านล้ม) · อ่านล้ม = unknown */
+async function countStore(store: OfflineStore): Promise<UnsentCounts> {
+  try {
+    const [ops, rej] = await Promise.all([store.outboxAll(), store.rejectedAll()]);
+    return { pending: distinctRows(ops), rejected: distinctRows(rej), unknown: false };
+  } catch {
+    return UNKNOWN;
+  }
+}
+
+/** ยังไม่มีฐานเปิดอยู่: เปิดฐานของผู้ใช้นั้นชั่วคราว นับคิว แล้วปิด · เปิด/อ่านไม่ได้ = unknown */
+async function readDeviceCounts(userId: string, openStore: OfflineDeps["openStore"]): Promise<UnsentCounts> {
+  let store: OfflineStore;
+  try {
+    store = await openStore(userId);
+  } catch {
+    return UNKNOWN;
+  }
+  try {
+    return await countStore(store);
+  } finally {
+    try {
+      store.close();
+    } catch {
+      // ปิดไปแล้ว
+    }
+  }
+}
+
+async function readUnsentNow(opts: UnsentOptions): Promise<UnsentCounts> {
+  const c = await settledCtx(opts.userId);
+  if (c) {
+    if (isMemoryFallbackWithIdb(c)) return UNKNOWN;
+    const n = await countStore(c.store);
+    if (!n.unknown) void c.engine.refreshStatus();
+    return n;
+  }
+  const id = opts.userId ?? getOfflineUserId();
+  if (!id) return NONE;
+  // ไม่มี IndexedDB ในเบราว์เซอร์เลย = ไม่เคยเก็บอะไรลงเครื่อง (หน่วยความจำหายไปกับแท็บแล้ว)
+  if (!opts.openStore && typeof globalThis.indexedDB === "undefined") return NONE;
+  return readDeviceCounts(id, opts.openStore ?? defaultDeps().openStore);
+}
+
+/**
+ * จำนวนค้างจริงจากฐานในเครื่อง (B2 · CR6.3) — ไม่ส่งอะไรขึ้นเครือข่าย · ไม่โยน · จบภายใน timeoutMs เสมอ
+ * ฐานกำลังเปิด = รอให้เสร็จก่อน · ยังไม่มีฐานเปิด = อ่านจาก IndexedDB ของผู้ใช้นั้นตรงๆ · ล้ม/ช้าเกิน = unknown
+ */
+export function readUnsentCounts(opts: UnsentOptions = {}): Promise<UnsentCounts> {
+  return within(readUnsentNow(opts), opts.timeoutMs ?? UNSENT_READ_MS, UNKNOWN);
+}
+
 export type SignOutFlush = {
-  /** คิวว่างและไม่มีส่งไม่ผ่าน → ออกได้เลย (แผ่น CR2) */
+  /** คิวว่างและไม่มีส่งไม่ผ่าน และนับได้จริง → ออกได้เลย (แผ่น CR2) */
   clean: boolean;
   /** แถวที่ยังค้าง (รวมส่งไม่ผ่าน — UX 13.3 "N นับรวม M") */
   pending: number;
   rejected: number;
+  /** นับไม่ได้ → แผ่นเตือนแบบไม่มีตัวเลข */
+  unknown: boolean;
   /** ส่งไม่ได้ภายในเวลา / ติด 401 */
   outcome: FlushOutcome | "timeout" | "not_ready";
 };
 
+function flushResult(n: UnsentCounts, outcome: SignOutFlush["outcome"]): SignOutFlush {
+  return { clean: !n.unknown && n.pending === 0 && n.rejected === 0, pending: n.pending + n.rejected, rejected: n.rejected, unknown: n.unknown, outcome };
+}
+
 /**
  * "ลองส่งก่อนออก" — คืนผลภายใน timeoutMs (~5 วิ ตาม UX 13.3) แม้การส่งยังไม่จบ (ส่งต่อเบื้องหลังได้)
  * ไม่จบเซสชันที่เล่นอยู่ให้ (Lead ตัดสิน · D5 ดูแล) · ลบฐานทำที่ resetDeviceAfterSignOut หลัง signOut สำเร็จ
+ * B2: ห้ามตอบ "ว่าง" เพราะฐานยังเปิดไม่เสร็จ/นับไม่ได้ — รอเปิดเสร็จ (มีเพดานเวลา) หรือนับจากเครื่องตรงๆ
  */
-export async function flushBeforeSignOut(timeoutMs = SIGN_OUT_FLUSH_MS): Promise<SignOutFlush> {
-  const c = ctx;
-  if (!c) return { clean: true, pending: 0, rejected: 0, outcome: "not_ready" };
-  if (!c.verified) {
-    const s = await c.engine.refreshStatus();
-    return { clean: s.pending === 0 && s.rejected === 0, pending: s.pending + s.rejected, rejected: s.rejected, outcome: "pending" };
-  }
+export async function flushBeforeSignOut(timeoutMs = SIGN_OUT_FLUSH_MS, opts: UnsentOptions = {}): Promise<SignOutFlush> {
+  const readMs = opts.timeoutMs ?? UNSENT_READ_MS;
+  const c = await within<Ctx | null | "timeout">(settledCtx(opts.userId), readMs, "timeout");
+  if (c === "timeout") return flushResult(UNKNOWN, "timeout");
+  if (!c) return flushResult(await readUnsentCounts(opts), "not_ready");
+  const count = (): Promise<UnsentCounts> => (isMemoryFallbackWithIdb(c) ? Promise.resolve(UNKNOWN) : within(countStore(c.store), readMs, UNKNOWN));
+  if (!c.verified) return flushResult(await count(), "pending");
   if (c.engine.getStatus().phase === "auth_required") {
-    if (!(await verifySameUser(c)) || c.closed) {
-      const s = await c.engine.refreshStatus();
-      return { clean: s.pending === 0 && s.rejected === 0, pending: s.pending + s.rejected, rejected: s.rejected, outcome: "auth_required" };
-    }
+    if (!(await verifySameUser(c)) || c.closed) return flushResult(await count(), "auth_required");
   }
   let timer: unknown = null;
   const outcome = await Promise.race<FlushOutcome | "timeout">([
@@ -811,6 +963,6 @@ export async function flushBeforeSignOut(timeoutMs = SIGN_OUT_FLUSH_MS): Promise
     }),
   ]);
   if (timer !== null) c.deps.clearTimeout(timer);
-  const s = await c.engine.refreshStatus();
-  return { clean: s.pending === 0 && s.rejected === 0, pending: s.pending + s.rejected, rejected: s.rejected, outcome };
+  await c.engine.refreshStatus();
+  return flushResult(await count(), outcome);
 }

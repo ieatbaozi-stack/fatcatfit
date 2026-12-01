@@ -20,7 +20,8 @@ const KINDS: { kind: SetKind; mark: string; name: "warmup" | "normal" | "drop" |
 
 const IGNORE_SCROLL_MS = 300;
 
-export function SetTypePopover({ anchor, current, onPick, onDelete, onClose }: { anchor: PopoverAnchor; current: SetKind; onPick: (k: SetKind) => void; onDelete: () => void; onClose: () => void }) {
+/** done = เซ็ตที่ทำแล้ว: ไม่มี "ลบเซ็ต" แต่แสดงบรรทัดบอกให้ถอนเซ็ตก่อน (CR6.3 · UX 15.5) */
+export function SetTypePopover({ anchor, current, done = false, onPick, onDelete, onClose }: { anchor: PopoverAnchor; current: SetKind; done?: boolean; onPick: (k: SetKind) => void; onDelete: () => void; onClose: () => void }) {
   const t = useTranslations("log");
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
@@ -107,10 +108,16 @@ export function SetTypePopover({ anchor, current, onPick, onDelete, onClose }: {
           </button>
         ))}
         <div aria-hidden="true" className="my-1 border-t border-line" />
-        <button type="button" role="menuitem" onClick={onDelete} className="flex min-h-12 w-full cursor-pointer items-center gap-3 px-4 py-1.5 text-left text-body font-medium text-warn">
-          <Icon name="trash" size={20} />
-          {t("deleteSet")}
-        </button>
+        {done ? (
+          <p data-done-blocked className="px-4 py-2.5 text-caption text-ink-2">
+            {t("swipe.doneBlocked")}
+          </p>
+        ) : (
+          <button type="button" role="menuitem" onClick={onDelete} className="flex min-h-12 w-full cursor-pointer items-center gap-3 px-4 py-1.5 text-left text-body font-medium text-warn">
+            <Icon name="trash" size={20} />
+            {t("deleteSet")}
+          </button>
+        )}
       </div>
     </div>
   );

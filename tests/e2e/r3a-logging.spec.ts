@@ -430,7 +430,10 @@ test.describe("R3a ตัวจับเวลาพักจอดับ (เ�
     await page.getByRole("button", { name: msg(l, "log.stopwatchStop") }).click();
     await page.clock.runFor(300);
     // ■ = ใส่เวลา + ติ๊กให้
-    const draft = (await idbRead(page, id, "active_session")) as { exercises: { sets: { duration_s: number | null; completed_at: string | null }[] }[] };
+    type D = { exercises: { sets: { duration_s: number | null; completed_at: string | null }[] }[] };
+    // รอให้ร่างที่บันทึกเซ็ต (■) เขียนลงเครื่องเสร็จ (อ่านครั้งเดียวทันทีชนกับการเขียน IDB)
+    await expect.poll(async () => ((await idbRead(page, id, "active_session")) as D).exercises.at(-1)!.sets.some((s) => s.completed_at !== null)).toBe(true);
+    const draft = (await idbRead(page, id, "active_session")) as D;
     const last = draft.exercises.at(-1)!.sets.find((s) => s.completed_at !== null)!;
     // กด ▶ ราว t0+2:33 (นาฬิกาหยุดไว้ + runFor) · ■ ที่ t0+10:45 → ~8 นาที
     expect(last.duration_s).toBeGreaterThanOrEqual(7 * 60);
@@ -579,7 +582,7 @@ test.describe("R3a ส่งไม่ผ่าน / 401 / ออกจากร�
     await addSet(page, l);
     await enter(page, l, "weight", "20");
     await enter(page, l, "reps", "10");
-    await page.getByRole("button", { name: /^Complete set \d+$/, pressed: false }).last().click();
+    await page.getByRole("button", { name: new RegExp(`^${escRe(msg(l, "log.tick")).replace("\\{n\\}", "\\d+")}$`), pressed: false }).last().click();
     await expect.poll(async () => (await outbox(page, id)).length).toBeGreaterThan(0);
     await page.route("**/api/sync/push", (route) => route.abort("connectionreset"));
     await context.setOffline(false);

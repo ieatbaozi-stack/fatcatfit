@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { expectNoHorizontalOverflow, msg, presetTheme, setLocale, TOKENS, waitForAuthReady, waitForCachedPages, waitForServiceWorker } from "./helpers";
+import { expectNoHorizontalOverflow, msg, presetTheme, setLocale, TOKENS, waitForAuthReady, waitForCachedPages, waitForServiceWorker, waitPageEnter } from "./helpers";
 import { applySession, signUp, sql, userIdOf, type TestUser } from "./support/auth";
 import { audit, contrast } from "./support/design-audit";
 import { cell, confirmBox, enterValue, finishBtn, hidePad, padKey, startSession, tickAt, untick } from "./support/log-pad";
@@ -207,22 +207,24 @@ test.describe("CR6.2 P1 หน้ารอโหลด (เกณฑ์ 1)", () 
       await new Promise((r) => setTimeout(r, 3000));
       await route.continue().catch(() => undefined);
     });
+    const t0 = Date.now();
     await page.reload();
-    await expect(startBtn(page, l)).toBeEnabled({ timeout: 5000 });
+    // ไม่รอเน็ต: ใช้ได้ก่อน bootstrap (ช้า 3 วิ) ตอบ · ถ้าเห็นแมวก็แค่ช่วงอ่านข้อมูลในเครื่อง (เครื่องเทสต์หนัก) ไม่ใช่รอเน็ต
+    await expect(startBtn(page, l)).toBeEnabled({ timeout: 2500 });
+    expect(Date.now() - t0, "ไม่ติดหน้ารอจน bootstrap ตอบ").toBeLessThan(3000);
     await expect(page.getByRole("main")).toContainText(place.name);
-    await page.waitForTimeout(600);
-    expect(await loaderSeen(page), "ไม่เห็นแมวโหลด").not.toContain("loading");
+    await expect(page.locator("[data-loading-screen]"), "ไม่ติดหน้ารอ").toHaveCount(0);
     // ออฟไลน์
     await page.unroute("**/api/bootstrap");
     await context.setOffline(true);
     await page.reload();
     await expect(startBtn(page, l)).toBeEnabled({ timeout: 5000 });
-    await page.waitForTimeout(600);
-    expect(await loaderSeen(page), "ออฟไลน์ไม่ติดหน้ารอ").not.toContain("loading");
+    await expect(page.locator("[data-loading-screen]"), "ออฟไลน์ไม่ติดหน้ารอ").toHaveCount(0);
+    await expect(page.locator("[data-loading-screen=error]")).toHaveCount(0);
     // ใช้งานได้จริงตอนออฟไลน์: เริ่ม → หน้าจด → เลือกท่า ไม่ติดหน้ารอ
     await startSession(page, l);
     await expect(page.getByRole("dialog")).toBeVisible();
-    expect(await loaderSeen(page)).not.toContain("loading");
+    await expect(page.locator("[data-loading-screen]")).toHaveCount(0);
     await context.setOffline(false);
   });
 
@@ -486,7 +488,7 @@ test.describe("CR6.2 P5 P6 P7 P8 P12 สลับท่า · กล่องย
     await finishBtn(page, l).click();
     await expect(box.getByRole("heading")).toHaveText(msg(l, "log.finishConfirm.title"));
     await expect(box).toContainText(/1 set done · \d+:\d\d/);
-    await expect(box).toContainText("1 unticked set will be dropped");
+    await expect(box).toContainText(msg(l, "log.finishConfirm.left").replace(/^\{count, plural, one \{# ([^}]*)\}.*$/, "1 $1"));
     await expect(box.getByRole("button", { name: msg(l, "log.finishConfirm.back"), exact: true })).toBeFocused();
     await page.mouse.click(180, 60);
     await expect(box).toHaveCount(0);
@@ -507,6 +509,7 @@ test.describe("CR6.2 P5 P6 P7 P8 P12 สลับท่า · กล่องย
       await waitLocalReady(page, id);
       await startSession(page, l);
       await pick(page, l, await bench());
+      await waitPageEnter(page); // CR6.3 Q6: วัดหลังแอนิเมชันเข้าหน้าจบ (ระหว่างเลื่อน ขนาดคลาดเศษพิกเซล)
       const add = page.getByRole("button", { name: new RegExp(esc(msg(l, "log.addExercise"))) });
       const fin = finishBtn(page, l);
       const cancel = page.getByRole("button", { name: msg(l, "log.cancelWorkout"), exact: true });
@@ -645,17 +648,19 @@ test.describe("CR6.2 P9 P10 P11 P13 การ์ด · ปัดลบ · โน
     await drag(50);
     await expect.poll(() => front.evaluate((el) => el.style.transform)).toBe("");
     await expect(rows(sec)).toHaveCount(3);
-    // ลากได้ไม่เกิน 60% ของแถว (UX 15.11) — ลากไป 90% แล้วค้างนิ้วไว้
+    // CR6.3 Q2: ลากไกลแค่ไหนก็ไปสุดแค่ตำแหน่งค้าง (96) · ปล่อยแล้วค้าง ไม่ลบเอง — ลากไป 90% แล้วค้างนิ้วไว้
     await drag(box.width * 0.9, 16, false);
     await page.waitForTimeout(100);
     const capped = await front.evaluate((el) => Number(/translate3d\((-?[\d.]+)px/.exec(el.style.transform)?.[1] ?? 0));
-    const sw = (await row.locator("[data-swipe-row]").boundingBox())!.width; // กรอบแถวที่ปัด (กว้างกว่าแถวข้างละ 6)
-    expect(capped, "ลากได้ไม่เกิน 60%").toBeGreaterThanOrEqual(-sw * 0.6 - 1);
-    expect(capped).toBeLessThan(-sw * 0.5);
+    expect(capped, "ไกลสุด = ตำแหน่งค้าง 96").toBeGreaterThanOrEqual(-96.5);
     await shot(page, `${l}-swipe-capped`);
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await expect(rows(sec)).toHaveCount(2); // ปล่อยที่เกินครึ่ง = ลบ
-    // ปัดเร็ว (Lead ตัดสิน 2026-11-30): ลบเฉพาะเมื่อเกิน 40% ของแถว · เร็วแต่สั้น (30%) = ค้าง ไม่ลบ
+    await expect.poll(() => front.evaluate((el) => el.style.transform)).toBe("translate3d(-96px, 0px, 0px)");
+    await page.waitForTimeout(300);
+    await expect(rows(sec), "ไม่ลบเอง").toHaveCount(3);
+    await row.locator("[data-swipe-back] button").click(); // ต้องแตะ ลบ
+    await expect(rows(sec)).toHaveCount(2);
+    // ปัดเร็ว (CR6.3 Q2): สั้น (30%) หรือยาว (45%) = ค้าง ไม่ลบเอง
     const row2 = rows(sec).nth(0);
     const flick = async (frac: number) => {
       await page.waitForTimeout(300); // แถวยุบ/เด้งกลับเสร็จก่อน แล้ววัดตำแหน่งใหม่
@@ -672,7 +677,9 @@ test.describe("CR6.2 P9 P10 P11 P13 การ์ด · ปัดลบ · โน
     await page.locator("[data-app-bar] [data-session-clock]").click();
     await expect.poll(() => row2.locator("[data-swipe-front]").evaluate((el) => el.style.transform)).toBe("");
     await flick(0.45);
-    await expect(rows(sec)).toHaveCount(1);
+    await expect.poll(() => row2.locator("[data-swipe-front]").evaluate((el) => el.style.transform)).toBe("translate3d(-96px, 0px, 0px)");
+    await page.waitForTimeout(300);
+    await expect(rows(sec), "ปัดเร็วก็ไม่ลบเอง").toHaveCount(2);
     await cdp.detach();
   });
 
@@ -685,6 +692,7 @@ test.describe("CR6.2 P9 P10 P11 P13 การ์ด · ปัดลบ · โน
       await waitLocalReady(page, id);
       await startSession(page, l);
       const sec = await pick(page, l, await bench());
+      await waitPageEnter(page); // CR6.3 Q6: วัดหลังแอนิเมชันเข้าหน้าจบ
       const note = sec.getByRole("button", { name: msg(l, "log.note.add") });
       const nb = (await note.boundingBox())!;
       const secBox = (await sec.boundingBox())!;

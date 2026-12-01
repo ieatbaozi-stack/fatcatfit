@@ -281,7 +281,7 @@ function SetRowImpl({
 
   return (
     <div data-set-wrap={set.id} data-next={isNext && !checked ? "1" : undefined} aria-current={isNext && !checked ? "step" : undefined}>
-      <SwipeRow rowId={set.id} onDelete={() => onDelete(ex.id, set)} bg={!checked && isNext ? "bg-paper-2" : "bg-paper"}>
+      <SwipeRow rowId={set.id} onDelete={() => onDelete(ex.id, set)} done={checked} onDoneBlocked={() => onGate(t("swipe.doneBlocked"))} bg={!checked && isNext ? "bg-paper-2" : "bg-paper"}>
         <div className={cx("grid h-14 items-center gap-1", GRID[track])}>
           <button
             type="button"

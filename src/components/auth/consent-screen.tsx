@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { Button, TextButton } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Sheet } from "@/components/ui/sheet";
+import { readUnsentCounts } from "@/lib/offline/client";
 import { PRIVACY_NOTICE_VERSION } from "@/lib/data/shared/privacy";
 import { resolveLocale } from "@/lib/i18n/config";
 import { resetDeviceAfterSignOut } from "@/pwa/reset-device";
@@ -13,6 +15,21 @@ import { useMe } from "./auth-gate";
 import { useNet } from "./use-net";
 
 type Failure = "save" | "version" | null;
+/** ของที่ยังไม่ส่งในเครื่อง ก่อนออก/ลบ (B2 · CR6.3) · count รวมส่งไม่ผ่าน */
+type UnsentWarn = { action: "signOut" | "delete"; count: number | null } | null;
+
+/**
+ * นับคิวในเครื่องจริงของ userId (ฐานเดียวกับที่ resetDeviceAfterSignOut จะลบ — ต้องส่ง id เดียวกัน ไม่ใช้ผู้ใช้ที่จำไว้ในเครื่อง
+ * ซึ่งอาจเป็นอีกบัญชีบนมือถือที่ใช้ร่วมกัน) · 0 = ไม่มีค้าง · null = นับไม่ได้ (ต้องเตือนแบบไม่มีตัวเลข)
+ */
+async function unsentOnDevice(userId: string | undefined): Promise<number | null> {
+  try {
+    const n = await readUnsentCounts({ userId });
+    return n.unknown ? null : n.pending + n.rejected;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * จอยินยอม (US-1.4): ปุ่มยินยอมแยกจากข้อความอื่น · ช่องติ๊กไม่ติ๊กไว้ให้ · บอกชัดว่าถอน = ลบบัญชี
@@ -23,6 +40,8 @@ export function ConsentScreen() {
   const t = useTranslations("consent");
   const locale = resolveLocale(useLocale());
   const { me, refresh, networkFailed = false } = useMe();
+  // M1: ฐานในเครื่องที่นับ/ลบต้องเป็นของผู้ใช้ที่ล็อกอินอยู่ (ไม่ใช่ fcf:offline-user ที่อาจเป็นอีกบัญชี)
+  const userId = me?.user?.id;
   // ผู้ใช้ใหม่ = ยืนยันได้เฉพาะเมื่อโหลด me สำเร็จและ profile เป็น null (profile สร้างได้หลังยินยอมเท่านั้น)
   // ที่เหลือ (มี profile หรือยังไม่รู้) ใช้ทางผู้ใช้เดิมที่มีขั้นยืนยัน — กันลบข้อมูลคลิกเดียวตอน me ยังไม่มา
   const meKnown = me !== null;
@@ -39,6 +58,7 @@ export function ConsentScreen() {
   const [signingOut, setSigningOut] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [unsentWarn, setUnsentWarn] = useState<UnsentWarn>(null);
   // ปุ่มที่เรียกเน็ตปิดทั้งตอนเบราว์เซอร์ออฟไลน์และตอน gate รายงานว่าถาม /api/me ไม่ได้
   const offline = net === "offline" || networkFailed;
 
@@ -65,13 +85,26 @@ export function ConsentScreen() {
     setRetrying(false);
   }
 
-  async function onDeleteAfterDecline() {
+  /**
+   * ลบบัญชีหลังไม่ยินยอม · B2: มีของค้างในเครื่อง = แผ่นเตือนก่อน (ส่งก่อนไม่ได้ — เซิร์ฟเวอร์รับคิวเมื่อยินยอมแล้วเท่านั้น)
+   * discardUnsent = ผู้ใช้กดยืนยันในแผ่นเตือนแล้ว
+   */
+  async function onDeleteAfterDecline(discardUnsent = false) {
     if (deleting) return;
     setDeleting(true);
     setDeleteFailed(false);
+    if (!discardUnsent) {
+      const count = await unsentOnDevice(userId);
+      if (count !== 0) {
+        setDeleting(false);
+        setUnsentWarn({ action: "delete", count });
+        return;
+      }
+    }
+    setUnsentWarn(null);
     const r = await deleteAccountRequest();
     if (r.ok) {
-      await resetDeviceAfterSignOut({ accountDeleted: true });
+      await resetDeviceAfterSignOut({ accountDeleted: true, userId });
       window.location.replace("/welcome");
       return;
     }
@@ -79,13 +112,23 @@ export function ConsentScreen() {
     setDeleteFailed(true);
   }
 
-  async function onKeepDataSignOut() {
+  /** ออกจากระบบ (คงข้อมูลบนเซิร์ฟเวอร์) · B2: ของค้างในเครื่องจะหายตอนล้างเครื่อง → เตือนก่อนเหมือนแตะออกจากระบบในหน้า "ฉัน" */
+  async function onKeepDataSignOut(discardUnsent = false) {
     if (signingOut) return;
     setSigningOut(true);
     setSignOutFailed(false);
+    if (!discardUnsent) {
+      const count = await unsentOnDevice(userId);
+      if (count !== 0) {
+        setSigningOut(false);
+        setUnsentWarn({ action: "signOut", count });
+        return;
+      }
+    }
+    setUnsentWarn(null);
     const r = await signOutRequest();
     if (r.ok) {
-      await resetDeviceAfterSignOut({ accountDeleted: false });
+      await resetDeviceAfterSignOut({ accountDeleted: false, userId });
       window.location.replace("/welcome");
       return;
     }
@@ -93,12 +136,22 @@ export function ConsentScreen() {
     setSignOutFailed(true);
   }
 
+  const warnSheet = unsentWarn ? (
+    <UnsentSheet
+      count={unsentWarn.count}
+      confirmLabel={unsentWarn.action === "signOut" ? null : existingUser ? t("existing.confirmDelete") : t("declineConfirm")}
+      onConfirm={() => void (unsentWarn.action === "signOut" ? onKeepDataSignOut(true) : onDeleteAfterDecline(true))}
+      onClose={() => setUnsentWarn(null)}
+    />
+  ) : null;
+
   if (declining && existingUser) {
     const busy = deleting || signingOut;
     if (confirmingDelete) {
       return (
         <div className="flex flex-1 flex-col">
           <h1 className="text-page">{t("existing.confirmTitle")}</h1>
+          {warnSheet}
           <p className="mt-2 text-body text-ink-2">{t("existing.confirmBody")}</p>
           {offline ? <p role="status" className="mt-4 text-caption text-ink-3">{t("offline")}</p> : null}
           {deleteFailed ? (
@@ -132,6 +185,7 @@ export function ConsentScreen() {
     return (
       <div className="flex flex-1 flex-col">
         <h1 className="text-page">{t("existing.title")}</h1>
+        {warnSheet}
         <p className="mt-2 text-body text-ink-2">{t("existing.body")}</p>
         {offline ? <p role="status" className="mt-4 text-caption text-ink-3">{t("offline")}</p> : null}
         {signOutFailed ? (
@@ -170,6 +224,7 @@ export function ConsentScreen() {
     return (
       <div className="flex flex-1 flex-col">
         <h1 className="text-page">{t("declineTitle")}</h1>
+        {warnSheet}
         <p className="mt-2 text-body text-ink-2">{t("declineBody")}</p>
         {offline ? <p role="status" className="mt-4 text-caption text-ink-3">{t("offline")}</p> : null}
         {deleteFailed ? (
@@ -261,5 +316,29 @@ export function ConsentScreen() {
         </TextButton>
       </div>
     </div>
+  );
+}
+
+/**
+ * แผ่นเตือนของค้างในเครื่อง (B2 · CR6.3) ใช้ข้อความชุดเดียวกับแผ่นออกจากระบบขณะมีคิวในหน้า "ฉัน" (UX 13.3)
+ * ไม่มี "ส่งก่อน": ก่อนยินยอม เซิร์ฟเวอร์ไม่รับคิว (403 consent_required) → ยกเลิกแล้วยินยอมเพื่อให้ส่งได้ · focus เริ่มที่ยกเลิก
+ * confirmLabel = null → "ทิ้งแล้วออก"
+ */
+function UnsentSheet({ count, confirmLabel, onConfirm, onClose }: { count: number | null; confirmLabel: string | null; onConfirm: () => void; onClose: () => void }) {
+  const t = useTranslations("account.signOutQueue");
+  const titleId = useId();
+  return (
+    <Sheet titleId={titleId} onClose={onClose}>
+      <h2 id={titleId} className="text-section">
+        {count === null ? t("unknown") : t("title", { count })}
+      </h2>
+      <p className="text-body text-ink-2">{count === null ? t("unknownBody") : t("body")}</p>
+      <Button onClick={onConfirm} className="border-warn! text-warn!">
+        {confirmLabel ?? t("discard")}
+      </Button>
+      <TextButton data-autofocus onClick={onClose}>
+        {t("cancel")}
+      </TextButton>
+    </Sheet>
   );
 }
