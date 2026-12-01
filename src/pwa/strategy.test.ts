@@ -197,8 +197,10 @@ describe("หน้าที่ต้องเปิดได้ตอนออ�
     expect([...OFFLINE_PAGES].sort()).toEqual([...TABS.map((t) => t.href), WELCOME_PATH, ...R3_OFFLINE_PAGES].sort());
   });
 
-  it("R3a: หน้าจด ท่าของฉัน (รายการ/สร้าง/แก้ path คงที่) สถานที่ เครดิต เปิดได้ออฟไลน์ (เกณฑ์ 15)", () => {
-    for (const p of ["/log", "/me/exercises", "/me/exercises/new", "/me/places", "/me/credits"]) expect(OFFLINE_PAGES).toContain(p);
+  it("R3a + R3b: หน้าจด ท่าของฉัน (รายการ/สร้าง/แก้ path คงที่) สถานที่ เครดิต หน่วย เวลาพัก เปิดได้ออฟไลน์ (เกณฑ์ 15 · UX 20.3)", () => {
+    for (const p of ["/log", "/me/exercises", "/me/exercises/new", "/me/places", "/me/credits", "/me/units", "/me/rest"]) {
+      expect(OFFLINE_PAGES).toContain(p);
+    }
     expect(EXERCISE_EDIT_PATH).toBe("/me/exercises/edit");
     expect(OFFLINE_PAGES).toContain(EXERCISE_EDIT_PATH);
   });
@@ -227,6 +229,8 @@ describe("หน้าที่ต้องเปิดได้ตอนออ�
       `${ORIGIN}/me/exercises/edit`,
       `${ORIGIN}/me/places`,
       `${ORIGIN}/me/credits`,
+      `${ORIGIN}/me/units`,
+      `${ORIGIN}/me/rest`,
     ]);
   });
 

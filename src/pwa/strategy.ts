@@ -52,7 +52,7 @@ export const OFFLINE_FALLBACK_PATHS = [APP_SHELL_PATH, WELCOME_PATH] as const;
  * หน้าที่เซิร์ฟเวอร์ redirect (เช่นแท็บของแอปตอนไม่ล็อกอิน) ถูกดึงแต่ไม่ถูกเก็บ
  */
 export const TAB_PAGES = ["/", "/history", "/progress", "/me"] as const;
-export const R3_OFFLINE_PAGES = ["/log", "/me/exercises", "/me/exercises/new", EXERCISE_EDIT_PATH, "/me/places", "/me/credits"] as const;
+export const R3_OFFLINE_PAGES = ["/log", "/me/exercises", "/me/exercises/new", EXERCISE_EDIT_PATH, "/me/places", "/me/credits", "/me/units", "/me/rest"] as const;
 export const OFFLINE_PAGES = [...TAB_PAGES, WELCOME_PATH, ...R3_OFFLINE_PAGES] as const;
 
 /** URL เต็มของ OFFLINE_PAGES */

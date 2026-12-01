@@ -14,18 +14,17 @@
 // รายการที่ applied แล้วของ place/exercise/user_exercise_pref ถูกพับไว้ใน `settled` (เก็บคู่กับ snapshot)
 // จนกว่า bootstrap ที่ถามหลังส่งจะมาแทน — จอไม่กระพริบกลับค่าเก่าระหว่างออกจากคิวกับ bootstrap ถัดไป (CR6 H1)
 
-import type { BootstrapResponse, CatalogResponse } from "@/lib/data/shared/sync";
+import { profileDataSchema, REST_SECONDS_LIMITS, type BootstrapResponse, type CatalogResponse, type WireMyExercise, type WirePlace, type WireProfile } from "@/lib/data/shared/sync";
 import { getOfflineUserId, requestPersistentStorage, setOfflineUserId } from "@/pwa/offline-db";
 import { createSyncEngine, type FlushOutcome, type SyncEngine } from "./engine";
 import { openIdbStore } from "./idb-store";
-import { overlayMyExercises, overlayPlaces } from "./overlay";
+import { overlayMyExercises, overlayPlaces, overlayProfile, overlayRecentSessions } from "./overlay";
 import { overlayExercisePrefs, planExercisePref, type ExercisePrefPatch, type ExercisePrefs } from "./prefs";
 import { distinctRows, type EnqueueResult } from "./queue";
 import { groupRejected, type RejectedGroup } from "./rejected";
 import { dropRowsFromDraft, finishSession, discardSession, parseDraft, resumeDecision, draftFromWire, type ActiveSessionDraft, type ResumeDecision, type SessionChange } from "./session";
 import { createMemoryStore, OfflineStorageError, toStorageError, type OfflineStore } from "./store";
 import { EMPTY_STATUS, type OpDisplay, type OutboxEntity, type OutboxOp, type SyncStatus } from "./types";
-import type { WireMyExercise, WirePlace } from "@/lib/data/shared/sync";
 import type { WireSession } from "@/lib/data/shared/workout";
 
 export { resolveWeightUnit, type ExercisePref, type ExercisePrefPatch, type ExercisePrefs, type WeightUnitChoice } from "./prefs";
@@ -47,7 +46,22 @@ const SENT_KEEP_MS = 90 * 24 * 60 * 60 * 1000;
 export type SnapshotRecord = { data: BootstrapResponse | null; fetched_at: number | null; settled?: OutboxOp[] };
 
 /** entity ที่มุมมองทับจาก snapshot (ต้องพับผลที่ส่งแล้วไว้จนกว่า bootstrap ถัดไป) */
-const FOLDED_ENTITIES: ReadonlySet<OutboxEntity> = new Set<OutboxEntity>(["place", "exercise", "user_exercise_pref"]);
+const FOLDED_ENTITIES: ReadonlySet<OutboxEntity> = new Set<OutboxEntity>([
+  "place",
+  "exercise",
+  "user_exercise_pref",
+  "profile",
+  "workout_session",
+  "session_exercise",
+  "set_record",
+]);
+/** entity ที่เมื่อคิวส่งจนว่างให้ดึง bootstrap ทันที (ให้เซิร์ฟเวอร์คำนวณ exercise_summaries[].bests, places[].has_sessions และ profile ใหม่ทันที) */
+const IMMEDIATE_REFRESH_ENTITIES: ReadonlySet<OutboxEntity> = new Set<OutboxEntity>([
+  "workout_session",
+  "session_exercise",
+  "set_record",
+  "profile",
+]);
 export type CatalogRecord = { data: CatalogResponse; fetched_at: number };
 
 /** สิ่งที่หน้าจอวาด: snapshot ทับด้วยคิว (+ ร่างเซสชันสำหรับหน้าจด) · ตัวเดิมจนกว่าจะเปลี่ยน (useSyncExternalStore) */
@@ -68,6 +82,10 @@ export type LocalView = {
   myExercises: WireMyExercise[];
   /** CR6: ค่าตั้งต่อท่าของฉัน key = exercise_id = snapshot.exercise_prefs ทับคิว */
   exercisePrefs: ExercisePrefs;
+  /** R3b: โปรไฟล์ = snapshot.profile ทับคิว */
+  profile: WireProfile | null;
+  /** R3b: เซสชัน 60 วันล่าสุด = snapshot.recent_sessions ทับคิว */
+  recentSessions: WireSession[];
   activeSession: ActiveSessionDraft | null;
 };
 
@@ -81,13 +99,15 @@ const EMPTY_VIEW: LocalView = {
   places: [],
   myExercises: [],
   exercisePrefs: new Map(),
+  profile: null,
+  recentSessions: [],
   activeSession: null,
 };
 
 export type WriteResult =
   | { ok: true; result: EnqueueResult }
-  /** not_ready = ยังไม่ได้ initOffline · storage_full / storage_unavailable = เขียนลงเครื่องไม่ได้ ("ยังบันทึกไม่ได้ · ลองอีกที") */
-  | { ok: false; reason: "not_ready" | "storage_full" | "storage_unavailable" };
+  /** not_ready = ยังไม่ได้ initOffline (หรือยังไม่มี profile) · invalid = ค่าไม่ผ่านเงื่อนไข · storage_full / storage_unavailable = เขียนลงเครื่องไม่ได้ */
+  | { ok: false; reason: "not_ready" | "invalid" | "storage_full" | "storage_unavailable" };
 
 export interface OfflineDeps {
   openStore: (userId: string) => Promise<OfflineStore>;
@@ -127,6 +147,8 @@ type Ctx = {
   lastIssuedMs: number;
   /** นับรอบที่มี applied — ทิ้งคำตอบ bootstrap ที่ถามก่อน apply ล่าสุด */
   appliedEpoch: number;
+  /** มี workout/profile op ที่ settled แล้ว รอดึง bootstrap ทันทีเมื่อคิวส่งจนว่าง */
+  needsImmediateRefresh: boolean;
   /** รายการที่ applied แล้วที่ snapshot ยังไม่รวม (ไม่รวม stale) — ล้างเมื่อได้ bootstrap ที่ถามหลังส่ง */
   settled: OutboxOp[];
   bootstrapTimer: unknown;
@@ -190,6 +212,8 @@ function rebuild(c: Ctx, patch: Partial<LocalView>) {
     v.places = overlayPlaces(v.snapshot?.places ?? [], ops);
     v.myExercises = overlayMyExercises(v.snapshot?.my_exercises ?? [], ops, c.userId);
     v.exercisePrefs = overlayExercisePrefs(v.snapshot?.exercise_prefs ?? [], ops);
+    v.profile = overlayProfile(v.snapshot?.profile ?? null, ops);
+    v.recentSessions = overlayRecentSessions(v.snapshot?.recent_sessions ?? [], v.places, ops);
   }
   c.view = v;
   if (ctx === c) setView(v);
@@ -203,6 +227,7 @@ function rebuild(c: Ctx, patch: Partial<LocalView>) {
 function onSettled(c: Ctx, settled: { op: OutboxOp; status: "applied" | "stale" }[]) {
   if (c.closed) return;
   if (settled.some((s) => s.status === "applied")) c.appliedEpoch += 1;
+  if (settled.some((s) => IMMEDIATE_REFRESH_ENTITIES.has(s.op.entity))) c.needsImmediateRefresh = true;
   const fold = settled.filter((s) => s.status === "applied" && FOLDED_ENTITIES.has(s.op.entity)).map((s) => s.op);
   if (fold.length > 0) {
     const seen = new Set(fold.map((op) => op.op_id));
@@ -212,6 +237,17 @@ function onSettled(c: Ctx, settled: { op: OutboxOp; status: "applied" | "stale" 
     void c.store.setKv("snapshot", rec).catch((e: unknown) => c.engine.setStorageError(toStorageError(e).kind));
   }
   scheduleBootstrap(c, BOOTSTRAP_AFTER_APPLY_MS);
+}
+
+/** เมื่อคิวส่งจนว่างหลังมี workout/profile op → ดึง bootstrap ทันที (อัปเดต bests / has_sessions / profile) โดยไม่เกิดลูป */
+function onDrained(c: Ctx) {
+  if (c.closed || !c.verified || !c.needsImmediateRefresh) return;
+  c.needsImmediateRefresh = false;
+  if (c.bootstrapTimer !== null) {
+    c.deps.clearTimeout(c.bootstrapTimer);
+    c.bootstrapTimer = null;
+  }
+  void refreshSnapshot();
 }
 
 async function reloadOps(c: Ctx) {
@@ -314,6 +350,7 @@ async function open(userId: string, deps: OfflineDeps, verified: boolean, gen: n
     snapshotIds: new Set(),
     lastIssuedMs: 0,
     appliedEpoch: 0,
+    needsImmediateRefresh: false,
     settled: [],
     bootstrapTimer: null,
     bootstrapInflight: null,
@@ -330,6 +367,7 @@ async function open(userId: string, deps: OfflineDeps, verified: boolean, gen: n
     setTimeout: deps.setTimeout,
     clearTimeout: deps.clearTimeout,
     onSettled: (settled) => onSettled(c, settled),
+    onDrained: () => onDrained(c),
   });
   c.cleanup.push(c.engine.subscribe((s) => ctx === c && setStatus(s)));
   c.cleanup.push(c.engine.subscribe(() => void reloadOps(c)));
@@ -545,6 +583,57 @@ export async function writeEntity(
   const c = ctx;
   if (!c) return { ok: false, reason: "not_ready" };
   const r = await enqueueOne(c, { entity, id, action: "upsert", data, ...opts });
+  if (r.ok) await afterWrite(c);
+  return r;
+}
+
+export type ProfileSettingsPatch = {
+  unitSet?: "metric" | "imperial";
+  rest_seconds?: number;
+};
+
+/**
+ * R3b: Save profile display unit set and/or default rest timer via offline outbox (`profile` upsert).
+ * Enqueues ONLY the 4 allowed keys (`weight_unit`, `length_unit`, `distance_unit`, `rest_seconds`) matching `profileDataSchema`.
+ */
+export async function saveProfileSettings(patch: ProfileSettingsPatch): Promise<WriteResult> {
+  const c = ctx;
+  if (!c) return { ok: false, reason: "not_ready" };
+  const cur = c.view.profile ?? c.view.snapshot?.profile ?? null;
+  if (!cur) return { ok: false, reason: "not_ready" };
+
+  if (patch.unitSet !== undefined && patch.unitSet !== "metric" && patch.unitSet !== "imperial") {
+    return { ok: false, reason: "invalid" };
+  }
+  const units =
+    patch.unitSet === "metric"
+      ? ({ weight_unit: "kg", length_unit: "cm", distance_unit: "km" } as const)
+      : patch.unitSet === "imperial"
+        ? ({ weight_unit: "lb", length_unit: "in", distance_unit: "mi" } as const)
+        : cur.weight_unit === "lb"
+          ? ({ weight_unit: "lb", length_unit: "in", distance_unit: "mi" } as const)
+          : ({ weight_unit: "kg", length_unit: "cm", distance_unit: "km" } as const);
+
+  const rest_seconds = patch.rest_seconds !== undefined ? patch.rest_seconds : cur.rest_seconds;
+  if (
+    typeof rest_seconds !== "number" ||
+    !Number.isInteger(rest_seconds) ||
+    rest_seconds < REST_SECONDS_LIMITS.min ||
+    rest_seconds > REST_SECONDS_LIMITS.max ||
+    rest_seconds % REST_SECONDS_LIMITS.step !== 0
+  ) {
+    return { ok: false, reason: "invalid" };
+  }
+
+  const data = {
+    weight_unit: units.weight_unit,
+    length_unit: units.length_unit,
+    distance_unit: units.distance_unit,
+    rest_seconds,
+  };
+  if (!profileDataSchema.safeParse(data).success) return { ok: false, reason: "invalid" };
+
+  const r = await enqueueOne(c, { entity: "profile", id: c.userId, action: "upsert", data });
   if (r.ok) await afterWrite(c);
   return r;
 }

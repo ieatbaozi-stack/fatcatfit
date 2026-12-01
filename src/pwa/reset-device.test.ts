@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getRestSoundEnabled, REST_SOUND_KEY, setRestSoundEnabled } from "@/lib/offline/timer";
 import { AUTH_HINT_KEY, KNOWN_DEVICE_KEY, getAuthHint, isKnownDevice, markKnownDevice, setAuthHint } from "./auth-hint";
 import { USER_RESET_MESSAGE } from "./messages";
 import { getOfflineUserId, setOfflineUserId } from "./offline-db";
@@ -147,5 +148,19 @@ describe("resetDeviceAfterSignOut", () => {
     expect(sessionStorage.getItem("fcf:edit-exercise")).toBeNull();
     expect(sessionStorage.getItem("fcf:auto-open")).toBeNull();
     expect(sessionStorage.getItem("other:key")).toBe("keep");
+  });
+
+  it("R3b: clears fcf:rest-sound on sign-out and account delete while preserving fcf:known-device on sign-out", async () => {
+    setRestSoundEnabled(false);
+    expect(localStorage.getItem(REST_SOUND_KEY)).toBe("0");
+    await resetDeviceAfterSignOut({ accountDeleted: false }, { getRegistration: async () => undefined, clearCaches: async () => {} });
+    expect(localStorage.getItem(REST_SOUND_KEY)).toBeNull();
+    expect(getRestSoundEnabled()).toBe(true);
+    expect(isKnownDevice()).toBe(true);
+
+    setRestSoundEnabled(false);
+    await resetDeviceAfterSignOut({ accountDeleted: true }, { getRegistration: async () => undefined, clearCaches: async () => {} });
+    expect(localStorage.getItem(REST_SOUND_KEY)).toBeNull();
+    expect(isKnownDevice()).toBe(false);
   });
 });

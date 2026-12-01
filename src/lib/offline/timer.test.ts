@@ -2,12 +2,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   adjustRest,
+  clearRestSoundEnabled,
   DEFAULT_REST_S,
   formatClock,
+  getRestSoundEnabled,
   requestWakeLock,
+  REST_SOUND_KEY,
   restAppliesTo,
   restDone,
   restRemainingS,
+  setRestSoundEnabled,
   startRest,
   startStopwatch,
   startTicker,
@@ -21,6 +25,9 @@ import {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  localStorage.clear();
 });
 
 describe("ตัวจับเวลาพัก", () => {
@@ -122,5 +129,49 @@ describe("สั่น / Wake Lock: feature-detect เท่านั้น", ()
     expect(await requestWakeLock({} as Navigator)).toBeNull();
     const nav = { wakeLock: { request: () => Promise.reject(new Error("NotAllowed")) } } as unknown as Navigator;
     expect(await requestWakeLock(nav)).toBeNull();
+  });
+});
+
+describe("R3b: device-local rest sound preference (fcf:rest-sound)", () => {
+  it("defaults to true, persists '0'/'1', only false when '0', and clears cleanly", () => {
+    expect(REST_SOUND_KEY).toBe("fcf:rest-sound");
+    expect(getRestSoundEnabled()).toBe(true);
+
+    setRestSoundEnabled(false);
+    expect(localStorage.getItem(REST_SOUND_KEY)).toBe("0");
+    expect(getRestSoundEnabled()).toBe(false);
+
+    setRestSoundEnabled(true);
+    expect(localStorage.getItem(REST_SOUND_KEY)).toBe("1");
+    expect(getRestSoundEnabled()).toBe(true);
+
+    localStorage.setItem(REST_SOUND_KEY, "unexpected");
+    expect(getRestSoundEnabled()).toBe(true);
+
+    setRestSoundEnabled(false);
+    clearRestSoundEnabled();
+    expect(localStorage.getItem(REST_SOUND_KEY)).toBeNull();
+    expect(getRestSoundEnabled()).toBe(true);
+  });
+
+  it("is safe when localStorage is missing or throws", () => {
+    vi.stubGlobal("localStorage", undefined);
+    expect(getRestSoundEnabled()).toBe(true);
+    expect(() => setRestSoundEnabled(false)).not.toThrow();
+    expect(() => clearRestSoundEnabled()).not.toThrow();
+    vi.unstubAllGlobals();
+
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("quota");
+    });
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    expect(getRestSoundEnabled()).toBe(true);
+    expect(() => setRestSoundEnabled(false)).not.toThrow();
+    expect(() => clearRestSoundEnabled()).not.toThrow();
   });
 });

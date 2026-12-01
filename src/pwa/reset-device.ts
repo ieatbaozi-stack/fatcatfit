@@ -6,6 +6,9 @@ import { clearUserCaches } from "./clear-caches";
 import { clearOfflineUserId, deleteOfflineDb, getOfflineUserId } from "./offline-db";
 import { USER_RESET_MESSAGE } from "./messages";
 
+/** Device-local rest completion sound key (matches REST_SOUND_KEY in src/lib/offline/timer.ts) */
+const REST_SOUND_KEY = "fcf:rest-sound";
+
 /** รอ SW ตอบรับไม่เกินเท่านี้ — SW ไม่ตอบ (ไม่มี/ค้าง) ต้องไม่ทำให้ออกจากระบบค้าง */
 export const SW_RESET_TIMEOUT_MS = 1000;
 
@@ -69,6 +72,12 @@ export async function resetDeviceAfterSignOut(opts: { accountDeleted: boolean; u
   // hint ล้างก่อน: ถ้าขั้นอื่นค้าง/ล้ม ตอนออฟไลน์ก็ไม่แสดงหน้าแอปแล้ว
   clearAuthHint();
   if (opts.accountDeleted) clearKnownDevice();
+  // ล้างค่าตั้งเสียงเตือนพักเฉพาะเครื่อง (R3b D1 · UX 20.3)
+  try {
+    if (typeof localStorage !== "undefined") localStorage.removeItem(REST_SOUND_KEY);
+  } catch {
+    // localStorage ใช้ไม่ได้
+  }
   // ล้าง sessionStorage ของแอปทั้งหมด (fcf:flash, fcf:edit-exercise, fcf:auto-open ฯลฯ) กันตกค้างถึงผู้ใช้ถัดไปในแท็บเดิม
   try {
     if (typeof sessionStorage !== "undefined") {

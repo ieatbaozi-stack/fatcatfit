@@ -3,8 +3,8 @@
 
 import type { PushRejectCode } from "@/lib/data/shared/sync";
 
-/** entity ที่ส่งผ่านคิวได้ (R3a + CR6 `user_exercise_pref` · R3b เพิ่ม `profile`) */
-export const OUTBOX_ENTITIES = ["place", "exercise", "workout_session", "session_exercise", "set_record", "user_exercise_pref"] as const;
+/** entity ที่ส่งผ่านคิวได้ (R3a + CR6 `user_exercise_pref` + R3b `profile` — ตรงกับ `PUSH_ENTITIES`) */
+export const OUTBOX_ENTITIES = ["place", "exercise", "profile", "workout_session", "session_exercise", "set_record", "user_exercise_pref"] as const;
 export type OutboxEntity = (typeof OUTBOX_ENTITIES)[number];
 export type OutboxAction = "upsert" | "delete";
 

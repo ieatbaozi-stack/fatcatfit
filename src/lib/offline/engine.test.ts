@@ -293,3 +293,42 @@ describe("onSettled (CR6 H1)", () => {
     expect((await store.rejectedAll()).map((r) => r.id)).toEqual(["bad"]);
   });
 });
+
+describe("onDrained (R3b)", () => {
+  it("fires when flush drains after sending ops, not when queue is empty or ends pending", async () => {
+    const server = createMockServer();
+    const store = createMemoryStore();
+    let drained = 0;
+    const engine = createSyncEngine({
+      store,
+      fetch: server.fetch,
+      now: () => Date.parse("2026-11-24T10:00:00Z"),
+      random: () => 0.5,
+      setTimeout: () => null,
+      clearTimeout: () => {},
+      onDrained: () => {
+        drained += 1;
+      },
+    });
+    // Already empty → does not fire
+    expect(await engine.flush()).toBe("drained");
+    expect(drained).toBe(0);
+
+    await store.enqueue(
+      { entity: "place", id: "p1", action: "upsert", data: { name: "Gym" }, create: true, client_updated_at: "2026-11-24T10:00:01.000Z" },
+      { opId: crypto.randomUUID(), now: 0, knownInSnapshot: () => false },
+    );
+    // Offline → ends pending, does not fire
+    server.next("offline");
+    expect(await engine.flush()).toBe("pending");
+    expect(drained).toBe(0);
+
+    // Online → drains, fires once
+    expect(await engine.kick()).toBe("drained");
+    expect(drained).toBe(1);
+
+    // Flushing again when empty → does not fire again
+    expect(await engine.flush()).toBe("drained");
+    expect(drained).toBe(1);
+  });
+});
