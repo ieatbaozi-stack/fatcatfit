@@ -26,6 +26,7 @@ const INT_RE = /^\d+$/;
 
 function isRealCalendarDate(s: string): boolean {
   if (!DATE_RE.test(s)) return false;
+  if (Number(s.slice(0, 4)) < 1) return false;
   const d = new Date(`${s}T00:00:00.000Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }

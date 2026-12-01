@@ -217,6 +217,7 @@ describe("GET /api/history — auth, headers & query validation", () => {
       "/api/history?before=2026-02-31",
       "/api/history?before=2026-02-29", // non-leap year
       "/api/history?before=2026-13-01",
+      "/api/history?before=0000-01-01", // PostgreSQL date rejects year 0000
       "/api/history?limit=0",
       "/api/history?limit=51",
       "/api/history?limit=-5",
