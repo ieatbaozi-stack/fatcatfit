@@ -1,8 +1,8 @@
 # R3_LOGGING_CONTRACT.md
 
-> ร่าง 1 · 2026-11-24 · ผู้เขียน: Lead (ร่างโดย architect) · สถานะ: **R3a ปิดแล้ว (`v0.6.0` · PR #24 merged 2026-11-25) · R3b ตรวจผ่าน → รอ merge (`v0.9.0`)** (boss อนุมัติ D0–D10 แล้ว 2026-11-24)
+> ร่าง 1 · 2026-11-24 · ผู้เขียน: Lead (ร่างโดย architect) · สถานะ: **R3a ปิดแล้ว (`v0.6.0` · PR #24 merged 2026-11-25) · R3b merged แล้ว (`v0.9.0` · PR #34 merged `f6b62c9` · boss ทดสอบ iPhone 2026-12-02 → ปรับแป้นตัวเลขใน [R3B_1_HISTORY_NUMPAD_CONTRACT.md](R3B_1_HISTORY_NUMPAD_CONTRACT.md) `v0.9.1`)** (boss อนุมัติ D0–D10 แล้ว 2026-11-24)
 > อ้างอิง: [PRD](docs/prd/PRD.md) E3, §5, §7, §8 · ADR [0003](docs/adr/0003-data-model.md) ข้อ 1–4 · [0004](docs/adr/0004-offline-sync.md) ข้อ 2–8 · [0005](docs/adr/0005-service-worker-tool.md) "สิ่งที่ R3 ต้องรู้" · [0006](docs/adr/0006-auth-routing-offline.md) ข้อ 4–5 · [UX](docs/design/UX.md) ข้อ 1–4, 7 · wireframe กลุ่ม 2–4, 6 · [R2 contract](R2_CATALOG_CONTRACT.md) D6–D8 · [CR3 contract](CR3_PLACE_MAP_DELETE_CONTRACT.md) D4 · [PROCESS](PROCESS.md) · [TEAM](TEAM.md)
-> branch: `r3a-logging` (merged PR #24) แล้ว `r3b-history` (แตกจาก `origin/main` `37141ad` หลัง CR6.3) · รุ่นเมื่อปิดรอบ: R3a `v0.6.0` (ออกแล้ว) · R3b `v0.9.0` (ตรวจผ่าน → รอ merge · release commit `2762ae6` · ปรับลำดับเพราะแทรก CR5 `v0.7.0` + CR6–CR6.3 `v0.8.0`–`v0.8.3`) · ต้องเสร็จก่อน: R2 ✅ (v0.4.0) · CR3 ✅ (v0.5.0) · CR6.3 ✅ (v0.8.3)
+> branch: `r3a-logging` (merged PR #24) แล้ว `r3b-history` (merged PR #34 `f6b62c9`) · รุ่นเมื่อปิดรอบ: R3a `v0.6.0` (ออกแล้ว) · R3b `v0.9.0` (ออกแล้ว · ต่อด้วย patch R3b.1 `v0.9.1`) · ต้องเสร็จก่อน: R2 ✅ (v0.4.0) · CR3 ✅ (v0.5.0) · CR6.3 ✅ (v0.8.3)
 
 ## เป้าหมาย / user story
 
@@ -147,7 +147,7 @@
 
 ## สถานะ (Lead อัปเดตระหว่างรอบ)
 
-draft → boss อนุมัติ (2026-11-24) → กำลังทำ (R3a) → ตรวจ (PASS) → R3a ปิดแล้ว (`v0.6.0` · PR #24 merged 2026-11-25) → แทรก CR5/CR6–CR6.3 (ปิดแล้วถึง `v0.8.3`) → กำลังทำ (R3b) → ตรวจ (Security & Privacy PASS · QA PASS) → **R3b ตรวจผ่าน → รอ merge (`v0.9.0` · branch `r3b-history` · release commit `2762ae6`)** → ปิด
+draft → boss อนุมัติ (2026-11-24) → กำลังทำ (R3a) → ตรวจ (PASS) → R3a ปิดแล้ว (`v0.6.0` · PR #24 merged 2026-11-25) → แทรก CR5/CR6–CR6.3 (ปิดแล้วถึง `v0.8.3`) → กำลังทำ (R3b) → ตรวจ (Security & Privacy PASS · QA PASS) → **R3b merged แล้ว (`v0.9.0` · PR #34 `f6b62c9` · 2026-12-01)** → boss ทดสอบ iPhone 2026-12-02 → ปรับแป้นตัวเลขใน **R3b.1 (`v0.9.1`)**
 
 ## บันทึกระหว่างรอบ
 
@@ -165,3 +165,4 @@ draft → boss อนุมัติ (2026-11-24) → กำลังทำ (R3a
 | 2026-12-01 | พัฒนา R3b (platform · ux-brand · pwa-offline · frontend) | `platform` (`2e644b2`): `POST /api/sync/push` entity `profile` (4 ช่อง `strictObject` + คู่ metric/imperial + `id === me`) + `GET /api/history?before=YYYY-MM-DD&limit=30` (`requireUser`+`requireConsent`, `no-store`, ขยายขอบวันเดียวกัน) + `wire-sessions.ts` + 16 integration tests · `ux-brand` (`33c04b0`): `UX.md` ข้อ 20 · `pwa-offline` (`33fa8db`): `profile` ใน `OUTBOX_ENTITIES`, `overlayProfile`/`overlayRecentSessions`, `saveProfileSettings`, `onDrained` auto-bootstrap, `fcf:rest-sound` ล้างใน `resetDeviceAfterSignOut`, เพิ่ม `/me/units` `/me/rest` ใน `R3_OFFLINE_PAGES` · `frontend` (`dbc1403`): `/history`, `/history?id=<uuid>`, `EditSetSheet`, `ChangePlaceSheet`, PR star (`bests.ts`), ป้าย CR5 ลบแล้ว, โหลด >60 วัน, ออฟไลน์อ่านอย่างเดียว, `/me/units`, `/me/rest`, เชื่อม `/log` (`view.profile`, `rest_seconds === 0`, `getRestSoundEnabled()`), `ResumeGate` ลิงก์ "ดู", TH/EN, 19 unit tests |
 | 2026-12-01 | ตรวจอิสระ Security & Privacy + QA & Test + แก้จุดที่พบ | `qa-test` (`ac780bf` `fef591e`): `tests/e2e/r3b-history.spec.ts` + แก้ race ของ `ResumeGate` (`overlayActiveSessions` / `activeServerSessions`) · `platform` (`2b8cb94`): ปฏิเสธปี `0000` ใน `before` ด้วย 400 (Low #1 จาก security-privacy · Low #2 same-day expansion ยอมรับได้ในกลุ่มเพื่อนเล็ก) · **security-privacy: PASS** (0 High, 0 Medium) · **qa-test: PASS** (lint/typecheck/build/`drizzle-kit check` exit 0 · unit 1,536/1,536 · `cr6-active-workout`+`r3b-history` 3× = 102/102 · Full E2E = 659/659 ผ่าน, 133 ข้าม, 0 ล้ม) |
 | 2026-12-01 | เตรียมออกรุ่น `v0.9.0` + ตรวจเอกสารทุกไฟล์ | `ops-release` (`2762ae6` `chore(release): v0.9.0` · `CHANGELOG.md` `[0.9.0]` + `package.json`/`package-lock.json` `0.9.0` · `release.test.ts` 16/16 ผ่าน) · `secretary` ตรวจเอกสารทุกไฟล์ก่อนออกรุ่น + อัปเดตรายงาน `docs/reports/2026-12-01.md` → รอ Lead รันเกตและเปิด PR |
+| 2026-12-02 | PR #34 merged (`v0.9.0`) + ผลทดสอบ iPhone ของ boss | PR #34 (`r3b-history`, รวมแก้ CI flake `d6844f8`/`d7239c1`/`b01bd68`) merged เข้า `main` (`f6b62c9`) · ออก tag + GitHub Release **`v0.9.0`** (2026-12-01 16:42Z) · boss ทดสอบบน iPhone 2026-12-02 พบ `EditSetSheet` เรียกคีย์บอร์ด iOS และหน้าประวัติเด้งชนแถบสถานะ → อนุมัติรอบ patch **R3b.1 (`v0.9.1`)** ล็อกมาตรฐาน `<NumPad />` กลางทั้งแอป ([R3B_1_HISTORY_NUMPAD_CONTRACT.md](R3B_1_HISTORY_NUMPAD_CONTRACT.md)) |

@@ -1,6 +1,6 @@
 # R3b.1 — แป้นตัวเลขมาตรฐานเดียวกับหน้าจดในหน้าประวัติ + แก้จอนิ่ง (`v0.9.1`)
 
-> ร่าง 1 · 2026-12-02 · ผู้เขียน: Lead · สถานะ: **กำลังทำ** (boss อนุมัติ 2026-12-02 · เลือกทาง ก. ปุ่ม `บันทึก` ที่หัวหน้า)
+> ร่าง 1 · 2026-12-02 · ผู้เขียน: Lead · สถานะ: **ตรวจผ่าน → รอ merge (`v0.9.1`)** · QA PASS (`bd77680`) · release commit `78fc94e` · รอเปิด PR (boss อนุมัติ 2026-12-02 · เลือกทาง ก. ปุ่ม `บันทึก` ที่หัวหน้า)
 > ต่อจาก [R3_LOGGING_CONTRACT.md](R3_LOGGING_CONTRACT.md) (`v0.9.0` · PR #34 merged `f6b62c9`)
 
 ## ทำไมต้องมีรอบนี้
@@ -41,10 +41,13 @@ boss ทดสอบ `v0.9.0` บน iPhone (2026-12-02) แล้วพบ 2 �
 
 ## สถานะ
 
-draft → boss อนุมัติ 2026-12-02 (เลือก ก.) → **กำลังทำ** · branch `r3b-1-history-numpad` (ต่อจาก `v0.9.0` `f6b62c9`)
+draft → boss อนุมัติ 2026-12-02 (เลือก ก.) → กำลังทำ (`ux-brand` `706d481` → `frontend` `7fe9b96`) → ตรวจ (`qa-test` PASS `bd77680`) → **ตรวจผ่าน → รอ merge (`v0.9.1`)** · branch `r3b-1-history-numpad` (ต่อจาก `v0.9.0` `f6b62c9` · release commit `78fc94e`)
 
 ## บันทึกระหว่างรอบ
 
 | วันที่ | เรื่อง | ผล |
 |---|---|---|
-| 2026-12-02 | boss ทดสอบ `v0.9.0` บน iPhone | พบ `EditSetSheet` ใช้คีย์บอร์ด iOS + หน้าประวัติเด้ง/ชนแถบเวลา → ร่าง R3b.1 ล็อกมาตรฐาน `<NumPad />` เดียวทั้งแอป · boss อนุมัติ ก. |
+| 2026-12-02 | boss ทดสอบ `v0.9.0` บน iPhone | พบ `EditSetSheet` ใช้คีย์บอร์ด iOS + หน้าประวัติเด้ง/ชนแถบเวลา → ร่าง R3b.1 ล็อกมาตรฐาน `<NumPad />` เดียวทั้งแอป · boss อนุมัติ ก. (`9949f0a`) |
+| 2026-12-02 | ux-brand `706d481` · frontend `7fe9b96` | ล็อกกฎ `<NumPad />` ถาวรใน `DESIGN.md` (+ แก้บรรทัด 9 "จุดเด้ง 3 จุด" → "แมววิ่ง") และอัปเดต `UX.md` ข้อ 20.2/20.4/20.5 · ลบ `edit-set-sheet.tsx`, เพิ่ม `history-set-row.tsx`, เปลี่ยนรายละเอียดประวัติเป็น inline `<NumPad />` (`PAD_SPACE_CLASS` + `padScrollDelta`) + `<SetTypePopover done={false} />` + ปุ่ม `บันทึก` หัวหน้า + กล่องยืนยันก่อนทิ้ง + คืน scroll หน้ารายการ + TH/EN + unit tests |
+| 2026-12-02 | QA & Test (`bd77680`) | **qa-test: PASS** — อัปเดต `tests/e2e/r3b-history.spec.ts` (0 `<input>`, CLS = 0, `<NumPad />`, `<SetTypePopover />`, ปุ่ม `บันทึก`, กล่องยืนยันทิ้งการแก้) + แก้ button-reuse shift `0.00044` (`key="save"`/`key="delete"` ใน `history-detail.tsx`) · lint/typecheck/build/`drizzle-kit check` exit 0 · unit 1,539/1,539 · `r3b-history.spec.ts` 5× = **55/55 ผ่าน, 0 ล้ม, 0 flaky, `layout-shift = []`** · Full E2E = **660/660 ผ่าน, 134 ข้าม, 0 ล้ม** |
+| 2026-12-02 | เตรียมออกรุ่น `v0.9.1` + ตรวจเอกสารทุกไฟล์ | `ops-release` (`78fc94e` `chore(release): v0.9.1` · `CHANGELOG.md` `[0.9.1]` + `package.json`/`package-lock.json` `0.9.1` · `release.test.ts` 16/16 ผ่าน) · `secretary` ตรวจเอกสารทุกไฟล์ + เขียนรายงาน `docs/reports/2026-12-02.md` |
