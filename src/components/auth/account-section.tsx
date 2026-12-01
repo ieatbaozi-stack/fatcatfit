@@ -322,8 +322,10 @@ function DeleteAccountScreen({ onCancel }: { onCancel: () => void }) {
   const known = isSyncStatusKnown();
   const [deviceCounts, setDeviceCounts] = useState<UnsentCounts | null>(null);
   const userId = me?.user.id;
+  // ห้ามอ่านฐานซ้ำระหว่างกำลังลบหรือหลังลบเสร็จ (closeOffline ทำให้ known เป็น false → อ่านซ้ำจะสร้าง IndexedDB เปล่าของบัญชีที่ลบแล้วขึ้นมาใหม่)
+  const deletingOrDone = state === "deleting" || state === "done";
   useEffect(() => {
-    if (known) return;
+    if (known || deletingOrDone) return;
     let alive = true;
     // readUnsentCounts มีเพดานเวลาและไม่โยนอยู่แล้ว · catch กันไว้อีกชั้นให้ปุ่มลบ (สิทธิ์ลบตาม PDPA) ไม่ค้างตลอดไป
     void readUnsentCounts({ userId })
@@ -332,7 +334,7 @@ function DeleteAccountScreen({ onCancel }: { onCancel: () => void }) {
     return () => {
       alive = false;
     };
-  }, [known, userId]);
+  }, [known, userId, deletingOrDone]);
   const counts: UnsentCounts | null = known ? { pending: sync.pending, rejected: sync.rejected, unknown: false } : deviceCounts;
   const unsent = counts ? counts.pending + counts.rejected : 0;
   const counting = counts === null;

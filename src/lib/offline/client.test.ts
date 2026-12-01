@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applySessionChange,
   BOOTSTRAP_AFTER_APPLY_MS,
@@ -10,6 +10,7 @@ import {
   discardRejected,
   flushBeforeSignOut,
   getLocalView,
+  getOfflineUser,
   getSyncStatus,
   initOffline,
   isSyncStatusKnown,
@@ -827,5 +828,37 @@ describe("B2 (CR6.3): แตะออกจากระบบก่อนฐา�
     const other = setup();
     await initOffline("user_b", other.deps);
     expect(await readUnsentCounts({ userId: USER, openStore: async () => h.store })).toEqual({ pending: 1, rejected: 0, unknown: false });
+  });
+
+  it("closeOffline ระหว่าง openStore ยังไม่ตอบ: ยกเลิกการเปิดที่ค้างอยู่ ปิด store ที่มาทีหลัง ไม่ตั้ง ctx และไม่ตั้ง offline user id", async () => {
+    const h = setup();
+    const g = gate<void>();
+    let closed = 0;
+    const lateStore: OfflineStore = { ...h.store, close: () => void closed++ };
+    const opened = initOffline(USER, { ...h.deps, openStore: async () => (await g.p, lateStore) });
+    closeOffline();
+    g.open();
+    await opened;
+    await settle();
+    expect(getOfflineUser()).toBeNull();
+    expect(getOfflineUserId()).toBeNull();
+    expect(isSyncStatusKnown()).toBe(false);
+    expect(closed).toBe(1);
+    expect(h.server.bootstrapCalls).toBe(0);
+  });
+
+  it("memoryOnly บนเบราว์เซอร์ที่มี IndexedDB: statusKnown เป็น false · readUnsentCounts และ flushBeforeSignOut คืน unknown", async () => {
+    const h = setup();
+    vi.stubGlobal("indexedDB", {});
+    try {
+      await initOffline(USER, { ...h.deps, openStore: async () => Promise.reject(new Error("blocked")) });
+      await settle();
+      expect(getLocalView().memoryOnly).toBe(true);
+      expect(isSyncStatusKnown()).toBe(false);
+      expect(await readUnsentCounts({ userId: USER })).toEqual({ pending: 0, rejected: 0, unknown: true });
+      expect(await flushBeforeSignOut(50, { userId: USER })).toMatchObject({ clean: false, unknown: true });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

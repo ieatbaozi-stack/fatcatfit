@@ -3,9 +3,17 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import th from "../../../messages/th.json";
 import { renderWithIntl } from "../test-utils";
-import { closeOffline, initOffline, writeEntity, type OfflineDeps } from "@/lib/offline/client";
+import { closeOffline, initOffline, isSyncStatusKnown, readUnsentCounts, writeEntity, type OfflineDeps } from "@/lib/offline/client";
 import { createMemoryStore } from "@/lib/offline/store";
 import { AccountSection } from "./account-section";
+
+vi.mock("@/lib/offline/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/offline/client")>();
+  return {
+    ...actual,
+    readUnsentCounts: vi.fn((...args: Parameters<typeof actual.readUnsentCounts>) => actual.readUnsentCounts(...args)),
+  };
+});
 
 const me = vi.hoisted(() => ({ value: null as unknown }));
 vi.mock("./auth-gate", () => ({ useMe: () => ({ me: me.value, refresh: async () => {} }) }));
@@ -188,5 +196,38 @@ describe("AccountSection · B2 (CR6.3) ออกจากระบบตอน�
     renderWithIntl(<AccountSection />);
     fireEvent.click(screen.getByRole("button", { name: th.account.signOut }));
     expect(screen.getByRole("dialog", { name: th.account.signOutSheet.title })).toBeTruthy();
+  });
+
+  it("ลบบัญชีสำเร็จ: closeOffline ทำให้ known เป็น false ระหว่าง deleting/done ต้องไม่เรียก readUnsentCounts (ไม่สร้าง IndexedDB เปล่าใหม่)", async () => {
+    await initOffline("u", deps());
+    expect(isSyncStatusKnown()).toBe(true);
+    const idbOpen = vi.fn();
+    let finishDelete: () => void = () => {};
+    const idbDelete = vi.fn(() => {
+      const req: { onsuccess?: () => void } = {};
+      finishDelete = () => req.onsuccess?.();
+      return req;
+    });
+    vi.stubGlobal("indexedDB", { open: idbOpen, deleteDatabase: idbDelete });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    vi.mocked(readUnsentCounts).mockClear();
+
+    me.value = { user };
+    renderWithIntl(<AccountSection />);
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(th.account.delete) }));
+    for (const b of screen.getAllByRole("checkbox")) fireEvent.click(b);
+    fireEvent.click(screen.getByRole("button", { name: th.account.deleteScreen.confirm }));
+
+    // ระหว่าง deleting: closeOffline รันแล้ว (known พลิกเป็น false) และ deleteDatabase ถูกเรียก
+    await waitFor(() => expect(idbDelete).toHaveBeenCalledWith("fcf:v1:u"));
+    expect(isSyncStatusKnown()).toBe(false);
+    expect(readUnsentCounts).not.toHaveBeenCalled();
+    expect(idbOpen).not.toHaveBeenCalled();
+
+    // จบ resetDeviceAfterSignOut → state เป็น done: ยังต้องไม่เรียก readUnsentCounts / indexedDB.open
+    finishDelete();
+    expect(await screen.findByRole("heading", { name: th.account.deleteScreen.doneTitle })).toBeTruthy();
+    expect(readUnsentCounts).not.toHaveBeenCalled();
+    expect(idbOpen).not.toHaveBeenCalled();
   });
 });
