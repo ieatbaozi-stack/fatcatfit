@@ -564,6 +564,7 @@ export function HistoryDetail({
           <h1 className="min-w-0 flex-1 truncate text-section">{title}</h1>
           {online && hasDirty ? (
             <button
+              key="save"
               type="button"
               disabled={saving || hasAnyError}
               aria-busy={saving || undefined}
@@ -575,6 +576,7 @@ export function HistoryDetail({
             </button>
           ) : online ? (
             <button
+              key="delete"
               type="button"
               aria-label={t("deleteSession")}
               onClick={() => {

@@ -14,9 +14,10 @@ import {
 } from "./helpers";
 import { applySession, signUp, sql, userIdOf, type TestUser } from "./support/auth";
 import { audit, contrast } from "./support/design-audit";
-import { cell, confirmBox, enterValue, finishAndConfirm, startSession, tickN } from "./support/log-pad";
+import { cell, confirmBox, enterValue, finishAndConfirm, hidePad, pad, padKey, startSession, tickN } from "./support/log-pad";
 
-// R3b History, retroactive editing, >60d pagination, and unit/rest settings (R3_LOGGING_CONTRACT.md criteria 1, 17, 19 + D1, D3, D4, D6)
+// R3b + R3b.1 History, inline NumPad editing, SetTypePopover, top-bar Save, >60d pagination, and unit/rest settings
+// (R3_LOGGING_CONTRACT.md criteria 1, 17, 19 + R3B_1_HISTORY_NUMPAD_CONTRACT.md criteria 1-4, H1-H4)
 // Mobile 360px viewport; fresh test user per test with @example.com emails and fictional names.
 
 test.use({ auth: "none", viewport: { width: 360, height: 800 } });
@@ -169,6 +170,49 @@ async function waitLocalReady(page: Page, userId: string) {
 const outbox = async (page: Page, userId: string) =>
   ((await idbRead(page, userId, "outbox")) as { entity: string; id: string; action: string; data?: Record<string, unknown> }[] | null) ?? [];
 
+const historyCell = (page: Page, field: string, index = 0) =>
+  page.locator(`[data-pad-cell][data-field="${field}"]`).nth(index);
+
+const historyBadge = (page: Page, index = 0) =>
+  page.locator('[data-set-wrap] button[aria-haspopup="menu"]').nth(index);
+
+async function enterHistoryValue(page: Page, l: L, field: string, value: string, index = 0) {
+  await historyCell(page, field, index).click();
+  await expect(page.locator("[data-num-pad]")).toHaveAttribute("data-open", "1");
+  for (const ch of value.replace(/:/g, "")) {
+    await padKey(page, l, ch === "." ? "dot" : ch).click();
+  }
+  await hidePad(page, l);
+}
+
+async function watchShifts(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __shifts: { value: number; nodes: string[] }[] };
+    w.__shifts = [];
+    try {
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries() as unknown as {
+          value: number;
+          sources?: { node?: Node | null }[];
+        }[]) {
+          w.__shifts.push({
+            value: e.value,
+            nodes: (e.sources ?? []).map((s) =>
+              s.node instanceof Element ? `${s.node.tagName}.${String(s.node.className).slice(0, 50)}` : String(s.node?.nodeName),
+            ),
+          });
+        }
+      }).observe({ type: "layout-shift", buffered: true });
+    } catch {
+      // Unsupported environments fail supportedEntryTypes check in test
+    }
+  });
+}
+
+const resetShifts = (page: Page) => page.evaluate(() => ((window as unknown as { __shifts: unknown[] }).__shifts.length = 0));
+const readShifts = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __shifts: { value: number; nodes: string[] }[] }).__shifts);
+
 async function pickBySearch(page: Page, term: string, name: RegExp) {
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("searchbox").or(dialog.getByRole("textbox")).first().fill(term);
@@ -199,10 +243,10 @@ async function installOffline(page: Page, userId: string) {
 }
 
 // =====================================================================================================
-test.describe("R3b History list, detail, boss test (PR star), and retroactive edits (criterion 19, D4)", () => {
+test.describe("R3b + R3b.1 History list, inline NumPad, SetTypePopover, top-bar Save, boss test (H1-H3)", () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "mobile", "mobile only"));
 
-  test("Boss test + retroactive edit/delete set, change place, delete session, and D4 validation", async ({ page, baseURL }) => {
+  test("Boss test + inline NumPad + SetTypePopover + top-bar Save + unsaved guard + D4 + delete/place", async ({ page, baseURL }) => {
     const l: L = "th";
     const { u, id } = await asUser(page, baseURL!, l);
     const secondPlaceName = "ยิมสาขา 2";
@@ -260,51 +304,95 @@ test.describe("R3b History list, detail, boss test (PR star), and retroactive ed
     // Open Session 2 detail
     await card2.click();
     await expect(page).toHaveURL(/\/history\?id=/);
-    await expect(page.getByText("22.5 kg × 10")).toBeVisible();
+    const session2Id = new URL(page.url()).searchParams.get("id")!;
+    await expect(historyCell(page, "weight")).toContainText("22.5");
+    await expect(historyCell(page, "reps")).toContainText("10");
     await expect(page.getByText(msg(l, "history.recordBadge"))).toBeVisible();
 
+    // H1/H2: ZERO <input> elements on /history?id=<uuid>
+    await expect(page.locator("input")).toHaveCount(0);
+
     const detailStarColor = await page
-      .locator("section ul li button")
-      .first()
-      .locator("svg")
+      .locator("[data-set-wrap] svg")
       .first()
       .evaluate((el) => getComputedStyle(el).color);
     expect(detailStarColor).toBe(TOKENS.light.ink);
     expect(detailStarColor).not.toBe(TOKENS.accent);
 
-    // Open EditSetSheet
-    await page.locator("section ul li button").first().click();
-    const sheet = page.getByRole("dialog");
-    await expect(sheet).toBeVisible();
+    // H1/H2: Tap numeric cell -> shared <NumPad /> opens with 0-9, ., backspace, -/+, next, hide
+    const weightCell = historyCell(page, "weight");
+    const repsCell = historyCell(page, "reps");
+    await weightCell.click();
+    await expect(page.locator('[data-num-pad][data-open="1"]')).toBeVisible();
+    await expect(weightCell).toHaveAttribute("data-active", "1");
 
-    const weightField = sheet.getByLabel(/น้ำหนัก/);
-    const saveBtn = sheet.getByRole("button", { name: msg(l, "history.saveSet"), exact: true });
+    await expect(pad(page, l)).toBeVisible();
+    for (const d of ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]) {
+      await expect(padKey(page, l, d)).toBeVisible();
+    }
+    await expect(padKey(page, l, "dot")).toBeVisible();
+    await expect(padKey(page, l, "del")).toBeVisible();
+    await expect(padKey(page, l, "minus", "2.5")).toBeVisible();
+    await expect(padKey(page, l, "plus", "2.5")).toBeVisible();
+    await expect(padKey(page, l, "next")).toBeVisible();
+    await expect(padKey(page, l, "hide")).toBeVisible();
 
-    // D4 out-of-range validation
-    await weightField.fill("1000.5");
-    await expect(sheet.getByRole("alert")).toBeVisible();
-    await expect(saveBtn).toBeDisabled();
+    const saveChangesBtn = page.getByRole("button", { name: msg(l, "history.saveChanges"), exact: true });
+    await expect(saveChangesBtn).toHaveCount(0);
 
-    // Invalid format / negative (weightMin shows alert on blur; Save is already disabled live)
-    await weightField.fill("-5");
-    await expect(saveBtn).toBeDisabled();
-    await weightField.blur();
-    await expect(sheet.getByRole("alert")).toBeVisible();
-    await expect(saveBtn).toBeDisabled();
+    // Stepper -/+ and Next column
+    await padKey(page, l, "minus", "2.5").click();
+    await expect(weightCell).toContainText("20");
+    await expect(saveChangesBtn).toBeVisible();
+    await padKey(page, l, "plus", "2.5").click();
+    await expect(weightCell).toContainText("22.5");
+    await expect(saveChangesBtn).toHaveCount(0);
 
-    // Boss test: change 22.5 -> 20 and save => PR star disappears immediately and persists
-    await weightField.fill("20");
-    await expect(saveBtn).toBeEnabled();
-    await saveBtn.click();
-    await expect(sheet).toHaveCount(0);
-    await expect(page.getByRole("status").filter({ hasText: msg(l, "toast.saved") })).toBeVisible();
-    await expect(page.getByText("20 kg × 10")).toBeVisible();
+    // Next advances active cell to reps, then hide closes NumPad
+    await padKey(page, l, "next").click();
+    await expect(repsCell).toHaveAttribute("data-active", "1");
+    await hidePad(page, l);
+    await expect(page.locator('[data-num-pad]')).toHaveAttribute("data-open", "0");
+
+    // H3: D4 out-of-range validation (1000.5) shows inline error below row and disables top-bar Save
+    await weightCell.click();
+    for (const ch of "1000.5") await padKey(page, l, ch === "." ? "dot" : ch).click();
+    await padKey(page, l, "next").click();
+    await expect(page.locator("[data-set-wrap] [role='alert']")).toBeVisible();
+    await expect(saveChangesBtn).toBeVisible();
+    await expect(saveChangesBtn).toBeDisabled();
+    await hidePad(page, l);
+
+    // H3: Edit 22.5 -> 20 via <NumPad /> -> top-bar Save enabled, DB NOT changed until Save is clicked
+    await enterHistoryValue(page, l, "weight", "20");
+    await expect(page.locator("[data-set-wrap] [role='alert']")).toHaveCount(0);
+    await expect(saveChangesBtn).toBeEnabled();
+    const dbWeightBeforeSave = await sql<{ weight_kg: number }>(
+      "select s.weight_kg from set_record s join session_exercise e on e.id=s.session_exercise_id where e.session_id=$1 and s.deleted_at is null",
+      [session2Id],
+    );
+    expect(dbWeightBeforeSave[0].weight_kg).toBe(22.5);
+
+    // H3: Unsaved-changes guard when tapping Back (Keep stays with draft intact)
+    await page.getByRole("button", { name: msg(l, "history.back") }).click();
+    const unsavedDialog = confirmBox(page);
+    await expect(unsavedDialog).toContainText(msg(l, "history.unsavedConfirm.title"));
+    await unsavedDialog.getByRole("button", { name: msg(l, "history.unsavedConfirm.keep") }).click();
+    await expect(unsavedDialog).toHaveCount(0);
+    await expect(page).toHaveURL(/\/history\?id=/);
+    await expect(weightCell).toContainText("20");
+    await expect(saveChangesBtn).toBeEnabled();
+
+    // H3 Boss test: Click top-bar Save -> toast, PR star disappears immediately, persists after reload, bests updates to 20
+    await saveChangesBtn.click();
+    await expect(saveChangesBtn).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: msg(l, "history.changesSaved") })).toBeVisible();
+    await expect(weightCell).toContainText("20");
     await expect(page.getByText(msg(l, "history.recordBadge"))).toHaveCount(0);
 
-    // Reload detail and check bootstrap bests updated from 22.5 -> 20
     await page.reload();
     await waitAppReady(page);
-    await expect(page.getByText("20 kg × 10")).toBeVisible();
+    await expect(historyCell(page, "weight")).toContainText("20");
     await expect(page.getByText(msg(l, "history.recordBadge"))).toHaveCount(0);
     await expect
       .poll(
@@ -318,14 +406,33 @@ test.describe("R3b History list, detail, boss test (PR star), and retroactive ed
       )
       .toBe(20);
 
-    // Also verify PR star is gone on /history list
+    // H3: Unsaved-changes guard -> Discard drops draft and returns to /history without saving
+    await enterHistoryValue(page, l, "weight", "25");
+    await expect(saveChangesBtn).toBeEnabled();
     await page.getByRole("button", { name: msg(l, "history.back") }).click();
+    await expect(confirmBox(page)).toContainText(msg(l, "history.unsavedConfirm.title"));
+    await confirmBox(page).getByRole("button", { name: msg(l, "history.unsavedConfirm.discard") }).click();
     await expect(page).toHaveURL(/\/history$/);
     await expect(page.getByText(msg(l, "history.hasRecord"))).toHaveCount(0);
 
-    // Re-open Session 2 detail to test retroactive change place, delete set, and delete session
+    // Re-open Session 2 detail: verify discarded edit stayed 20, then test SetTypePopover + change place + delete set/session
     await page.locator("main ul li button").first().click();
     await expect(page).toHaveURL(/\/history\?id=/);
+    await expect(historyCell(page, "weight")).toContainText("20");
+
+    // H2: <SetTypePopover /> switches set kind (normal -> warmup -> normal)
+    await historyBadge(page).click();
+    const popover = page.getByRole("menu");
+    await expect(popover).toBeVisible();
+    await popover.getByRole("menuitemradio", { name: new RegExp(msg(l, "log.setType.warmup")) }).click();
+    await expect(popover).toHaveCount(0);
+    await expect(historyBadge(page)).toHaveText("W");
+    await expect(saveChangesBtn).toBeVisible();
+
+    await historyBadge(page).click();
+    await page.getByRole("menu").getByRole("menuitemradio", { name: new RegExp(msg(l, "log.setType.normal")) }).click();
+    await expect(historyBadge(page)).toHaveText("1");
+    await expect(saveChangesBtn).toHaveCount(0);
 
     // Change place retroactively
     await page.getByRole("button", { name: msg(l, "history.changePlace") }).click();
@@ -339,11 +446,10 @@ test.describe("R3b History list, detail, boss test (PR star), and retroactive ed
     await waitAppReady(page);
     await expect(page.getByText(secondPlaceName)).toBeVisible();
 
-    // Delete set retroactively (with ConfirmDialog including last-set warning)
-    await page.locator("section ul li button").first().click();
-    const editSheet = page.getByRole("dialog");
-    await editSheet.getByRole("button", { name: msg(l, "history.deleteSet") }).click();
-    const delSetDialog = page.getByRole("dialog").last();
+    // H2: Delete set via <SetTypePopover /> -> <ConfirmDialog> (with last-set warning)
+    await historyBadge(page).click();
+    await page.getByRole("menu").getByRole("menuitem", { name: msg(l, "log.deleteSet") }).click();
+    const delSetDialog = confirmBox(page);
     await expect(delSetDialog).toContainText(msg(l, "history.deleteSetConfirm.title"));
     await expect(delSetDialog).toContainText(msg(l, "history.deleteSetConfirm.lastSetNote"));
     await delSetDialog.getByRole("button", { name: msg(l, "history.deleteSetConfirm.ok") }).click();
@@ -355,7 +461,7 @@ test.describe("R3b History list, detail, boss test (PR star), and retroactive ed
 
     // Delete session retroactively (with ConfirmDialog)
     await page.getByRole("button", { name: msg(l, "history.deleteSession") }).click();
-    const delSessionDialog = page.getByRole("dialog");
+    const delSessionDialog = confirmBox(page);
     await expect(delSessionDialog).toContainText(msg(l, "history.deleteSessionConfirm.title"));
     await delSessionDialog.getByRole("button", { name: msg(l, "history.deleteSessionConfirm.ok") }).click();
     await expect(page).toHaveURL(/\/history$/);
@@ -378,13 +484,83 @@ test.describe("R3b History list, detail, boss test (PR star), and retroactive ed
 });
 
 // =====================================================================================================
+test.describe("R3b.1 H4 Zero layout shift (CLS = 0) on /history?id", () => {
+  test.beforeEach(({}, info) => test.skip(info.project.name !== "mobile", "mobile only"));
+
+  test("Opening/hiding NumPad, switching cells, opening SetTypePopover, and saving produce 0 layout-shift", async ({ page, baseURL }) => {
+    const l: L = "th";
+    const { u, id } = await asUser(page, baseURL!, l);
+    const place = await firstActivePlace(u);
+    const benchId = await catalogId(BENCH_REF);
+    const { sessionId } = await seedFinishedSession(u, place.id, benchId, Date.now() - 2 * H, [
+      { w: 40, r: 8 },
+      { w: 42.5, r: 6 },
+    ]);
+
+    await watchShifts(page);
+    await page.goto(`/history?id=${encodeURIComponent(sessionId)}`);
+    await waitAppReady(page);
+    await waitLocalReady(page, id);
+    await expect(historyCell(page, "weight", 0)).toBeVisible();
+    expect(await page.evaluate(() => PerformanceObserver.supportedEntryTypes.includes("layout-shift"))).toBe(true);
+
+    await page.waitForTimeout(300);
+    await resetShifts(page);
+
+    // 1. Open NumPad on set 1 weight cell
+    await historyCell(page, "weight", 0).click();
+    await expect(page.locator('[data-num-pad][data-open="1"]')).toBeVisible();
+    await page.waitForTimeout(250);
+    expect(await readShifts(page), "open NumPad").toEqual([]);
+
+    // 2. Type digits + Next to reps cell
+    await padKey(page, l, "4").click();
+    await padKey(page, l, "5").click();
+    await padKey(page, l, "next").click();
+    await expect(historyCell(page, "reps", 0)).toHaveAttribute("data-active", "1");
+    await page.waitForTimeout(150);
+    expect(await readShifts(page), "switch via Next").toEqual([]);
+
+    // 3. Tap set 2 weight cell
+    await historyCell(page, "weight", 1).click();
+    await expect(historyCell(page, "weight", 1)).toHaveAttribute("data-active", "1");
+    await page.waitForTimeout(150);
+    expect(await readShifts(page), "tap another cell").toEqual([]);
+
+    // 4. Open SetTypePopover (closes NumPad cleanly) & close via Escape
+    await historyBadge(page, 0).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect(page.locator("[data-num-pad]")).toHaveAttribute("data-open", "0");
+    await page.waitForTimeout(150);
+    expect(await readShifts(page), "open SetTypePopover").toEqual([]);
+
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await page.waitForTimeout(150);
+    expect(await readShifts(page), "close SetTypePopover").toEqual([]);
+
+    // 5. Open & hide NumPad via Hide key
+    await historyCell(page, "reps", 1).click();
+    await hidePad(page, l);
+    await page.waitForTimeout(250);
+    expect(await readShifts(page), "hide NumPad").toEqual([]);
+
+    // 6. Save changes via top-bar button
+    await page.getByRole("button", { name: msg(l, "history.saveChanges"), exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: msg(l, "history.changesSaved") })).toBeVisible();
+    await page.waitForTimeout(200);
+    expect(await readShifts(page), "top-bar Save").toEqual([]);
+  });
+});
+
+// =====================================================================================================
 test.describe("R3b Deleted place/exercise badges & >60d pagination", () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "mobile", "mobile only"));
 
   test("Deleted place & custom exercise badges show cleanly in list and detail", async ({ page, baseURL }) => {
     const l: L = "th";
     const { u } = await asUser(page, baseURL!, l);
-    await firstActivePlace(u); // Keep active Home place so tempPlace can be deleted
+    await firstActivePlace(u);
     const tempPlaceName = "ยิมชั่วคราว";
     const tempPlaceId = await addPlace(u, tempPlaceName);
     const customExId = randomUUID();
@@ -412,7 +588,6 @@ test.describe("R3b Deleted place/exercise badges & >60d pagination", () => {
 
     await seedFinishedSession(u, tempPlaceId, customExId, Date.now() - 2 * H, [{ w: 15, r: 12 }]);
 
-    // Soft-delete both the custom exercise and the temporary place
     const delRes = await push(u, [
       { entity: "exercise", id: customExId, action: "delete" },
       { entity: "place", id: tempPlaceId, action: "delete" },
@@ -440,7 +615,6 @@ test.describe("R3b Deleted place/exercise badges & >60d pagination", () => {
     const place = await firstActivePlace(u);
     const benchId = await catalogId(BENCH_REF);
 
-    // Recent session (2 days ago) + older session (70 days ago)
     await seedFinishedSession(u, place.id, benchId, Date.now() - 2 * DAY, [{ w: 40, r: 8 }]);
     await seedFinishedSession(u, place.id, benchId, Date.now() - 70 * DAY, [{ w: 32.5, r: 12 }]);
 
@@ -458,12 +632,13 @@ test.describe("R3b Deleted place/exercise badges & >60d pagination", () => {
     // Open the older (>60d) session detail
     await page.locator("main ul li button").nth(1).click();
     await expect(page).toHaveURL(/\/history\?id=/);
-    await expect(page.getByText("32.5 kg × 12")).toBeVisible();
+    await expect(historyCell(page, "weight")).toContainText("32.5");
+    await expect(historyCell(page, "reps")).toContainText("12");
   });
 });
 
 // =====================================================================================================
-test.describe("R3b Offline mode (/history read-only & /me/units, /me/rest queue)", () => {
+test.describe("R3b + R3b.1 Offline mode (/history read-only & /me/units, /me/rest queue)", () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "mobile", "mobile only"));
 
   test("Offline /history is read-only; /me/units & /me/rest work offline and sync when back online", async ({ page, context, baseURL }) => {
@@ -483,14 +658,25 @@ test.describe("R3b Offline mode (/history read-only & /me/units, /me/rest queue)
     await expect(page.getByText(msg(l, "history.offlineLimit"))).toBeVisible();
     await expect(page.getByRole("button", { name: msg(l, "history.loadMore") })).toHaveCount(0);
 
-    // Tap session -> detail opens offline, read-only (no delete, no change place, no edit button on set)
+    // Tap session -> detail opens offline, strictly read-only (no textbox, no NumPad, no SetTypePopover, no Save, no delete/change-place)
     await page.locator("main ul li button").first().click();
     await expect(page).toHaveURL(/\/history\?id=/);
     await expect(page.getByRole("status").filter({ hasText: msg(l, "history.offlineReadOnly") })).toBeVisible();
-    await expect(page.getByText("30 kg × 10")).toBeVisible();
+    await expect(page.locator("[data-set-wrap]").getByText("30")).toBeVisible();
+    await expect(page.locator("[data-set-wrap]").getByText("10")).toBeVisible();
+    await expect(page.locator("input")).toHaveCount(0);
+    await expect(page.locator('[role="textbox"]')).toHaveCount(0);
+    await expect(page.locator("[data-num-pad]")).toHaveCount(0);
+    await expect(page.locator('button[aria-haspopup="menu"]')).toHaveCount(0);
+    await expect(page.getByRole("button", { name: msg(l, "history.saveChanges") })).toHaveCount(0);
     await expect(page.getByRole("button", { name: msg(l, "history.deleteSession") })).toHaveCount(0);
     await expect(page.getByRole("button", { name: msg(l, "history.changePlace") })).toHaveCount(0);
-    await expect(page.locator("section ul li button")).toHaveCount(0);
+
+    // Tapping numeric value or badge offline does not open NumPad or Popover
+    await page.locator("[data-set-wrap]").getByText("30").click();
+    await page.locator("[data-set-wrap]").getByText("1", { exact: true }).click();
+    await expect(page.locator("[data-num-pad]")).toHaveCount(0);
+    await expect(page.getByRole("menu")).toHaveCount(0);
 
     // /me/units offline -> opens cleanly (200), queues profile op
     const unitsRes = await page.goto("/me/units");
@@ -578,11 +764,13 @@ test.describe("R3b Settings (/me/units & /me/rest propagate across /me, /history
     await waitAppReady(page);
     await expect(page.getByText(msg(l, "me.units.imperialSummary"))).toBeVisible();
 
-    // Verify /history converts 20 kg -> 44.1 lb
+    // Verify /history converts 20 kg -> 44.1 lb in inline table
     await page.goto("/history");
     await waitAppReady(page);
     await page.locator("main ul li button").first().click();
-    await expect(page.getByText("44.1 lb × 10")).toBeVisible();
+    await expect(page.locator("section").getByText("LB", { exact: true })).toBeVisible();
+    await expect(historyCell(page, "weight")).toContainText("44.1");
+    await expect(historyCell(page, "reps")).toContainText("10");
 
     // Verify /log uses LB for a fresh exercise without per-exercise pref or default_unit
     await page.goto("/");
@@ -591,7 +779,6 @@ test.describe("R3b Settings (/me/units & /me/rest propagate across /me, /history
     await pickBySearch(page, freshExName, new RegExp(freshExName));
     await expect(page.getByRole("button", { name: /^หน่วยน้ำหนัก ปอนด์/ })).toContainText("LB");
     await expect(cell(page, l, "weight")).toHaveAttribute("aria-label", /lb/);
-    // Cancel empty workout so we leave /log clean
     await page.getByRole("button", { name: msg(l, "log.cancelWorkout") }).click();
     await confirmBox(page).getByRole("button", { name: msg(l, "log.discardConfirm") }).click();
     await expect(page).toHaveURL(/\/$/);
@@ -692,13 +879,13 @@ test.describe("R3b Cross-user isolation (criterion 17)", () => {
 });
 
 // =====================================================================================================
-test.describe("R3b DESIGN.md 360px Light/Dark TH/EN checks", () => {
+test.describe("R3b + R3b.1 DESIGN.md 360px Light/Dark TH/EN checks", () => {
   test.use({ viewport: { width: 360, height: 760 } });
   test.beforeEach(({}, info) => test.skip(info.project.name !== "mobile", "mobile only"));
 
   for (const theme of ["light", "dark"] as const) {
     for (const l of ["th", "en"] as const) {
-      test(`${l} · ${theme}: /history, /history?id, edit sheet, /me/units, /me/rest — tap >=44, contrast >=4.5, zero orange, zero tick`, async ({
+      test(`${l} · ${theme}: /history, /history?id (NumPad + SetTypePopover), /me/units, /me/rest — tap >=44, contrast >=4.5, zero orange, zero tick`, async ({
         page,
         baseURL,
       }) => {
@@ -762,20 +949,33 @@ test.describe("R3b DESIGN.md 360px Light/Dark TH/EN checks", () => {
         await waitLocalReady(page, id);
         await check("history-list");
 
-        // 2. /history?id=... detail (with PR star)
+        // 2. /history?id=... detail (with PR star, zero <input>)
         await page.locator("main ul li button").nth(1).click();
         await expect(page).toHaveURL(/\/history\?id=/);
+        await expect(page.locator("input")).toHaveCount(0);
         await check("history-detail-pr");
 
-        // 3. EditSetSheet open
-        await page.locator("section ul li button").first().click();
-        await expect(page.getByRole("dialog")).toBeVisible();
-        await check("edit-set-sheet");
-        await page.getByRole("dialog").getByRole("button", { name: msg(l, "history.close") }).click();
-        await expect(page.getByRole("dialog")).toHaveCount(0);
+        // 3a. Shared <NumPad /> open (and top-bar Save visible after stepping)
+        await historyCell(page, "weight").click();
+        await expect(page.locator('[data-num-pad][data-open="1"]')).toBeVisible();
+        await padKey(page, l, "plus", "2.5").click();
+        await expect(page.getByRole("button", { name: msg(l, "history.saveChanges"), exact: true })).toBeVisible();
+        await check("history-detail-numpad");
+        await hidePad(page, l);
+
+        // 3b. Shared <SetTypePopover /> open
+        await historyBadge(page).click();
+        await expect(page.getByRole("menu")).toBeVisible();
+        await check("history-detail-set-popover");
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("menu")).toHaveCount(0);
+
+        // Discard draft via unsaved confirm before leaving detail
+        await page.getByRole("button", { name: msg(l, "history.back") }).click();
+        await confirmBox(page).getByRole("button", { name: msg(l, "history.unsavedConfirm.discard") }).click();
+        await expect(page).toHaveURL(/\/history$/);
 
         // 4. /history?id=... detail with deleted exercise + deleted place badges
-        await page.getByRole("button", { name: msg(l, "history.back") }).click();
         await page.locator("main ul li button").nth(0).click();
         await check("history-detail-deleted-badges");
 
