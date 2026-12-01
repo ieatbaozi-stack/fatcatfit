@@ -1,6 +1,6 @@
 # CR6.3 — กันลบเซ็ตพลาด · คำที่เป็นทางการ · การเคลื่อนไหวลื่น (`v0.8.3`)
 
-> ร่าง 1 · 2026-11-30 · ผู้เขียน: Lead · สถานะ: **กำลังทำ** (boss ลองต้นแบบแล้วอนุมัติ Q1–Q6 ตามข้อเสนอทั้งหมด 2026-11-30)
+> ร่าง 1 · 2026-11-30 · ผู้เขียน: Lead · สถานะ: **ตรวจผ่าน → รอ merge (`v0.8.3`)** · Security & Privacy PASS + QA PASS (`6aa9a99`) · release commit `dc2d081` · รอเปิด PR (boss ลองต้นแบบแล้วอนุมัติ Q1–Q6 ตามข้อเสนอทั้งหมด 2026-11-30)
 > ต่อจาก [CR6_2_LOG_POLISH_CONTRACT.md](CR6_2_LOG_POLISH_CONTRACT.md) (`v0.8.2`) · ต้นแบบ: `docs/design/prototypes/cr6-3-log.html`
 
 ## ทำไมต้องมีรอบนี้
@@ -59,14 +59,20 @@ boss ให้ feedback เพิ่ม 5 ข้อหลัง `v0.8.2` (2026-1
 
 ## สถานะ
 
-draft → boss อนุมัติ 2026-11-30 → **กำลังทำ** (ux-brand ∥ frontend) · branch `cr6-3-log-safety` (ต่อจาก `fix/e2e-flaky` PR #32)
+draft → boss อนุมัติ 2026-11-30 → กำลังทำ (ux-brand ∥ frontend → pwa-offline แก้ B2) → ตรวจ (security-privacy PASS · qa-test PASS หลัง `6aa9a99`) → **ตรวจผ่าน → รอ merge (`v0.8.3`)** · branch `cr6-3-log-safety` (ต่อจาก `fix/e2e-flaky` PR #32 · release commit `dc2d081`)
 
 ## บันทึกระหว่างรอบ
 
 | วันที่ | เรื่อง | ผล |
 |---|---|---|
-| 2026-11-30 | feedback 5 ข้อหลัง v0.8.2 | ร่าง contract + ต้นแบบ |
+| 2026-11-30 | feedback 5 ข้อหลัง v0.8.2 | ร่าง contract + ต้นแบบ (`7ee10cd`) |
 | 2026-11-30 | Q6 วิธีทำ | researcher: View Transitions ไม่ทำงานตอนย้อนกลับ + ยืนยันไม่ได้ใน iOS standalone → ใช้ CSS ตอนหน้าใหม่ขึ้น |
 | 2026-11-30 | Q1–Q6 | boss ลองต้นแบบแล้ว "อนุมัติ เริ่มทำ" |
+| 2026-11-30 | ux-brand `c44d67f` · frontend `75c116d` | อัปเดต UX.md + ทำ Q1–Q6 (ปัดเซ็ตปลอดภัย, ปรับคำทางการ TH/EN, หน้ารอโหลด fade, เปลี่ยนหน้า CSS) |
 | 2026-12-01 | QA รอบ 1 (`850da4c`) | ไม่ผ่าน: B1 หน้ารอโหลดไม่ fade เข้า (ขึ้นทึบแล้วกะพริบ) · เจอบั๊กเดิม B2 (สูง) แตะออกจากระบบเร็วตอนหน้าโหลดไม่เสร็จ ไม่เตือนรายการที่ยังไม่ส่ง → เสี่ยงข้อมูลหาย |
-| 2026-12-01 | Lead ตัดสิน | แก้ B2 ในรอบนี้ (เสี่ยงข้อมูลหาย + ทำให้ CI ล้มแบบสุ่ม) · pwa-offline แก้ `src/lib/offline/**` + `account-section.tsx` · **security-privacy ตรวจ** เพราะแตะบัญชี/ข้อมูลผู้ใช้ · frontend แก้ B1 + layout-shift หน้าหลักตอนโหลดครั้งแรก (0.0104 → 0) |
+| 2026-12-01 | Lead ตัดสิน (`c1310b7`) | แก้ B2 ในรอบนี้ (เสี่ยงข้อมูลหาย + ทำให้ CI ล้มแบบสุ่ม) · pwa-offline แก้ `src/lib/offline/**` + `account-section.tsx` · **security-privacy ตรวจ** เพราะแตะบัญชี/ข้อมูลผู้ใช้ · frontend แก้ B1 + layout-shift หน้าหลักตอนโหลดครั้งแรก (0.0104 → 0) |
+| 2026-12-01 | แก้ B1/B2 + QA รอบ 2 | frontend `6593b4a` `a9c67b6` (loader fade-in แยก layer + สำรองที่หน้าหลัก CLS=0) · pwa-offline `77ecdb9` `22dea90` `2aa6586` (เตือนค้างส่งก่อนออกจากระบบ/ลบบัญชี/หน้ายินยอม · ตรวจเฉพาะฐานเจ้าของบัญชีบน `/consent` · เตือนเมื่อไม่รู้จำนวน · อ่านจำกัดเวลา `UNSENT_READ_MS = 3000`) · qa-test รอบ 2 `9d46152` |
+| 2026-12-01 | ส่งต่อ Lead | Claude Code ติด usage limit ~04:13 หลัง `2aa6586` · boss อนุมัติให้ Antigravity รับบท Lead ปิดรอบ CR6.3 ต่อ |
+| 2026-12-01 | QA รอบสุดท้าย + Security review | QA พบ High PDPA regression (`DeleteAccountScreen` สร้าง `fcf:v1:<userId>` เปล่ากลับหลัง `closeOffline()` ใน `onDelete()`) + Medium `closeOffline()` ชน `open()` ที่ค้าง · Security พบ Low `memoryOnly` IDB fallback → pwa-offline แก้ครบ 3 ข้อใน `6aa9a99` (`deletingOrDone`, `openGen`, `isMemoryFallbackWithIdb`) |
+| 2026-12-01 | ตรวจอิสระหลัง `6aa9a99` | **security-privacy: PASS** (0 High, 0 Medium; Low แก้แล้ว · เลื่อนรอบหน้า: สลับ 2 แท็บพร้อมกัน, `/api/me` ค้างใน `verifySameUser`) · **qa-test: PASS** (lint/typecheck/build exit 0 · unit 1,487/1,487 · delete-account IDB regression 5/5 · `cr6-3-log-safety.spec.ts` 5× = 110/110 · full E2E 2× = 649/649 ผ่าน, 123 ข้าม, 0 ล้ม) |
+| 2026-12-01 | เตรียมออกรุ่น + ตรวจเอกสาร | ops-release `dc2d081` (`chore(release): v0.8.3` · CHANGELOG `[0.8.3]` + `package.json`/`package-lock.json` `0.8.3`) · secretary ตรวจเอกสารทุกไฟล์ + เขียนรายงาน `docs/reports/2026-12-01.md` |
