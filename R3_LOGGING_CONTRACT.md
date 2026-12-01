@@ -1,8 +1,8 @@
 # R3_LOGGING_CONTRACT.md
 
-> ร่าง 1 · 2026-11-24 · ผู้เขียน: Lead (ร่างโดย architect) · สถานะ: **R3a ปิดแล้ว (`v0.6.0` · PR #24 merged 2026-11-25) · R3b เลื่อนไปหลัง CR5/CR6 (`v0.9.0`)** (boss อนุมัติ D0–D10 แล้ว 2026-11-24)
+> ร่าง 1 · 2026-11-24 · ผู้เขียน: Lead (ร่างโดย architect) · สถานะ: **R3a ปิดแล้ว (`v0.6.0` · PR #24 merged 2026-11-25) · R3b กำลังทำ (`v0.9.0` · branch `r3b-history`)** (boss อนุมัติ D0–D10 แล้ว 2026-11-24)
 > อ้างอิง: [PRD](docs/prd/PRD.md) E3, §5, §7, §8 · ADR [0003](docs/adr/0003-data-model.md) ข้อ 1–4 · [0004](docs/adr/0004-offline-sync.md) ข้อ 2–8 · [0005](docs/adr/0005-service-worker-tool.md) "สิ่งที่ R3 ต้องรู้" · [0006](docs/adr/0006-auth-routing-offline.md) ข้อ 4–5 · [UX](docs/design/UX.md) ข้อ 1–4, 7 · wireframe กลุ่ม 2–4, 6 · [R2 contract](R2_CATALOG_CONTRACT.md) D6–D8 · [CR3 contract](CR3_PLACE_MAP_DELETE_CONTRACT.md) D4 · [PROCESS](PROCESS.md) · [TEAM](TEAM.md)
-> branch: `r3a-logging` (merged PR #24) แล้ว `r3b-history` (สร้างจาก `main` หลัง CR5/CR6) · รุ่นเมื่อปิดรอบ: R3a `v0.6.0` (ออกแล้ว) · R3b `v0.9.0` (ปรับลำดับเพราะแทรก CR5 `v0.7.0` + CR6 `v0.8.0`) · ต้องเสร็จก่อน: R2 ✅ (v0.4.0) · CR3 ✅ (v0.5.0)
+> branch: `r3a-logging` (merged PR #24) แล้ว `r3b-history` (แตกจาก `origin/main` `37141ad` หลัง CR6.3) · รุ่นเมื่อปิดรอบ: R3a `v0.6.0` (ออกแล้ว) · R3b `v0.9.0` (กำลังทำ · ปรับลำดับเพราะแทรก CR5 `v0.7.0` + CR6–CR6.3 `v0.8.0`–`v0.8.3`) · ต้องเสร็จก่อน: R2 ✅ (v0.4.0) · CR3 ✅ (v0.5.0) · CR6.3 ✅ (v0.8.3)
 
 ## เป้าหมาย / user story
 
@@ -147,7 +147,7 @@
 
 ## สถานะ (Lead อัปเดตระหว่างรอบ)
 
-draft → boss อนุมัติ (2026-11-24) → กำลังทำ (R3a) → ตรวจ (PASS) → **R3a ปิดแล้ว (`v0.6.0` · PR #24 merged 2026-11-25)** → แทรก CR5/CR6 → R3b (`v0.9.0`) → ปิด
+draft → boss อนุมัติ (2026-11-24) → กำลังทำ (R3a) → ตรวจ (PASS) → R3a ปิดแล้ว (`v0.6.0` · PR #24 merged 2026-11-25) → แทรก CR5/CR6–CR6.3 (ปิดแล้วถึง `v0.8.3`) → **R3b กำลังทำ (`v0.9.0` · branch `r3b-history`)** → ตรวจ → ปิด
 
 ## บันทึกระหว่างรอบ
 
@@ -161,3 +161,4 @@ draft → boss อนุมัติ (2026-11-24) → กำลังทำ (R3a
 | 2026-11-25 | ตรวจอิสระ Security & Privacy + QA & Contract | รอบแรกพบ Must-Fix ฝั่ง Security 3 ข้อ (H1 แยก `verified` + `verifySameUser` + `closeOffline` กันคิว/snapshot ข้ามผู้ใช้หลัง 401/ออฟไลน์ · M1 บังคับ `.int()` บน `reps`/`duration_s` · M2 ล้าง `sessionStorage` `fcf:*` และส่ง `userId` สำรองตอนออก/ลบบัญชี) และ QA 3 ข้อ (M1 `hasPriorBests` กันวอร์มอัพล้วนฉลอง PR · M2 `onStopStopwatch` ฉลอง PR/ปลดล็อกเสียง/แจ้งพัง · M3 `recentExercises` แสดงค่าเซ็ตสุดท้ายของคิวค้างส่ง) → แก้ครบพร้อมเทสต์และทั้งสอง subagent ตรวจซ้ำยืนยัน **PASS ครบทุกข้อ** · D10 เห็นชอบทาง ก (ไม่ต้องขอยินยอมใหม่) |
 | 2026-11-25 | เกต CI ชุดเต็มในเครื่อง + ออกรุ่น v0.6.0 | `lint` ✅ · `typecheck` ✅ · unit **81/81 ไฟล์ (1,255/1,255 เทสต์)** ✅ · `drizzle-kit check` ✅ · `build` (20/20 หน้า) ✅ · `test:e2e` **557/557 ผ่าน 0 ล้ม** (ข้าม 31 = เฉพาะจอมือถือบน desktop · รวม `r3a-logging.spec.ts`) ✅ · เกณฑ์ 18 (หลังปรับ `bootstrap.ts` อ่านตารางละครั้ง): `bootstrap = 559 KB / 85 ms`, `push 50 ops = 135 ms` · หมายเหตุเกณฑ์ 16: WebKit iPhone ไม่ได้ตั้งใน Playwright (ทดสอบบน iPhone จริงโดย boss หลัง merge) |
 | 2026-11-28 | PR #24 merged (`v0.6.0`) + ผลทดสอบ production ของ boss | PR #24 merged 2026-11-25 CI + Release `v0.6.0` เขียวครบ · boss ทดสอบบนมือถือจริง: ระบบทำงานไม่มีบั๊กและออฟไลน์ทำงานดี แต่พบฟีดแบ็ก UX/UI หน้าจดใช้งานยาก + คลังท่าขาดท่าเครื่องเล่นยิมยุคใหม่ + ระบบเก็บเข้ากรุสับสน → boss ตัดสินแทรก **CR5 คลังท่าอัปเกรด + Soft Delete (`v0.7.0`)** และ **CR6 ปรับโฉมหน้าจด Active Workout + หน่วยรายท่า (`v0.8.0`)** ก่อนเริ่ม **R3b (`v0.9.0`)** |
+| 2026-12-01 | เริ่มรอบ R3b (`v0.9.0`) | CR6.3 (`v0.8.3` · PR #33 merged `37141ad`) ปิดแล้วและ boss ทดสอบ iPhone ผ่านหมด → แตก branch `r3b-history` จาก `origin/main` (`37141ad`) เริ่มทำ **R3b ประวัติ + ตั้งค่าหน่วย/เวลาพัก (`v0.9.0`)** ภายใต้ contract นี้ที่ boss อนุมัติ D0–D10 แล้ว |

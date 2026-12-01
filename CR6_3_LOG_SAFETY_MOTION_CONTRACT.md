@@ -1,6 +1,6 @@
 # CR6.3 — กันลบเซ็ตพลาด · คำที่เป็นทางการ · การเคลื่อนไหวลื่น (`v0.8.3`)
 
-> ร่าง 1 · 2026-11-30 · ผู้เขียน: Lead · สถานะ: **ตรวจผ่าน → รอ merge (`v0.8.3`)** · Security & Privacy PASS + QA PASS (`6aa9a99`) · release commit `dc2d081` · รอเปิด PR (boss ลองต้นแบบแล้วอนุมัติ Q1–Q6 ตามข้อเสนอทั้งหมด 2026-11-30)
+> ร่าง 1 · 2026-11-30 · ผู้เขียน: Lead · สถานะ: **ปิดแล้ว (`v0.8.3` · PR #33 merged `37141ad` · boss ทดสอบ iPhone 2026-12-01 ผ่านหมด)** (boss ลองต้นแบบแล้วอนุมัติ Q1–Q6 ตามข้อเสนอทั้งหมด 2026-11-30)
 > ต่อจาก [CR6_2_LOG_POLISH_CONTRACT.md](CR6_2_LOG_POLISH_CONTRACT.md) (`v0.8.2`) · ต้นแบบ: `docs/design/prototypes/cr6-3-log.html`
 
 ## ทำไมต้องมีรอบนี้
@@ -59,7 +59,7 @@ boss ให้ feedback เพิ่ม 5 ข้อหลัง `v0.8.2` (2026-1
 
 ## สถานะ
 
-draft → boss อนุมัติ 2026-11-30 → กำลังทำ (ux-brand ∥ frontend → pwa-offline แก้ B2) → ตรวจ (security-privacy PASS · qa-test PASS หลัง `6aa9a99`) → **ตรวจผ่าน → รอ merge (`v0.8.3`)** · branch `cr6-3-log-safety` (ต่อจาก `fix/e2e-flaky` PR #32 · release commit `dc2d081`)
+draft → boss อนุมัติ 2026-11-30 → กำลังทำ (ux-brand ∥ frontend → pwa-offline แก้ B2) → ตรวจ (security-privacy PASS · qa-test PASS หลัง `6aa9a99`) → **ปิดแล้ว (`v0.8.3` · PR #33 merged `37141ad` · tag + Release `v0.8.3` · boss ทดสอบ iPhone 2026-12-01 ผ่านหมด)** · branch `cr6-3-log-safety` (ต่อจาก `fix/e2e-flaky` PR #32 · release commit `dc2d081`)
 
 ## บันทึกระหว่างรอบ
 
@@ -76,3 +76,4 @@ draft → boss อนุมัติ 2026-11-30 → กำลังทำ (ux-br
 | 2026-12-01 | QA รอบสุดท้าย + Security review | QA พบ High PDPA regression (`DeleteAccountScreen` สร้าง `fcf:v1:<userId>` เปล่ากลับหลัง `closeOffline()` ใน `onDelete()`) + Medium `closeOffline()` ชน `open()` ที่ค้าง · Security พบ Low `memoryOnly` IDB fallback → pwa-offline แก้ครบ 3 ข้อใน `6aa9a99` (`deletingOrDone`, `openGen`, `isMemoryFallbackWithIdb`) |
 | 2026-12-01 | ตรวจอิสระหลัง `6aa9a99` | **security-privacy: PASS** (0 High, 0 Medium; Low แก้แล้ว · เลื่อนรอบหน้า: สลับ 2 แท็บพร้อมกัน, `/api/me` ค้างใน `verifySameUser`) · **qa-test: PASS** (lint/typecheck/build exit 0 · unit 1,487/1,487 · delete-account IDB regression 5/5 · `cr6-3-log-safety.spec.ts` 5× = 110/110 · full E2E 2× = 649/649 ผ่าน, 123 ข้าม, 0 ล้ม) |
 | 2026-12-01 | เตรียมออกรุ่น + ตรวจเอกสาร | ops-release `dc2d081` (`chore(release): v0.8.3` · CHANGELOG `[0.8.3]` + `package.json`/`package-lock.json` `0.8.3`) · secretary ตรวจเอกสารทุกไฟล์ + เขียนรายงาน `docs/reports/2026-12-01.md` |
+| 2026-12-01 | ปิดรอบ `v0.8.3` | PR #33 merged `37141ad` (17:38 +0700) · release workflow ออก tag + GitHub Release **`v0.8.3`** (10:39Z) · boss ทดสอบบน iPhone ครบ 4 ข้อ **ผ่านหมด** (ไม่มี feedback ใหม่) → ปิดรอบและเริ่ม **R3b (`v0.9.0`)** บน branch `r3b-history` |
