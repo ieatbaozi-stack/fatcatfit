@@ -56,7 +56,8 @@ const prefersReducedMotion = () =>
 
 export const LOADING_SHOW_AFTER_MS = 200;
 export const LOADING_MIN_SHOWN_MS = 600;
-const HOLD_FRAME_SLACK_MS = 50;
+const HOLD_TIMER_SLACK_MS = 20;
+const HOLD_FALLBACK_MS = LOADING_MIN_SHOWN_MS + 1000;
 export const LOADING_FADE_IN_MS = 180;
 export const LOADING_FADE_OUT_MS = 220;
 export const LOADING_TIMEOUT_MS = 10_000;
@@ -92,7 +93,6 @@ export function LoadingScreen({
   const [entered, setEntered] = useState(false);
   const [prevVisible, setPrevVisible] = useState(false);
   const [prevError, setPrevError] = useState(false);
-  const holdTimer = useRef<number | null>(null);
   /** กดลองใหม่แล้ว: รอบถัดไปแสดงแมววิ่งทันที ไม่หน่วง 200 ms ซ้ำ */
   const skipDelay = useRef(false);
 
@@ -111,12 +111,6 @@ export function LoadingScreen({
     const show = window.setTimeout(() => {
       setShown(true);
       setHold(true);
-      if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
-      holdTimer.current = window.setTimeout(
-        () => setHold(false),
-        // นับจากที่เห็นจริง (เฟรมแรกของ fade เข้าช้ากว่าตอน shown ~2 เฟรม) จึงเผื่อ 50 ms
-        LOADING_MIN_SHOWN_MS + HOLD_FRAME_SLACK_MS,
-      );
     }, skipDelay.current ? 0 : LOADING_SHOW_AFTER_MS);
     skipDelay.current = false;
     const giveUp = window.setTimeout(
@@ -129,12 +123,16 @@ export function LoadingScreen({
     };
   }, [active, tries]);
 
-  useEffect(
-    () => () => {
-      if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
-    },
-    [],
-  );
+  // Start the 600 ms minimum-shown timer once fade-in actually enters (not before double-rAF),
+  // so slow frames never cut visible time below 600 ms. Fallback releases hold if rAF is throttled.
+  useEffect(() => {
+    if (!shown || !hold) return;
+    const delay = entered
+      ? LOADING_MIN_SHOWN_MS + (prefersReducedMotion() ? 0 : HOLD_TIMER_SLACK_MS)
+      : HOLD_FALLBACK_MS;
+    const id = window.setTimeout(() => setHold(false), delay);
+    return () => window.clearTimeout(id);
+  }, [shown, hold, entered]);
 
   const mounted = useSyncExternalStore(subscribe, () => true, () => false);
   const error = failed || (active && timedOut);
@@ -158,8 +156,14 @@ export function LoadingScreen({
       const id = window.setTimeout(() => setEntered(true), 0);
       return () => window.clearTimeout(id);
     }
-    const id = requestAnimationFrame(() => requestAnimationFrame(() => setEntered(true)));
-    return () => cancelAnimationFrame(id);
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => setEntered(true));
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
   }, [visible, entered]);
   useEffect(() => {
     if (!leaving) return;
