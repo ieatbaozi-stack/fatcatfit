@@ -5,15 +5,18 @@ export const KG_PER_LB = 0.45359237;
 export const M_PER_IN = 0.0254;
 
 export type WeightUnit = "kg" | "lb";
-export type HeightUnit = "cm" | "in";
+export type LengthUnit = "cm" | "in";
+export type HeightUnit = LengthUnit;
 
 export function weightToKg(value: number, unit: WeightUnit): number {
   return unit === "kg" ? value : value * KG_PER_LB;
 }
 
-export function heightToMeters(value: number, unit: HeightUnit): number {
+export function lengthToMeters(value: number, unit: LengthUnit): number {
   return unit === "cm" ? value / 100 : value * M_PER_IN;
 }
+
+export const heightToMeters = lengthToMeters;
 
 // ---- R3: ระยะ / ความเร็ว (ADR 0003 ข้อ 1) ----
 export const M_PER_KM = 1000;

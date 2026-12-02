@@ -231,8 +231,10 @@ describe("workout_session", () => {
     expect(workoutSessionDataSchema.safeParse({ ...s, ended_at: "2026-11-25T16:50:00.000Z" }).success).toBe(true);
     expect(workoutSessionDataSchema.safeParse({ ...s, ended_at: "2026-11-25T16:50:00.001Z" }).success).toBe(false);
   });
-  it("ไม่รับ template_id / ช่องแปลก", () => {
-    expect(workoutSessionDataSchema.safeParse({ ...s, template_id: U4 }).success).toBe(false);
+  it("รับ template_id (v4/null) · ไม่รับ v5 หรือช่องแปลก", () => {
+    expect(workoutSessionDataSchema.safeParse({ ...s, template_id: U4 }).success).toBe(true);
+    expect(workoutSessionDataSchema.safeParse({ ...s, template_id: null }).success).toBe(true);
+    expect(workoutSessionDataSchema.safeParse({ ...s, template_id: U5 }).success).toBe(false);
     expect(workoutSessionDataSchema.safeParse({ ...s, user_id: U4 }).success).toBe(false);
   });
   it("place_id ต้องเป็น v4", () => {

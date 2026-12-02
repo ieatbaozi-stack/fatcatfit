@@ -57,6 +57,13 @@
       "when": 1795897797187,
       "tag": "0007_cr6_set_kind_exercise_pref",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796177039360,
+      "tag": "0008_r4_templates_body",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 import "server-only";
+import { applyBodyEntry, applyBodyMeasurement, applyTemplateExercise, applyWorkoutTemplate } from "@/lib/data/server/sync-r4";
 import { applied, applySessionExercise, applySetRecord, applyUserExercisePref, applyWorkoutSession, exerciseHasHistory, placeHasActiveSession, reject, stale, type Outcome, type Tx } from "@/lib/data/server/sync-workout";
 import { and, count, eq, isNull, lte, ne } from "drizzle-orm";
 import { exercise, place, profile, user } from "@/db/schema";
@@ -76,6 +77,14 @@ async function pushOne(db: AppDb, userId: string, raw: unknown, now: Date): Prom
         return done(await applyUserExercisePref(tx, userId, o, ts, now));
       case "session_exercise":
         return done(await applySessionExercise(tx, userId, o, ts, now));
+      case "workout_template":
+        return done(await applyWorkoutTemplate(tx, userId, o, ts, now));
+      case "template_exercise":
+        return done(await applyTemplateExercise(tx, userId, o, ts, now));
+      case "body_entry":
+        return done(await applyBodyEntry(tx, userId, o, ts, now));
+      case "body_measurement":
+        return done(await applyBodyMeasurement(tx, userId, o, ts, now));
       default:
         return done(await applySetRecord(tx, userId, o, ts, now));
     }
