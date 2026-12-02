@@ -4,11 +4,15 @@
 
 ## สถานะตอนนี้ (Lead อัปเดตเมื่อสถานะเปลี่ยน)
 
-- รุ่นล่าสุดบน production: **v0.9.1** (R3b.1 แป้นตัวเลข `<NumPad />` มาตรฐานในหน้าประวัติ + แก้จอนิ่ง · PR #35 merged 2026-12-02 · `987e838` · tag + Release `v0.9.1` · boss ทดสอบผ่าน 2026-12-02 · contract: [R3B_1_HISTORY_NUMPAD_CONTRACT.md](../R3B_1_HISTORY_NUMPAD_CONTRACT.md))
-- **รอบปัจจุบัน: R4 (`v0.10.0`) เทมเพลต + ร่างกาย** — boss อนุมัติ [R4_CONTRACT.md](../R4_CONTRACT.md) (D1–D9) แล้ว 2026-12-02 · ทำครบทุกบทบาท + Security PASS + QA PASS + เกตเต็มครบ (รวม E2E `676 passed, 150 skipped, 0 failed` และ `db:migrate` dev `0008`) + `v0.10.0` บน `ag/r4-contract` → **เปิด PR ให้ boss ตรวจ Preview + `MIGRATE_ON_DEPLOY=1` (Production) และกด merge**
-- **ห้ามแตะจนกว่า PR ของ R4 merge:** ฟีเจอร์เทมเพลต / ร่างกาย (`src/db/schema/**`, `drizzle/0008*`, `src/app/api/**`, `src/app/(app)/progress/**`, `src/app/(app)/me/templates/**`, `src/lib/offline/**`, `messages/{th,en}.json`)
-- ก่อนหน้า: v0.9.0 (R3b แท็บประวัติ + ตั้งค่าหน่วย/เวลาพัก · PR #34 · `f6b62c9`) · v0.8.3 (CR6.3 · PR #33 · boss ทดสอบ iPhone ผ่านหมด) · v0.8.2 (CR6.2 · PR #31 + PR #32 `fix/e2e-flaky`) · v0.8.1 (CR6.1 · PR #29) · v0.8.0 (CR6 Active Workout + หน่วย `kg`/`lb` รายท่า · PR #27 · migration `0007`) · v0.7.0 (CR5 · PR #26) · v0.6.0 (R3a · PR #24)
-- ถัดไปหลังปิด R4: **R5 (`v0.11.0`)** ความคืบหน้า → **R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
+- รุ่นล่าสุดบน production: **v0.10.0** (R4 เทมเพลต + ร่างกาย · PR #36 merged 2026-12-02 · `53e0f7f` · tag + Release `v0.10.0` · contract: [R4_CONTRACT.md](../R4_CONTRACT.md))
+- **รอบถัดไป: R4.1 (patch หลัง R4 · เสนอ `v0.10.1`)** — boss ส่ง feedback 4 ข้อหลังทดสอบ `v0.10.0` (บันทึกครบแล้วใน [docs/reports/2026-12-02.md](reports/2026-12-02.md) บน branch `ag/r4-feedback` · **ยังไม่ได้แก้โค้ด**):
+  1. `/progress/body`: แก้บาร์วันที่ล้นขวา · กาง `"เพิ่มรายละเอียด"` แต่แรก · ช่องน้ำหนักสั้นพอดี `XXX.XX` + จัดกึ่งกลาง · แบ่งหมวด **องค์ประกอบร่างกาย** (`Body Fat %`, `Muscle Mass`, เพิ่ม `Abdo Fat`) และ **สัดส่วนรอบวง** (`Waist`, `Hips`, `Chest`, `Arms`, `Thighs` — ตัด `Neck`) + ขนาดช่องกระชับไม่ขึ้น `...`
+  2. หน้าหลัก: เพิ่ม `<ConfirmDialog>` ยืนยันเริ่มนับเวลาเมื่อกด **`ทำซ้ำครั้งก่อน`** พร้อมคำอธิบายว่าอ้างอิงข้อมูลครั้งก่อน
+  3. ทุกหน้าที่มีเวลา: แสดง **`0:00:00`** + **`(hr : min : sec)`** ชัดตั้งแต่แรก และแก้ไม่ให้ `11:11:11` ตกเป็น `11:11:...`
+  4. ทุกหน้าที่มีตัวเลข (`Reps`, `KM`, `KG`/`LB`): ปรับขนาด/padding ช่องไม่ให้ตัด `...` (`XXX.XX` / `XXX` / `XX:XX:XX`)
+- **สถานะงานตอนนี้:** รอร่างและอนุมัติ `R4_1_FEEDBACK_CONTRACT.md` (เริ่มจาก `researcher` เช็กสเกล `Abdo Fat` + `architect`/`ux-brand` ออกแบบ layout/migration) ก่อนแก้โค้ด
+- ก่อนหน้า: v0.9.1 (R3b.1 · PR #35 · `987e838`) · v0.9.0 (R3b · PR #34 · `f6b62c9`) · v0.8.3 (CR6.3 · PR #33) · v0.8.2 (CR6.2 · PR #31 + PR #32) · v0.8.1 (CR6.1 · PR #29) · v0.8.0 (CR6 · PR #27 · migration `0007`) · v0.7.0 (CR5 · PR #26) · v0.6.0 (R3a · PR #24)
+- ถัดไปหลังปิด R4.1: **R5 (`v0.11.0`)** ความคืบหน้า → **R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
 - Thin wrappers ของ Antigravity subagents อยู่ที่ `.agents/agents/*.md` และตาราง routing อยู่ที่ [.agents/MODEL_ROUTING.md](../.agents/MODEL_ROUTING.md)
 
 ## งานที่ทำใน Antigravity ได้
