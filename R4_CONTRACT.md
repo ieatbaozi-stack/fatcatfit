@@ -1,6 +1,6 @@
 # R4_CONTRACT.md — เทมเพลตการฝึก + บันทึกร่างกาย (`v0.10.0`)
 
-> ร่าง 1 · 2026-12-02 · ผู้เขียน: Lead (ร่วมกับ `architect` และ `ux-brand`) · สถานะ: **draft (รอบอสอนุมัติ)**
+> ร่าง 1 · 2026-12-02 · ผู้เขียน: Lead (ร่วมกับ `architect` และ `ux-brand`) · สถานะ: **boss อนุมัติ 2026-12-02 (D1–D9 ตามข้อเสนอ · กำลังทำ)**
 > ต่อจาก [R3B_1_HISTORY_NUMPAD_CONTRACT.md](R3B_1_HISTORY_NUMPAD_CONTRACT.md) (`v0.9.1` · PR #35 merged `987e838`)
 > เอกสารอ้างอิง: [PRD.md](docs/prd/PRD.md) (E4) · [DESIGN.md](docs/design/DESIGN.md) · [UX.md](docs/design/UX.md) ข้อ 21 · [ARCHITECTURE.md](docs/design/ARCHITECTURE.md) · [ADR 0003](docs/adr/0003-data-model.md) ข้อ 3.4 · [ADR 0004](docs/adr/0004-offline-sync.md)
 
@@ -122,4 +122,4 @@
 
 ## 9. สถานะ
 
-**draft** → รอ boss อนุมัติ (`D1–D9`)
+draft → **boss อนุมัติ 2026-12-02 (D1–D9 ตามข้อเสนอ)** → **กำลังทำ** → ตรวจ → รอ merge → ปิด

@@ -5,8 +5,8 @@
 ## สถานะตอนนี้ (Lead อัปเดตเมื่อสถานะเปลี่ยน)
 
 - รุ่นล่าสุดบน production: **v0.9.1** (R3b.1 แป้นตัวเลข `<NumPad />` มาตรฐานในหน้าประวัติ + แก้จอนิ่ง · PR #35 merged 2026-12-02 · `987e838` · tag + Release `v0.9.1` · boss ทดสอบผ่าน 2026-12-02 · contract: [R3B_1_HISTORY_NUMPAD_CONTRACT.md](../R3B_1_HISTORY_NUMPAD_CONTRACT.md))
-- **รอบปัจจุบัน: R4 (`v0.10.0`) เทมเพลต + ร่างกาย** — อยู่ระหว่างร่าง `R4_CONTRACT.md` (architect ∥ ux-brand) เพื่อส่ง boss อนุมัติ (ยังไม่เริ่มเขียนโค้ดฟีเจอร์)
-- **ห้ามแตะจนกว่า boss อนุมัติ R4 contract:** ฟีเจอร์เทมเพลต / ร่างกาย (`src/db/schema/**`, `src/app/api/**`, `src/app/(app)/progress/**`, `src/lib/offline/**`, หน้าเทมเพลตใหม่)
+- **รอบปัจจุบัน: R4 (`v0.10.0`) เทมเพลต + ร่างกาย** — boss อนุมัติ [R4_CONTRACT.md](../R4_CONTRACT.md) (D1–D9) แล้ว 2026-12-02 · กำลังทำ (`ag/r4-contract`)
+- **ห้ามแตะจนกว่า PR ของ R4 merge:** ฟีเจอร์เทมเพลต / ร่างกาย (`src/db/schema/**`, `drizzle/0008*`, `src/app/api/**`, `src/app/(app)/progress/**`, `src/app/(app)/me/templates/**`, `src/lib/offline/**`, `messages/{th,en}.json`)
 - ก่อนหน้า: v0.9.0 (R3b แท็บประวัติ + ตั้งค่าหน่วย/เวลาพัก · PR #34 · `f6b62c9`) · v0.8.3 (CR6.3 · PR #33 · boss ทดสอบ iPhone ผ่านหมด) · v0.8.2 (CR6.2 · PR #31 + PR #32 `fix/e2e-flaky`) · v0.8.1 (CR6.1 · PR #29) · v0.8.0 (CR6 Active Workout + หน่วย `kg`/`lb` รายท่า · PR #27 · migration `0007`) · v0.7.0 (CR5 · PR #26) · v0.6.0 (R3a · PR #24)
 - ถัดไปหลังปิด R4: **R5 (`v0.11.0`)** ความคืบหน้า → **R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
 - Thin wrappers ของ Antigravity subagents อยู่ที่ `.agents/agents/*.md` และตาราง routing อยู่ที่ [.agents/MODEL_ROUTING.md](../.agents/MODEL_ROUTING.md)
