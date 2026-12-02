@@ -112,7 +112,7 @@ export function LogScreen() {
   const online = useOnline();
   const view = useLocalView();
   const { catalog } = useCatalogStore({ catalog: true, bootstrap: true }, online);
-  const [flashNode, show] = useFlash(false, true);
+  const [flashNode, show] = useFlash(true, true);
   const d = view.activeSession;
   const profile = view.profile ?? view.snapshot?.profile;
   const units = useMemo(() => unitsFromProfile(profile), [profile]);

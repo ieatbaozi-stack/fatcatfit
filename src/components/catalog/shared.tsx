@@ -11,14 +11,15 @@ import { useActiveBarVisible } from "@/components/log/active-bar";
 import { useKeyboardInset } from "@/components/ui/use-keyboard-inset";
 
 /** หัวหน้าย่อยของ "ฉัน": ‹ กลับ /me + h1 (UX 12.1) */
-export function SubPageHeader({ title, backHref = "/me" }: { title: string; backHref?: string }) {
+export function SubPageHeader({ title, backHref = "/me", action }: { title: string; backHref?: string; action?: ReactNode }) {
   const t = useTranslations("me");
   return (
     <header className="flex items-center gap-1">
       <Link href={backHref} aria-label={t("back")} className="-ml-3 grid size-11 flex-none place-items-center rounded-hand text-ink no-underline">
         <Icon name="back" size={26} />
       </Link>
-      <h1 className="min-w-0 text-page">{title}</h1>
+      <h1 className="min-w-0 flex-1 text-page">{title}</h1>
+      {action}
     </header>
   );
 }
