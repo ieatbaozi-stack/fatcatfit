@@ -14,21 +14,43 @@
 // รายการที่ applied แล้วของ place/exercise/user_exercise_pref ถูกพับไว้ใน `settled` (เก็บคู่กับ snapshot)
 // จนกว่า bootstrap ที่ถามหลังส่งจะมาแทน — จอไม่กระพริบกลับค่าเก่าระหว่างออกจากคิวกับ bootstrap ถัดไป (CR6 H1)
 
+import type { WireBodyEntry } from "@/lib/data/shared/body";
 import { profileDataSchema, REST_SECONDS_LIMITS, type BootstrapResponse, type CatalogResponse, type WireMyExercise, type WirePlace, type WireProfile } from "@/lib/data/shared/sync";
+import { workoutTemplateDataSchema, type RoutineSessionExerciseInput, type WireTemplate } from "@/lib/data/shared/template";
 import { getOfflineUserId, requestPersistentStorage, setOfflineUserId } from "@/pwa/offline-db";
+import { planBodyEntrySave, type SaveBodyEntryInput } from "./body";
 import { createSyncEngine, type FlushOutcome, type SyncEngine } from "./engine";
 import { openIdbStore } from "./idb-store";
-import { overlayActiveSessions, overlayMyExercises, overlayPlaces, overlayProfile, overlayRecentSessions } from "./overlay";
+import { overlayActiveSessions, overlayBodyEntries, overlayMyExercises, overlayPlaces, overlayProfile, overlayRecentSessions, overlayTemplates } from "./overlay";
 import { overlayExercisePrefs, planExercisePref, type ExercisePrefPatch, type ExercisePrefs } from "./prefs";
 import { distinctRows, type EnqueueResult } from "./queue";
 import { groupRejected, type RejectedGroup } from "./rejected";
-import { dropRowsFromDraft, finishSession, discardSession, parseDraft, resumeDecision, draftFromWire, type ActiveSessionDraft, type ResumeDecision, type SessionChange } from "./session";
+import {
+  discardSession,
+  draftFromWire,
+  dropRowsFromDraft,
+  finishSession,
+  parseDraft,
+  resumeDecision,
+  seedDraftFromSession,
+  seedDraftFromTemplate,
+  type ActiveSessionDraft,
+  type DraftExercise,
+  type ResumeDecision,
+  type SessionChange,
+} from "./session";
 import { createMemoryStore, OfflineStorageError, toStorageError, type OfflineStore } from "./store";
+import { planRoutineSync, planTemplateSave, type PlannedWrite, type SaveTemplateInput } from "./templates";
 import { EMPTY_STATUS, type OpDisplay, type OutboxEntity, type OutboxOp, type SyncStatus } from "./types";
 import type { WireSession } from "@/lib/data/shared/workout";
 
 export { resolveWeightUnit, type ExercisePref, type ExercisePrefPatch, type ExercisePrefs, type WeightUnitChoice } from "./prefs";
 export { uncheckedCount } from "./session";
+export { diffSessionAgainstTemplate, effectiveTemplateSetCount, type RoutineSessionExerciseInput, type RoutineSyncDiff, type WireTemplate, type WireTemplateExercise } from "@/lib/data/shared/template";
+export { BODY_SITES, type BodySite, type WireBodyEntry, type WireBodyMeasurement } from "@/lib/data/shared/body";
+export { type SaveTemplateInput, type TemplateExerciseInput } from "./templates";
+export { type BodyMeasurementInput, type SaveBodyEntryInput } from "./body";
+export { type SeededSessionResult } from "./session";
 
 export const WRITE_DEBOUNCE_MS = 1500;
 export const PERIODIC_FLUSH_MS = 60_000;
@@ -54,13 +76,21 @@ const FOLDED_ENTITIES: ReadonlySet<OutboxEntity> = new Set<OutboxEntity>([
   "workout_session",
   "session_exercise",
   "set_record",
+  "workout_template",
+  "template_exercise",
+  "body_entry",
+  "body_measurement",
 ]);
-/** entity ที่เมื่อคิวส่งจนว่างให้ดึง bootstrap ทันที (ให้เซิร์ฟเวอร์คำนวณ exercise_summaries[].bests, places[].has_sessions และ profile ใหม่ทันที) */
+/** entity ที่เมื่อคิวส่งจนว่างให้ดึง bootstrap ทันที (ให้เซิร์ฟเวอร์คำนวณ exercise_summaries[].bests, places[].has_sessions, profile, canonical IDs ของ R4 ใหม่ทันที) */
 const IMMEDIATE_REFRESH_ENTITIES: ReadonlySet<OutboxEntity> = new Set<OutboxEntity>([
   "workout_session",
   "session_exercise",
   "set_record",
   "profile",
+  "workout_template",
+  "template_exercise",
+  "body_entry",
+  "body_measurement",
 ]);
 export type CatalogRecord = { data: CatalogResponse; fetched_at: number };
 
@@ -88,6 +118,10 @@ export type LocalView = {
   recentSessions: WireSession[];
   /** snapshot.active_sessions excluding sessions already finished or deleted in local outbox/settled ops */
   activeServerSessions: WireSession[];
+  /** R4: เทมเพลต = snapshot.templates ทับคิว */
+  templates: WireTemplate[];
+  /** R4: บันทึกร่างกาย = snapshot.recent_body_entries ทับคิว */
+  recentBodyEntries: WireBodyEntry[];
   activeSession: ActiveSessionDraft | null;
 };
 
@@ -104,6 +138,8 @@ const EMPTY_VIEW: LocalView = {
   profile: null,
   recentSessions: [],
   activeServerSessions: [],
+  templates: [],
+  recentBodyEntries: [],
   activeSession: null,
 };
 
@@ -204,6 +240,14 @@ function idsOf(b: BootstrapResponse | null): Set<string> {
       }
     }
   }
+  for (const t of b.templates ?? []) {
+    ids.add(t.id);
+    for (const te of t.exercises) ids.add(te.id);
+  }
+  for (const be of b.recent_body_entries ?? []) {
+    ids.add(be.id);
+    for (const bm of be.measurements) ids.add(bm.id);
+  }
   return ids;
 }
 
@@ -218,6 +262,11 @@ function rebuild(c: Ctx, patch: Partial<LocalView>) {
     v.profile = overlayProfile(v.snapshot?.profile ?? null, ops);
     v.recentSessions = overlayRecentSessions(v.snapshot?.recent_sessions ?? [], v.places, ops);
     v.activeServerSessions = overlayActiveSessions(v.snapshot?.active_sessions ?? [], ops);
+    v.templates = overlayTemplates(v.snapshot?.templates ?? [], ops, v.catalog, v.myExercises);
+    v.recentBodyEntries = overlayBodyEntries(v.snapshot?.recent_body_entries ?? [], ops);
+  } else if ("catalog" in patch) {
+    const ops = c.settled.length > 0 ? [...c.settled, ...v.ops] : v.ops;
+    v.templates = overlayTemplates(v.snapshot?.templates ?? [], ops, v.catalog, v.myExercises);
   }
   c.view = v;
   if (ctx === c) setView(v);
@@ -642,6 +691,25 @@ export async function saveProfileSettings(patch: ProfileSettingsPatch): Promise<
   return r;
 }
 
+function exerciseDisplayOf(c: Ctx, exerciseId: string): Pick<OpDisplay, "exercise_id" | "exercise_name" | "exercise_name_th"> {
+  const ex = c.view.myExercises.find((e) => e.id === exerciseId) ?? c.view.catalog?.exercises.find((e) => e.id === exerciseId);
+  return { exercise_id: exerciseId, ...(ex ? { exercise_name: ex.name, exercise_name_th: ex.name_th ?? null } : {}) };
+}
+
+async function enqueueWrites(c: Ctx, writes: readonly PlannedWrite[]): Promise<WriteResult> {
+  let last: WriteResult = { ok: true, result: "queued" };
+  for (const w of writes) {
+    last = await enqueueOne(c, w);
+    if (!last.ok) {
+      await afterWrite(c);
+      c.engine.setStorageError(last.reason === "storage_full" ? "quota" : "unavailable");
+      return last;
+    }
+  }
+  if (writes.length > 0) await afterWrite(c);
+  return last;
+}
+
 /**
  * ค่าตั้งต่อท่า (CR6 D6 D7 D8): รวม patch ทับค่าปัจจุบันแล้ว upsert ทั้ง 3 ช่อง (exercise_id weight_unit note) ลงคิว
  * ใช้ id เดิมของท่านี้ในมุมมอง (snapshot ก่อน) ไม่มีจึงสร้าง UUID v4 · แก้ถี่ๆ ขณะยังไม่ส่ง = รวมเป็นรายการเดียว
@@ -651,11 +719,156 @@ export async function setExercisePref(exerciseId: string, patch: ExercisePrefPat
   const c = ctx;
   if (!c) return { ok: false };
   const plan = planExercisePref(c.view.exercisePrefs, exerciseId, patch, c.deps.uuid);
-  const ex = c.view.myExercises.find((e) => e.id === exerciseId) ?? c.view.catalog?.exercises.find((e) => e.id === exerciseId);
-  const display: OpDisplay = { exercise_id: exerciseId, ...(ex ? { exercise_name: ex.name, exercise_name_th: ex.name_th ?? null } : {}) };
-  const r = await enqueueOne(c, { entity: "user_exercise_pref", id: plan.id, action: "upsert", data: plan.data, create: plan.create, display });
+  const r = await enqueueOne(c, {
+    entity: "user_exercise_pref",
+    id: plan.id,
+    action: "upsert",
+    data: plan.data,
+    create: plan.create,
+    display: exerciseDisplayOf(c, exerciseId),
+  });
   if (r.ok) await afterWrite(c);
   return { ok: r.ok };
+}
+
+export type SaveEntityResult = { ok: true; id: string; result: EnqueueResult } | Exclude<WriteResult, { ok: true }>;
+
+/** R4: สร้างหรือแก้ไขเทมเพลต (`workout_template` ก่อน `template_exercise` · FIFO reuse UUID) */
+export async function saveTemplate(input: SaveTemplateInput): Promise<SaveEntityResult> {
+  const c = ctx;
+  if (!c) return { ok: false, reason: "not_ready" };
+  const existing = input.id ? c.view.templates.find((t) => t.id === input.id) : undefined;
+  const plan = planTemplateSave({
+    input,
+    existing,
+    knownInSnapshot: (id) => c.snapshotIds.has(id),
+    newId: c.deps.uuid,
+    exerciseDisplay: (exId) => exerciseDisplayOf(c, exId),
+  });
+  if (!plan.ok) return plan;
+  const r = await enqueueWrites(c, plan.writes);
+  return r.ok ? { ok: true, id: plan.id, result: r.result } : r;
+}
+
+/** R4: อัปเดต `last_used_at` ของเทมเพลตเมื่อเริ่มฝึกจากเทมเพลต */
+export async function touchTemplateLastUsed(templateId: string): Promise<WriteResult> {
+  const c = ctx;
+  if (!c) return { ok: false, reason: "not_ready" };
+  const tpl = c.view.templates.find((t) => t.id === templateId);
+  if (!tpl) return { ok: false, reason: "invalid" };
+  const data = { name: tpl.name, last_used_at: new Date(c.deps.now()).toISOString() };
+  if (!workoutTemplateDataSchema.safeParse(data).success) return { ok: false, reason: "invalid" };
+  const r = await enqueueOne(c, {
+    entity: "workout_template",
+    id: tpl.id,
+    action: "upsert",
+    data,
+    display: { template_name: tpl.name, intent: "select" },
+  });
+  if (r.ok) await afterWrite(c);
+  return r;
+}
+
+/** R4: ลบเทมเพลตแบบ Soft Delete (สร้างแล้วลบก่อนส่งจะยกเลิกทั้งแม่และลูกออกจากคิว) */
+export function deleteTemplate(templateId: string): Promise<WriteResult> {
+  const c = ctx;
+  if (!c) return Promise.resolve({ ok: false, reason: "not_ready" });
+  const tpl = c.view.templates.find((t) => t.id === templateId);
+  return deleteEntity("workout_template", templateId, {
+    display: { ...(tpl ? { template_name: tpl.name } : {}), intent: "delete" },
+  });
+}
+
+/** R4 (D2): Post-Workout Routine Sync — เทียบเซสชันที่จบกับเทมเพลตเดิมแล้วอัปเดตเทมเพลต + `last_used_at` */
+export async function applyRoutineSync(
+  templateId: string,
+  sessionExercises: readonly (DraftExercise | RoutineSessionExerciseInput)[],
+): Promise<WriteResult> {
+  const c = ctx;
+  if (!c) return { ok: false, reason: "not_ready" };
+  const tpl = c.view.templates.find((t) => t.id === templateId);
+  if (!tpl) return { ok: false, reason: "invalid" };
+  const writes = planRoutineSync({
+    template: tpl,
+    sessionExercises,
+    nowIso: new Date(c.deps.now()).toISOString(),
+    newId: c.deps.uuid,
+    exerciseDisplay: (exId) => exerciseDisplayOf(c, exId),
+  });
+  return enqueueWrites(c, writes);
+}
+
+/** R4: สร้างหรือแก้ไขบันทึกร่างกาย + สัดส่วน (`body_entry` ก่อน `body_measurement` · คง id เดิมต่อ site) */
+export async function saveBodyEntry(input: SaveBodyEntryInput): Promise<SaveEntityResult> {
+  const c = ctx;
+  if (!c) return { ok: false, reason: "not_ready" };
+  const existing = input.id ? c.view.recentBodyEntries.find((e) => e.id === input.id) : undefined;
+  const plan = planBodyEntrySave({ input, existing, newId: c.deps.uuid });
+  if (!plan.ok) return plan;
+  const r = await enqueueWrites(c, plan.writes);
+  return r.ok ? { ok: true, id: plan.id, result: r.result } : r;
+}
+
+/** R4: ลบบันทึกร่างกายแบบ Soft Delete (สร้างแล้วลบก่อนส่งจะยกเลิกทั้งแม่และสัดส่วนออกจากคิว) */
+export function deleteBodyEntry(bodyEntryId: string): Promise<WriteResult> {
+  const c = ctx;
+  if (!c) return Promise.resolve({ ok: false, reason: "not_ready" });
+  const entry = c.view.recentBodyEntries.find((e) => e.id === bodyEntryId);
+  return deleteEntity("body_entry", bodyEntryId, {
+    display: { ...(entry ? { body_date: entry.local_date } : {}), intent: "delete" },
+  });
+}
+
+export type StartSessionSeedInput =
+  | { kind: "template"; templateId: string; place: Pick<WirePlace, "id" | "name"> }
+  | { kind: "repeat"; sourceSession?: WireSession; place: Pick<WirePlace, "id" | "name"> };
+
+export type StartSessionSeedResult =
+  | { ok: true; draft: ActiveSessionDraft; skippedDeletedCount: number }
+  | Exclude<WriteResult, { ok: true }>;
+
+/**
+ * R4: เริ่มเซสชันจากเทมเพลตหรือ "ทำซ้ำครั้งก่อน" (UX 21.1–21.2)
+ * - กรณีเทมเพลต: ข้ามท่าที่ถูกลบ (D3) และอัปเดต `last_used_at` ของเทมเพลต
+ * - กรณีทำซ้ำครั้งก่อน: คัดลอกจาก `sourceSession ?? recentSessions[0]` คงชนิดเซ็ต `W/normal/D/F` (D4)
+ */
+export async function startSessionFromSeed(input: StartSessionSeedInput): Promise<StartSessionSeedResult> {
+  const c = ctx;
+  if (!c) return { ok: false, reason: "not_ready" };
+  if (c.view.activeSession !== null) return { ok: false, reason: "invalid" };
+
+  const sessionId = c.deps.uuid();
+  const now = c.deps.now();
+  let seeded;
+  if (input.kind === "template") {
+    const tpl = c.view.templates.find((t) => t.id === input.templateId);
+    if (!tpl) return { ok: false, reason: "invalid" };
+    seeded = seedDraftFromTemplate({
+      sessionId,
+      placeId: input.place.id,
+      placeName: input.place.name,
+      template: tpl,
+      now,
+      newId: c.deps.uuid,
+    });
+    const touched = await touchTemplateLastUsed(tpl.id);
+    if (!touched.ok) return touched;
+  } else {
+    const src = input.sourceSession ?? c.view.recentSessions[0];
+    if (!src) return { ok: false, reason: "invalid" };
+    seeded = seedDraftFromSession({
+      sessionId,
+      placeId: input.place.id,
+      placeName: input.place.name,
+      source: src,
+      now,
+      newId: c.deps.uuid,
+    });
+  }
+
+  const saved = await applySessionChange({ draft: seeded.draft, writes: [] });
+  if (!saved.ok) return saved;
+  return { ok: true, draft: seeded.draft, skippedDeletedCount: seeded.skippedDeletedCount };
 }
 
 /** ทำเครื่องหมาย exercise_deleted / place_deleted บนร่างเซสชันที่เล่นอยู่ทันทีเมื่อลบ (CR5 D7) */

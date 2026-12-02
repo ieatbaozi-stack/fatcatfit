@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { WORKOUT_LIMITS, workoutSessionDataSchema, setRecordDataSchema, sessionExerciseDataSchema } from "@/lib/data/shared/workout";
+import { WORKOUT_LIMITS, workoutSessionDataSchema, setRecordDataSchema, sessionExerciseDataSchema, type WireSession } from "@/lib/data/shared/workout";
+import type { WireTemplate } from "@/lib/data/shared/template";
 import {
   addExercise,
   addSet,
@@ -13,6 +14,8 @@ import {
   parseDraft,
   removeExercise,
   resumeDecision,
+  seedDraftFromSession,
+  seedDraftFromTemplate,
   setStopwatch,
   swapExerciseInSession,
   uncheckSet,
@@ -381,5 +384,211 @@ describe("CR6: ประเภทเซ็ต drop/failure + uncheckedCount", ()
     expect(f.draft).toBeNull();
     expect(f.writes.map((x) => `${x.entity}:${x.action}`)).toEqual(["workout_session:upsert"]);
     expect(uncheckedCount(newSessionDraft({ id: U(1), placeId: U(2), placeName: "ยิม", now }))).toBe(0);
+  });
+});
+
+describe("R4: template_id + seedDraftFromTemplate + seedDraftFromSession", () => {
+  const now = at("2026-12-02T09:00:00Z");
+
+  it("template_id ส่งใน workout_session upsert ทั้ง checkSet และ finishSession · คงใน draftFromWire และ parseDraft", () => {
+    const d0 = newSessionDraft({ id: U(1), placeId: U(2), placeName: "ยิม", now, timeZone: "Asia/Bangkok", templateId: U(77), templateName: "Push Day" });
+    const d1 = bench(d0, now);
+    const c = checkSet(d1, U(10), U(20), now + 1000);
+    expect(c.writes[0].data).toMatchObject({ template_id: U(77) });
+    expect(workoutSessionDataSchema.safeParse(c.writes[0].data).success).toBe(true);
+
+    const f = finishSession(c.draft!, now + 5000);
+    expect(f.writes[0].data).toMatchObject({ template_id: U(77) });
+    expect(workoutSessionDataSchema.safeParse(f.writes[0].data).success).toBe(true);
+
+    expect(parseDraft(JSON.parse(JSON.stringify(d0)))).toEqual(d0);
+    const wire: WireSession = {
+      id: U(1),
+      place_id: U(2),
+      place_name: "ยิม",
+      started_at: "2026-12-02T09:00:00.000Z",
+      ended_at: null,
+      local_date: "2026-12-02",
+      time_zone: "Asia/Bangkok",
+      template_id: U(77),
+      created_at: "",
+      updated_at: "",
+      client_updated_at: "",
+      exercises: [],
+    };
+    expect(draftFromWire(wire, now).session.template_id).toBe(U(77));
+  });
+
+  it("seedDraftFromTemplate: ข้ามท่าที่ exercise_deleted=true (D3) · สร้าง set_count แถว normal ยังไม่ติ๊ก", () => {
+    let seq = 100;
+    const tpl: WireTemplate = {
+      id: U(50),
+      name: "Upper",
+      last_used_at: null,
+      created_at: "",
+      updated_at: "",
+      client_updated_at: "",
+      exercises: [
+        {
+          id: U(51),
+          template_id: U(50),
+          exercise_id: U(90),
+          position: 1,
+          set_count: 3,
+          exercise_name: "Row",
+          exercise_name_th: "กรรเชียง",
+          track_type: "weight_reps",
+          load_mode: "external",
+          is_unilateral: false,
+          exercise_deleted: false,
+          created_at: "",
+          updated_at: "",
+          client_updated_at: "",
+        },
+        {
+          id: U(52),
+          template_id: U(50),
+          exercise_id: U(91),
+          position: 0,
+          set_count: 2,
+          exercise_name: "Deleted Ex",
+          exercise_name_th: null,
+          track_type: "weight_reps",
+          load_mode: "external",
+          is_unilateral: false,
+          exercise_deleted: true,
+          created_at: "",
+          updated_at: "",
+          client_updated_at: "",
+        },
+      ],
+    };
+
+    const res = seedDraftFromTemplate({
+      sessionId: U(1),
+      placeId: U(2),
+      placeName: "ยิม",
+      template: tpl,
+      now,
+      timeZone: "UTC",
+      newId: () => U(++seq),
+    });
+    expect(res.skippedDeletedCount).toBe(1);
+    expect(res.draft.session.template_id).toBe(U(50));
+    expect(res.draft.session.template_name).toBe("Upper");
+    expect(res.draft.exercises).toHaveLength(1);
+    expect(res.draft.exercises[0].exercise_id).toBe(U(90));
+    expect(res.draft.exercises[0].position).toBe(0);
+    expect(res.draft.exercises[0].sets).toHaveLength(3);
+    expect(res.draft.exercises[0].sets.every((s) => s.set_kind === "normal" && s.completed_at === null && !s.queued)).toBe(true);
+  });
+
+  it("seedDraftFromSession (ทำซ้ำครั้งก่อน D4): template_id=null · ข้ามท่าที่ถูกลบ · คง set_kind W/normal/D/F ทุกแถวยังไม่ติ๊ก", () => {
+    let seq = 200;
+    const prev: WireSession = {
+      id: U(10),
+      place_id: U(2),
+      place_name: "ยิม",
+      started_at: "2026-12-01T09:00:00.000Z",
+      ended_at: "2026-12-01T10:00:00.000Z",
+      local_date: "2026-12-01",
+      time_zone: "UTC",
+      template_id: U(50),
+      created_at: "",
+      updated_at: "",
+      client_updated_at: "",
+      exercises: [
+        {
+          id: U(11),
+          session_id: U(10),
+          exercise_id: U(95),
+          position: 0,
+          exercise_name: "Deleted",
+          exercise_name_th: null,
+          exercise_deleted: true,
+          track_type: "weight_reps",
+          load_mode: "external",
+          created_at: "",
+          updated_at: "",
+          client_updated_at: "",
+          sets: [
+            {
+              id: U(12),
+              session_exercise_id: U(11),
+              position: 0,
+              set_kind: "normal",
+              completed_at: "2026-12-01T09:10:00.000Z",
+              weight_kg: 40,
+              weight_input: 40,
+              weight_unit: "kg",
+              reps: 10,
+              duration_s: null,
+              distance_m: null,
+              distance_input: null,
+              distance_unit: null,
+              speed_mps: null,
+              speed_input: null,
+              speed_unit: null,
+              incline_pct: null,
+              created_at: "",
+              updated_at: "",
+              client_updated_at: "",
+            },
+          ],
+        },
+        {
+          id: U(13),
+          session_id: U(10),
+          exercise_id: U(96),
+          position: 1,
+          exercise_name: "Bench",
+          exercise_name_th: "เบนช์",
+          exercise_deleted: false,
+          track_type: "weight_reps",
+          load_mode: "external",
+          created_at: "",
+          updated_at: "",
+          client_updated_at: "",
+          sets: (["warmup", "normal", "drop", "failure"] as const).map((kind, idx) => ({
+            id: U(20 + idx),
+            session_exercise_id: U(13),
+            position: idx,
+            set_kind: kind,
+            completed_at: "2026-12-01T09:20:00.000Z",
+            weight_kg: 60,
+            weight_input: 60,
+            weight_unit: "kg",
+            reps: 8,
+            duration_s: null,
+            distance_m: null,
+            distance_input: null,
+            distance_unit: null,
+            speed_mps: null,
+            speed_input: null,
+            speed_unit: null,
+            incline_pct: null,
+            created_at: "",
+            updated_at: "",
+            client_updated_at: "",
+          })),
+        },
+      ],
+    };
+
+    const res = seedDraftFromSession({
+      sessionId: U(1),
+      placeId: U(2),
+      placeName: "ยิม",
+      source: prev,
+      now,
+      timeZone: "UTC",
+      newId: () => U(++seq),
+    });
+    expect(res.skippedDeletedCount).toBe(1);
+    expect(res.draft.session.template_id).toBeNull();
+    expect(res.draft.exercises).toHaveLength(1);
+    expect(res.draft.exercises[0].position).toBe(0);
+    expect(res.draft.exercises[0].sets.map((s) => s.set_kind)).toEqual(["warmup", "normal", "drop", "failure"]);
+    expect(res.draft.exercises[0].sets.every((s) => s.completed_at === null && !s.queued)).toBe(true);
   });
 });

@@ -23,6 +23,8 @@ export type ExerciseLookup = (exerciseId: string) => { track_type: string; load_
 function parentOf(it: RejectedItem): { entity: string; id: string } | null {
   if (it.entity === "set_record" && typeof it.data?.session_exercise_id === "string") return { entity: "session_exercise", id: it.data.session_exercise_id };
   if (it.entity === "session_exercise" && typeof it.data?.session_id === "string") return { entity: "workout_session", id: it.data.session_id };
+  if (it.entity === "template_exercise" && typeof it.data?.template_id === "string") return { entity: "workout_template", id: it.data.template_id };
+  if (it.entity === "body_measurement" && typeof it.data?.body_entry_id === "string") return { entity: "body_entry", id: it.data.body_entry_id };
   return null;
 }
 

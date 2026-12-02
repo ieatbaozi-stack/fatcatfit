@@ -6,6 +6,7 @@ import {
   CACHE_NAMES,
   EXERCISE_EDIT_PATH,
   R3_OFFLINE_PAGES,
+  R4_OFFLINE_PAGES,
   OFFLINE_FALLBACK_PATHS,
   OFFLINE_PAGES,
   WELCOME_PATH,
@@ -193,8 +194,13 @@ describe("หน้าที่ต้องเปิดได้ตอนออ�
     expect(OFFLINE_PAGES).toContain(WELCOME_PATH);
   });
 
-  it("นอกจากแท็บแล้วมีแค่ /welcome + หน้าของ R3a (หน้าที่เพิ่มต้องตั้งใจเพิ่ม)", () => {
-    expect([...OFFLINE_PAGES].sort()).toEqual([...TABS.map((t) => t.href), WELCOME_PATH, ...R3_OFFLINE_PAGES].sort());
+  it("นอกจากแท็บแล้วมีแค่ /welcome + หน้าของ R3 + หน้าของ R4 (หน้าที่เพิ่มต้องตั้งใจเพิ่ม)", () => {
+    expect([...OFFLINE_PAGES].sort()).toEqual([...TABS.map((t) => t.href), WELCOME_PATH, ...R3_OFFLINE_PAGES, ...R4_OFFLINE_PAGES].sort());
+  });
+
+  it("R4: เทมเพลต (/me/templates, /me/templates/edit) และร่างกาย (/progress/body) เปิดได้ออฟไลน์", () => {
+    expect(R4_OFFLINE_PAGES).toEqual(["/me/templates", "/me/templates/edit", "/progress/body"]);
+    for (const p of R4_OFFLINE_PAGES) expect(OFFLINE_PAGES).toContain(p);
   });
 
   it("R3a + R3b: หน้าจด ท่าของฉัน (รายการ/สร้าง/แก้ path คงที่) สถานที่ เครดิต หน่วย เวลาพัก เปิดได้ออฟไลน์ (เกณฑ์ 15 · UX 20.3)", () => {
@@ -231,6 +237,9 @@ describe("หน้าที่ต้องเปิดได้ตอนออ�
       `${ORIGIN}/me/credits`,
       `${ORIGIN}/me/units`,
       `${ORIGIN}/me/rest`,
+      `${ORIGIN}/me/templates`,
+      `${ORIGIN}/me/templates/edit`,
+      `${ORIGIN}/progress/body`,
     ]);
   });
 
@@ -242,9 +251,9 @@ describe("หน้าที่ต้องเปิดได้ตอนออ�
 });
 
 const u = (p: string) => `${ORIGIN}${p}`;
-// ทุกหน้าใน OFFLINE_PAGES (4 แท็บ + /welcome + หน้าของ R3a)
+// ทุกหน้าใน OFFLINE_PAGES (4 แท็บ + /welcome + หน้าของ R3 + หน้าของ R4)
 const ALL_TABS = OFFLINE_PAGES.map(u);
-const R3 = R3_OFFLINE_PAGES.map(u);
+const EXTRA = [...R3_OFFLINE_PAGES, ...R4_OFFLINE_PAGES].map(u);
 const FIRST5 = ["/", "/history", "/progress", "/me", "/welcome"].map(u);
 
 describe("pagesToStage — SW ใหม่ดึงอะไรตอน install", () => {
@@ -293,7 +302,7 @@ describe("planPageSync — ภาษาเดียว และมีครบ�
 
   it("แท็บขาด (เช่นหลังออกจากระบบ หรือดึงไม่สำเร็จตอน install) → เติมเฉพาะที่ขาด", () => {
     const plan = planPageSync([{ url: u("/"), lang: "th" }], "th", "", ORIGIN);
-    expect(plan).toEqual({ remove: [], fetch: [u("/history"), u("/progress"), u("/me"), u("/welcome"), ...R3] });
+    expect(plan).toEqual({ remove: [], fetch: [u("/history"), u("/progress"), u("/me"), u("/welcome"), ...EXTRA] });
   });
 
   it("cache ว่าง → เติมทั้ง 4 แท็บ + /welcome", () => {
@@ -317,7 +326,7 @@ describe("planActivation — ย้ายหน้าที่พักไว้
     const plan = planActivation(current, staged, ORIGIN);
     expect(plan.lang).toBe("th");
     expect(plan.promote).toEqual([u("/"), u("/history"), u("/me"), u("/welcome"), u("/styleguide")]);
-    expect(plan.refetch).toEqual([u("/progress"), ...R3]);
+    expect(plan.refetch).toEqual([u("/progress"), ...EXTRA]);
   });
 
   it("ผู้ใช้เปลี่ยนภาษาหลัง SW ใหม่ install (ระหว่างรอ) → ยึดภาษาของ cache ปัจจุบัน ไม่ย้ายหน้าภาษาเก่าที่พักไว้", () => {
@@ -389,7 +398,7 @@ describe("ADR 0006 เทสต์ 6 — ถอยตอนออฟไลน์
 
   it("หลังออกจากระบบ (cache มีแค่ /welcome) → ลองเติมแท็บที่ขาด (เซิร์ฟเวอร์ redirect จึงไม่ถูกเก็บ — ดู page-fetch.test)", () => {
     const plan = planPageSync([{ url: u("/welcome"), lang: "th" }], "th", u("/welcome"), ORIGIN);
-    expect(plan).toEqual({ remove: [], fetch: [u("/"), u("/history"), u("/progress"), u("/me"), ...R3] });
+    expect(plan).toEqual({ remove: [], fetch: [u("/"), u("/history"), u("/progress"), u("/me"), ...EXTRA] });
   });
 });
 

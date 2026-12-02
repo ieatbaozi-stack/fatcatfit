@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { WireMyExercise, WirePlace, WireProfile } from "@/lib/data/shared/sync";
+import type { WireBodyEntry } from "@/lib/data/shared/body";
+import type { CatalogResponse, WireMyExercise, WirePlace, WireProfile } from "@/lib/data/shared/sync";
+import type { WireTemplate } from "@/lib/data/shared/template";
 import { computeSetDerived, type WireSession, type WireSet } from "@/lib/data/shared/workout";
-import { overlayActiveSessions, overlayMyExercises, overlayPlaces, overlayProfile, overlayRecentSessions, pendingRowIds } from "./overlay";
+import { overlayActiveSessions, overlayBodyEntries, overlayMyExercises, overlayPlaces, overlayProfile, overlayRecentSessions, overlayTemplates, pendingRowIds } from "./overlay";
 import type { OutboxOp } from "./types";
 
 const AT = "2026-11-28T10:00:00.000Z";
@@ -560,5 +562,191 @@ describe("overlayActiveSessions", () => {
       ],
     );
     expect(out.map((s) => s.id)).toEqual(["sess-3"]);
+  });
+});
+
+describe("R4: overlayTemplates", () => {
+  const CAT_EX = "11111111-1111-5111-8111-111111111111";
+  const MY_EX = "22222222-2222-4222-8222-222222222222";
+  const catalog: Pick<CatalogResponse, "exercises"> = {
+    exercises: [
+      {
+        id: CAT_EX,
+        name: "Bench Press",
+        name_th: "เบนช์เพรส",
+        search_terms: null,
+        track_type: "weight_reps",
+        load_mode: "external",
+        is_unilateral: false,
+        category: "chest",
+        equipment: "barbell",
+        source_dataset: null,
+        archived_at: null,
+      },
+    ],
+  };
+  const myEx = baseExercise({ id: MY_EX, name: "Custom Row", name_th: "กรรเชียง", is_unilateral: true });
+  const tplBase = (over: Partial<WireTemplate> = {}): WireTemplate => ({
+    id: "tpl-1",
+    name: "Push",
+    last_used_at: null,
+    created_at: AT,
+    updated_at: AT,
+    client_updated_at: AT,
+    exercises: [],
+    ...over,
+  });
+
+  it("เติม metadata จาก catalog และ myExercises · เรียงท่าตาม position, id · เรียงเทมเพลต last_used_at DESC NULLS LAST, updated_at DESC", () => {
+    const out = overlayTemplates(
+      [
+        tplBase({ id: "tpl-old", name: "Old", last_used_at: "2026-11-20T00:00:00.000Z", updated_at: "2026-11-29T00:00:00.000Z" }),
+        tplBase({ id: "tpl-never", name: "Never Used", last_used_at: null, updated_at: "2026-11-28T00:00:00.000Z" }),
+      ],
+      [
+        makeOp(1, { entity: "workout_template", id: "tpl-new", data: { name: "New", last_used_at: null }, client_updated_at: "2026-11-28T12:00:00.000Z" }),
+        makeOp(2, { entity: "template_exercise", id: "te-b", data: { template_id: "tpl-new", exercise_id: MY_EX, position: 1, set_count: 4 }, client_updated_at: "2026-11-28T12:00:00.000Z" }),
+        makeOp(3, { entity: "template_exercise", id: "te-a", data: { template_id: "tpl-new", exercise_id: CAT_EX, position: 0, set_count: 3 }, client_updated_at: "2026-11-28T12:00:00.000Z" }),
+      ],
+      catalog,
+      [myEx],
+    );
+
+    expect(out.map((t) => t.id)).toEqual(["tpl-old", "tpl-new", "tpl-never"]);
+    expect(out[1].exercises.map((e) => [e.id, e.exercise_name, e.exercise_name_th, e.is_unilateral, e.set_count])).toEqual([
+      ["te-a", "Bench Press", "เบนช์เพรส", false, 3],
+      ["te-b", "Custom Row", "กรรเชียง", true, 4],
+    ]);
+  });
+
+  it("ลบท่าของฉันออฟไลน์ → exercise_deleted = true บนเทมเพลต · ลบเทมเพลต/ท่าในเทมเพลตเอาออกทันที", () => {
+    const base = tplBase({
+      id: "tpl-1",
+      exercises: [
+        {
+          id: "te-1",
+          template_id: "tpl-1",
+          exercise_id: MY_EX,
+          position: 0,
+          set_count: 3,
+          exercise_name: "Custom Row",
+          exercise_name_th: null,
+          track_type: "weight_reps",
+          load_mode: "external",
+          is_unilateral: true,
+          exercise_deleted: false,
+          created_at: AT,
+          updated_at: AT,
+          client_updated_at: AT,
+        },
+        {
+          id: "te-2",
+          template_id: "tpl-1",
+          exercise_id: CAT_EX,
+          position: 1,
+          set_count: 2,
+          exercise_name: "Bench Press",
+          exercise_name_th: null,
+          track_type: "weight_reps",
+          load_mode: "external",
+          is_unilateral: false,
+          exercise_deleted: false,
+          created_at: AT,
+          updated_at: AT,
+          client_updated_at: AT,
+        },
+      ],
+    });
+    const marked = overlayTemplates([base], [makeOp(1, { entity: "exercise", id: MY_EX, action: "delete", data: null })], catalog, []);
+    expect(marked[0].exercises[0].exercise_deleted).toBe(true);
+    expect(marked[0].exercises[1].exercise_deleted).toBe(false);
+
+    const removedItem = overlayTemplates([base], [makeOp(1, { entity: "template_exercise", id: "te-2", action: "delete", data: null })], catalog, [myEx]);
+    expect(removedItem[0].exercises.map((e) => e.id)).toEqual(["te-1"]);
+
+    const removedTpl = overlayTemplates([base], [makeOp(1, { entity: "workout_template", id: "tpl-1", action: "delete", data: null })], catalog, [myEx]);
+    expect(removedTpl).toEqual([]);
+  });
+});
+
+describe("R4: overlayBodyEntries", () => {
+  const entry = (over: Partial<WireBodyEntry> = {}): WireBodyEntry => ({
+    id: "be-1",
+    measured_at: "2026-11-28T07:00:00.000Z",
+    local_date: "2026-11-28",
+    weight_kg: 70,
+    weight_input: 70,
+    weight_unit: "kg",
+    body_fat_pct: 18,
+    muscle_kg: 32,
+    muscle_input: 32,
+    created_at: AT,
+    updated_at: AT,
+    client_updated_at: AT,
+    measurements: [],
+    ...over,
+  });
+
+  it("คำนวณ SI (weight_kg, muscle_kg, value_m) · active-unique merge บน (body_entry_id, site) · เรียง local_date DESC", () => {
+    const snap = entry({
+      id: "be-1",
+      measurements: [
+        {
+          id: "bm-snap",
+          body_entry_id: "be-1",
+          site: "waist",
+          value_m: 0.8,
+          value_input: 80,
+          value_unit: "cm",
+          created_at: AT,
+          updated_at: AT,
+          client_updated_at: AT,
+        },
+      ],
+    });
+    const out = overlayBodyEntries(
+      [snap],
+      [
+        makeOp(1, {
+          entity: "body_measurement",
+          id: "bm-other-id",
+          data: { body_entry_id: "be-1", site: "waist", value_input: 31, value_unit: "in" },
+          client_updated_at: AT2,
+        }),
+        makeOp(2, {
+          entity: "body_entry",
+          id: "be-2",
+          data: {
+            measured_at: "2026-11-29T07:00:00.000Z",
+            local_date: "2026-11-29",
+            weight_input: 154,
+            weight_unit: "lb",
+            body_fat_pct: 17.5,
+            muscle_input: 70,
+          },
+          client_updated_at: AT2,
+        }),
+      ],
+    );
+    expect(out.map((e) => e.id)).toEqual(["be-2", "be-1"]);
+    expect(out[0].weight_kg).toBeCloseTo(154 * 0.45359237, 5);
+    expect(out[0].muscle_kg).toBeCloseTo(70 * 0.45359237, 5);
+    // active-unique merge คง id ของ snapshot เดิม (bm-snap) และคำนวณ value_m ใหม่
+    expect(out[1].measurements).toHaveLength(1);
+    expect(out[1].measurements[0]).toMatchObject({ id: "bm-snap", site: "waist", value_input: 31, value_unit: "in" });
+    expect(out[1].measurements[0].value_m).toBeCloseTo(31 * 0.0254, 5);
+  });
+
+  it("ลบ body_entry / body_measurement เอาออกจากมุมมองทันที", () => {
+    const snap = entry({
+      id: "be-1",
+      measurements: [
+        { id: "bm-1", body_entry_id: "be-1", site: "chest", value_m: 1, value_input: 100, value_unit: "cm", created_at: AT, updated_at: AT, client_updated_at: AT },
+      ],
+    });
+    const afterMeasDel = overlayBodyEntries([snap], [makeOp(1, { entity: "body_measurement", id: "bm-1", action: "delete", data: null })]);
+    expect(afterMeasDel[0].measurements).toEqual([]);
+    const afterEntryDel = overlayBodyEntries([snap], [makeOp(1, { entity: "body_entry", id: "be-1", action: "delete", data: null })]);
+    expect(afterEntryDel).toEqual([]);
   });
 });
