@@ -65,9 +65,7 @@ export function HomeTemplates() {
   );
 
   const loading = !view.ready || (view.snapshot === null && bootstrap.status === "loading");
-  if (loading) return null;
-
-  if (!lastSession && view.templates.length === 0) {
+  if (loading || (!lastSession && view.templates.length === 0)) {
     return <EmptyState pose="lying">{tEmpty("home")}</EmptyState>;
   }
 
