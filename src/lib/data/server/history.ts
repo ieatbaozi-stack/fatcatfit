@@ -2,57 +2,17 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { exercise, place, sessionExercise, setRecord, workoutSession } from "@/db/schema";
 import type { AppDb } from "@/db/types";
+import { PAGE_LIMITS, paginateByLocalDate, parseBeforeLimitQuery, type BeforeLimitQuery } from "@/lib/data/server/pagination";
 import { buildWireSessions, pushToMap, type SessionExRow, type SetRow } from "@/lib/data/server/wire-sessions";
-import { HttpError } from "@/lib/data/shared/http-error";
 import type { HistoryResponse } from "@/lib/data/shared/sync";
 
 // GET /api/history?before=YYYY-MM-DD&limit=30 (R3b · online-only)
 // Strictly scoped to userId from requireUser(); returns only finished, non-deleted sessions ordered newest-first.
 // Same-day boundary expansion ensures next_before (local_date) never skips or duplicates sessions sharing a local_date.
 
-export const HISTORY_LIMITS = {
-  min: 1,
-  max: 50,
-  defaultLimit: 30,
-} as const;
-
-export type HistoryQuery = {
-  before: string | null;
-  limit: number;
-};
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const INT_RE = /^\d+$/;
-
-function isRealCalendarDate(s: string): boolean {
-  if (!DATE_RE.test(s)) return false;
-  if (Number(s.slice(0, 4)) < 1) return false;
-  const d = new Date(`${s}T00:00:00.000Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
-}
-
-/** Validate `before` (optional YYYY-MM-DD) and `limit` (optional 1..50, default 30). Invalid → 400 invalid_input. */
-export function parseHistoryQuery(params: URLSearchParams): HistoryQuery {
-  const rawBefore = params.get("before");
-  let before: string | null = null;
-  if (rawBefore !== null) {
-    if (!isRealCalendarDate(rawBefore)) throw new HttpError(400, "invalid_input");
-    before = rawBefore;
-  }
-
-  const rawLimit = params.get("limit");
-  let limit: number = HISTORY_LIMITS.defaultLimit;
-  if (rawLimit !== null) {
-    if (!INT_RE.test(rawLimit)) throw new HttpError(400, "invalid_input");
-    const n = Number(rawLimit);
-    if (!Number.isInteger(n) || n < HISTORY_LIMITS.min || n > HISTORY_LIMITS.max) {
-      throw new HttpError(400, "invalid_input");
-    }
-    limit = n;
-  }
-
-  return { before, limit };
-}
+export const HISTORY_LIMITS = PAGE_LIMITS;
+export type HistoryQuery = BeforeLimitQuery;
+export const parseHistoryQuery = parseBeforeLimitQuery;
 
 export async function getHistory(db: AppDb, userId: string, query: HistoryQuery): Promise<HistoryResponse> {
   const { before, limit } = query;
@@ -63,53 +23,33 @@ export async function getHistory(db: AppDb, userId: string, query: HistoryQuery)
     isNotNull(workoutSession.endedAt),
   );
 
-  const initial = await db
-    .select()
-    .from(workoutSession)
-    .where(before ? and(finishedFilter, lt(workoutSession.localDate, before)) : finishedFilter)
-    .orderBy(...order)
-    .limit(limit + 1);
-
-  if (initial.length === 0) {
-    return { sessions: [], has_more: false, next_before: null };
-  }
-
-  let pageRows = initial;
-  let hasMore = false;
-  let nextBefore: string | null = null;
-
-  if (initial.length > limit) {
-    pageRows = initial.slice(0, limit);
-    const extra = initial[limit];
-    const boundaryDate = pageRows[pageRows.length - 1].localDate;
-
-    if (extra.localDate < boundaryDate) {
-      hasMore = true;
-      nextBefore = boundaryDate;
-    } else {
-      // Extra row shares boundaryDate: include all remaining finished sessions on boundaryDate
-      // so cursor `before = boundaryDate` never skips or duplicates same-day sessions.
-      const seenIds = new Set(pageRows.map((s) => s.id));
-      const sameDayRows = await db
+  const { rows: pageRows, hasMore, nextBefore } = await paginateByLocalDate(
+    limit,
+    (n) =>
+      db
+        .select()
+        .from(workoutSession)
+        .where(before ? and(finishedFilter, lt(workoutSession.localDate, before)) : finishedFilter)
+        .orderBy(...order)
+        .limit(n),
+    (boundaryDate) =>
+      db
         .select()
         .from(workoutSession)
         .where(and(finishedFilter, eq(workoutSession.localDate, boundaryDate)))
-        .orderBy(...order);
-      for (const s of sameDayRows) {
-        if (!seenIds.has(s.id)) {
-          pageRows.push(s);
-          seenIds.add(s.id);
-        }
-      }
-
+        .orderBy(...order),
+    async (boundaryDate) => {
       const older = await db
         .select({ id: workoutSession.id })
         .from(workoutSession)
         .where(and(finishedFilter, lt(workoutSession.localDate, boundaryDate)))
         .limit(1);
-      hasMore = older.length > 0;
-      nextBefore = hasMore ? boundaryDate : null;
-    }
+      return older.length > 0;
+    },
+  );
+
+  if (pageRows.length === 0) {
+    return { sessions: [], has_more: false, next_before: null };
   }
 
   const sessionIds = pageRows.map((s) => s.id);

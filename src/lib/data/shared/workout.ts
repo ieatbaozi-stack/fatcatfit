@@ -79,7 +79,7 @@ export function localDateOf(instant: Date | string, timeZone: string): string | 
 // ---------------- zod: ช่องร่วม ----------------
 
 export const UUID_ANY = /^[0-9a-f]{8}-[0-9a-f]{4}-[45][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const uuid4 = z.string().regex(UUID_V4);
 /** exercise_id: v4 (ท่าของฉัน) หรือ v5 (คลัง) — ว่าเป็นแถวจริงของใครเซิร์ฟเวอร์ตรวจ (`parent_missing`) */
 const exerciseRef = z.string().regex(UUID_ANY);
@@ -87,7 +87,7 @@ const iso = z.iso.datetime();
 const position = z.number().int().min(0).max(1000);
 
 // ช่องที่เซิร์ฟเวอร์ตั้งเอง — ไคลเอนต์ส่งกลับ (สะท้อนแถวจาก bootstrap) ได้ แต่ถูกเพิกเฉย (เหมือน sync.ts)
-const serverManaged = {
+export const serverManaged = {
   id: z.unknown().optional(),
   created_at: z.unknown().optional(),
   updated_at: z.unknown().optional(),
@@ -105,6 +105,8 @@ export const workoutSessionDataSchema = z
     ended_at: iso.nullable().optional(),
     local_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     time_zone: z.string().min(1).max(64),
+    /** R4: เทมเพลตต้นทาง (UUID v4 หรือ null · เซิร์ฟเวอร์ตรวจสิทธิ์ของ :me) */
+    template_id: uuid4.nullable().optional(),
   })
   .superRefine((d, ctx) => {
     if (!isValidTimeZone(d.time_zone)) {

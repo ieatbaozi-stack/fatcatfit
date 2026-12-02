@@ -1,6 +1,6 @@
 import "server-only";
 import { and, count, eq, inArray, isNull, lte } from "drizzle-orm";
-import { exercise, place, sessionExercise, setRecord, userExercisePref, workoutSession } from "@/db/schema";
+import { exercise, place, sessionExercise, setRecord, userExercisePref, workoutSession, workoutTemplate } from "@/db/schema";
 import type { AppDb } from "@/db/types";
 import { isCatalogId, type LoadMode, type TrackType } from "@/lib/data/shared/exercise-meta";
 import type { PushOp, PushRejectCode } from "@/lib/data/shared/sync";
@@ -102,6 +102,12 @@ export async function applyWorkoutSession(tx: Tx, me: string, o: PushOp, ts: Dat
   const [pl] = await tx.select({ userId: place.userId }).from(place).where(eq(place.id, data.place_id));
   if (!pl || pl.userId !== me) return reject("parent_missing");
 
+  // R4: template_id (ถ้ามี) ต้องเป็นของ me (ยอมรับแถวที่ถูก tombstone แล้ว)
+  if (data.template_id) {
+    const [tpl] = await tx.select({ userId: workoutTemplate.userId }).from(workoutTemplate).where(eq(workoutTemplate.id, data.template_id));
+    if (!tpl || tpl.userId !== me) return reject("parent_missing");
+  }
+
   if (!ex) {
     const [{ n }] = await tx.select({ n: count() }).from(workoutSession).where(eq(workoutSession.userId, me));
     if (n >= WORKOUT_LIMITS.sessionsTotal) return reject("limit_reached");
@@ -117,6 +123,7 @@ export async function applyWorkoutSession(tx: Tx, me: string, o: PushOp, ts: Dat
       endedAt: finalEnd,
       localDate: data.local_date,
       timeZone: data.time_zone,
+      templateId: data.template_id ?? null,
       createdAt: now,
       updatedAt: now,
       clientUpdatedAt: ts,
@@ -129,6 +136,7 @@ export async function applyWorkoutSession(tx: Tx, me: string, o: PushOp, ts: Dat
         endedAt: finalEnd,
         localDate: data.local_date,
         timeZone: data.time_zone,
+        ...(data.template_id !== undefined ? { templateId: data.template_id } : {}),
         updatedAt: now,
         clientUpdatedAt: ts,
       },

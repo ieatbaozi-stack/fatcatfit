@@ -216,3 +216,53 @@ describe("selectBatch / backoff", () => {
     expect(p.add[0]).toMatchObject({ entity: "exercise", id: "e1", action: "delete" });
   });
 });
+
+describe("R4: descendantOps / hasPendingReference สำหรับ template และ body", () => {
+  it("ลบ workout_template ที่ยังไม่เคยส่ง → เอา template_exercise ออกด้วย · ลบ body_entry → เอา body_measurement ออกด้วย", async () => {
+    const s = await run([
+      up("workout_template", "t1", { name: "Push" }, true),
+      up("template_exercise", "te1", { template_id: "t1", exercise_id: "ex1" }, true),
+      up("body_entry", "b1", { weight_input: 70 }, true),
+      up("body_measurement", "bm1", { body_entry_id: "b1", site: "waist" }, true),
+      up("place", "p9", { name: "Keep" }),
+      del("workout_template", "t1"),
+      del("body_entry", "b1"),
+    ]);
+    expect((await s.outboxAll()).map((o) => o.id)).toEqual(["p9"]);
+  });
+
+  it("hasPendingReference: exercise → template_exercise และ workout_template → workout_session.template_id", async () => {
+    const s1 = await run([
+      up("exercise", "ex1", { name: "Custom" }, true),
+      up("workout_template", "t1", { name: "Push" }, true),
+      up("template_exercise", "te1", { template_id: "t1", exercise_id: "ex1" }, true),
+      del("exercise", "ex1"),
+    ]);
+    expect((await s1.outboxAll()).map((o) => `${o.entity}:${o.id}:${o.action}`)).toEqual([
+      "exercise:ex1:upsert",
+      "workout_template:t1:upsert",
+      "template_exercise:te1:upsert",
+      "exercise:ex1:delete",
+    ]);
+
+    const s2 = await run([
+      up("workout_template", "t2", { name: "Pull" }, true),
+      up("workout_session", "s1", { place_id: "p1", template_id: "t2" }, true),
+      del("workout_template", "t2"),
+    ]);
+    expect((await s2.outboxAll()).map((o) => `${o.entity}:${o.id}:${o.action}`)).toEqual([
+      "workout_template:t2:upsert",
+      "workout_session:s1:upsert",
+      "workout_template:t2:delete",
+    ]);
+  });
+
+  it("descendantOps คืนลูกของ workout_template และ body_entry", () => {
+    const ops: OutboxOp[] = [
+      { seq: 1, v: 1, op_id: "o1", entity: "template_exercise", id: "te1", action: "upsert", data: { template_id: "t1" }, client_updated_at: T, attempts: 0, next_attempt_at: 0, state: "pending" },
+      { seq: 2, v: 1, op_id: "o2", entity: "body_measurement", id: "bm1", action: "upsert", data: { body_entry_id: "b1" }, client_updated_at: T, attempts: 0, next_attempt_at: 0, state: "pending" },
+    ];
+    expect(descendantOps(ops, "workout_template", "t1").map((o) => o.id)).toEqual(["te1"]);
+    expect(descendantOps(ops, "body_entry", "b1").map((o) => o.id)).toEqual(["bm1"]);
+  });
+});

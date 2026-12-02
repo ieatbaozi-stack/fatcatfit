@@ -6,6 +6,7 @@
 // - local_date/time_zone คำนวณครั้งเดียวตอนเริ่ม แล้วส่งค่าเดิมทุกครั้ง (เกณฑ์ 9)
 
 import type { LoadMode, TrackType } from "@/lib/data/shared/exercise-meta";
+import type { WireTemplate } from "@/lib/data/shared/template";
 import { localDateOf, SET_RANGES, WORKOUT_LIMITS, type SetKind, type WireSession } from "@/lib/data/shared/workout";
 import type { RestTimer, Stopwatch } from "./timer";
 import type { OpDisplay, WriteIntent } from "./types";
@@ -75,6 +76,9 @@ export type ActiveSessionDraft = {
     started_at: string;
     local_date: string;
     time_zone: string;
+    /** R4: เทมเพลตต้นทาง (null/undefined = ไม่ได้เริ่มจากเทมเพลต) */
+    template_id?: string | null;
+    template_name?: string | null;
   };
   queued: boolean;
   exercises: DraftExercise[];
@@ -92,12 +96,29 @@ export type SessionChange = { draft: ActiveSessionDraft | null; writes: SessionW
 const touch = (d: ActiveSessionDraft, now: number): ActiveSessionDraft => ({ ...d, updated_at: now });
 
 /** เริ่มเซสชัน · timeZone = Intl ของเครื่องตอนนี้ (ไม่เปลี่ยนอีก) */
-export function newSessionDraft(p: { id: string; placeId: string; placeName: string; now: number; timeZone?: string }): ActiveSessionDraft {
+export function newSessionDraft(p: {
+  id: string;
+  placeId: string;
+  placeName: string;
+  now: number;
+  timeZone?: string;
+  templateId?: string | null;
+  templateName?: string | null;
+}): ActiveSessionDraft {
   const tz = p.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC";
   const startedAt = new Date(p.now).toISOString();
   return {
     v: ACTIVE_SESSION_VERSION,
-    session: { id: p.id, place_id: p.placeId, place_name: p.placeName, started_at: startedAt, local_date: localDateOf(startedAt, tz) ?? startedAt.slice(0, 10), time_zone: tz },
+    session: {
+      id: p.id,
+      place_id: p.placeId,
+      place_name: p.placeName,
+      started_at: startedAt,
+      local_date: localDateOf(startedAt, tz) ?? startedAt.slice(0, 10),
+      time_zone: tz,
+      ...(p.templateId !== undefined ? { template_id: p.templateId } : {}),
+      ...(p.templateName !== undefined ? { template_name: p.templateName } : {}),
+    },
     queued: false,
     exercises: [],
     rest: null,
@@ -114,6 +135,7 @@ const sessionData = (d: ActiveSessionDraft, endedAt: string | null) => ({
   ended_at: endedAt,
   local_date: d.session.local_date,
   time_zone: d.session.time_zone,
+  ...(d.session.template_id ? { template_id: d.session.template_id } : {}),
 });
 
 const exDisplay = (e: DraftExercise): OpDisplay => ({
@@ -386,6 +408,7 @@ export function draftFromWire(ws: WireSession, now: number): ActiveSessionDraft 
       started_at: ws.started_at,
       local_date: ws.local_date,
       time_zone: ws.time_zone,
+      ...(ws.template_id !== undefined ? { template_id: ws.template_id } : {}),
     },
     queued: true,
     exercises: [...ws.exercises]
@@ -443,6 +466,8 @@ export function parseDraft(raw: unknown): ActiveSessionDraft | null {
   if (d.v !== 1 || !d.session || typeof d.session.id !== "string" || !Array.isArray(d.exercises)) return null;
   const session = { ...d.session };
   if (typeof session.place_deleted !== "boolean") delete session.place_deleted;
+  if (session.template_id !== null && typeof session.template_id !== "string") delete session.template_id;
+  if (session.template_name !== null && typeof session.template_name !== "string") delete session.template_name;
   const exercises = d.exercises.map((e) => {
     if (!e || typeof e !== "object") return e;
     const copy = { ...e };
@@ -450,4 +475,125 @@ export function parseDraft(raw: unknown): ActiveSessionDraft | null {
     return copy;
   });
   return { rest: null, stopwatch: null, updated_at: 0, queued: false, ...d, session, exercises } as ActiveSessionDraft;
+}
+
+export type SeededSessionResult = {
+  draft: ActiveSessionDraft;
+  skippedDeletedCount: number;
+};
+
+const cmpId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const byPosId = <T extends { position: number; id: string }>(list: readonly T[]) =>
+  [...list].sort((a, b) => a.position - b.position || cmpId(a.id, b.id));
+
+/**
+ * สร้างร่างเซสชันจากเทมเพลต (R4 D3 · UX 21.2):
+ * - ข้ามท่าที่ `exercise_deleted === true` อัตโนมัติและคืน `skippedDeletedCount`
+ * - สร้างแถวเซ็ตที่ยังไม่ติ๊ก (`EMPTY_SET_VALUES`) จำนวน `set_count` แถว (`set_kind: "normal"`) เพื่อให้จอเติมตัวจางจาก `last_sets`
+ */
+export function seedDraftFromTemplate(p: {
+  sessionId: string;
+  placeId: string;
+  placeName: string;
+  template: WireTemplate;
+  now: number;
+  timeZone?: string;
+  newId?: () => string;
+}): SeededSessionResult {
+  const newId = p.newId ?? (() => crypto.randomUUID());
+  const base = newSessionDraft({
+    id: p.sessionId,
+    placeId: p.placeId,
+    placeName: p.placeName,
+    now: p.now,
+    timeZone: p.timeZone,
+    templateId: p.template.id,
+    templateName: p.template.name,
+  });
+  let skippedDeletedCount = 0;
+  const exercises: DraftExercise[] = [];
+  for (const te of byPosId(p.template.exercises)) {
+    if (te.exercise_deleted) {
+      skippedDeletedCount += 1;
+      continue;
+    }
+    if (exercises.length >= WORKOUT_LIMITS.exercisesPerSession) break;
+    const count = Math.min(WORKOUT_LIMITS.setsPerExercise, Math.max(1, Math.trunc(te.set_count)));
+    const sets: DraftSet[] = Array.from({ length: count }, (_, idx) => ({
+      ...EMPTY_SET_VALUES,
+      id: newId(),
+      position: idx,
+      set_kind: "normal",
+      completed_at: null,
+      queued: false,
+    }));
+    exercises.push({
+      id: newId(),
+      exercise_id: te.exercise_id,
+      position: exercises.length,
+      exercise_name: te.exercise_name,
+      exercise_name_th: te.exercise_name_th,
+      track_type: te.track_type as TrackType,
+      load_mode: te.load_mode as LoadMode,
+      queued: false,
+      sets,
+    });
+  }
+  return { draft: { ...base, exercises }, skippedDeletedCount };
+}
+
+/**
+ * สร้างร่างเซสชันจาก "ทำซ้ำครั้งก่อน" (`recentSessions[0]` · R4 D4 · UX 21.2):
+ * - `template_id = null` · ข้ามท่าที่ `exercise_deleted === true`
+ * - คัดลอกจำนวนแถวและ `set_kind` (`warmup`/`normal`/`drop`/`failure`) ตามเซ็ตของครั้งก่อน ทุกแถวเริ่มยังไม่ติ๊ก (`EMPTY_SET_VALUES`)
+ */
+export function seedDraftFromSession(p: {
+  sessionId: string;
+  placeId: string;
+  placeName: string;
+  source: WireSession;
+  now: number;
+  timeZone?: string;
+  newId?: () => string;
+}): SeededSessionResult {
+  const newId = p.newId ?? (() => crypto.randomUUID());
+  const base = newSessionDraft({
+    id: p.sessionId,
+    placeId: p.placeId,
+    placeName: p.placeName,
+    now: p.now,
+    timeZone: p.timeZone,
+    templateId: null,
+  });
+  let skippedDeletedCount = 0;
+  const exercises: DraftExercise[] = [];
+  for (const se of byPosId(p.source.exercises)) {
+    if (se.exercise_deleted) {
+      skippedDeletedCount += 1;
+      continue;
+    }
+    const orderedSets = byPosId(se.sets).slice(0, WORKOUT_LIMITS.setsPerExercise);
+    if (orderedSets.length === 0) continue;
+    if (exercises.length >= WORKOUT_LIMITS.exercisesPerSession) break;
+    const sets: DraftSet[] = orderedSets.map((s, idx) => ({
+      ...EMPTY_SET_VALUES,
+      id: newId(),
+      position: idx,
+      set_kind: s.set_kind,
+      completed_at: null,
+      queued: false,
+    }));
+    exercises.push({
+      id: newId(),
+      exercise_id: se.exercise_id,
+      position: exercises.length,
+      exercise_name: se.exercise_name,
+      exercise_name_th: se.exercise_name_th,
+      track_type: se.track_type as TrackType,
+      load_mode: se.load_mode as LoadMode,
+      queued: false,
+      sets,
+    });
+  }
+  return { draft: { ...base, exercises }, skippedDeletedCount };
 }

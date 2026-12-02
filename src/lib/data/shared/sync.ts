@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { BODY_ENTITIES, type WireBodyEntry } from "./body";
 import { normalizeMapUrl } from "./map-link";
+import { TEMPLATE_ENTITIES, type WireTemplate } from "./template";
 import { UUID_ANY, WORKOUT_ENTITIES, type ExerciseSummary, type WireExercisePref, type WireSession, type WorkoutRejectCode } from "./workout";
 import {
   CATEGORIES,
@@ -30,7 +32,7 @@ export const PUSH_LIMITS = {
   maxFutureMs: 24 * 60 * 60 * 1000,
 } as const;
 
-export const PUSH_ENTITIES = ["place", "exercise", "profile", ...WORKOUT_ENTITIES] as const;
+export const PUSH_ENTITIES = ["place", "exercise", "profile", ...WORKOUT_ENTITIES, ...TEMPLATE_ENTITIES, ...BODY_ENTITIES] as const;
 export type PushEntity = (typeof PUSH_ENTITIES)[number];
 export const PUSH_ACTIONS = ["upsert", "delete"] as const;
 
@@ -222,6 +224,10 @@ export type BootstrapResponse = {
   exercise_summaries: ExerciseSummary[];
   /** CR6: ค่าตั้งต่อท่าของฉัน (หน่วยน้ำหนัก/โน้ต) เฉพาะที่ยังไม่ถูกลบ */
   exercise_prefs: WireExercisePref[];
+  /** R4: เทมเพลตที่ยังไม่ถูกลบ พร้อมท่าและ metadata */
+  templates: WireTemplate[];
+  /** R4: บันทึกร่างกาย 60 วันล่าสุด (หรือล่าสุด 1 แถวถ้า 60 วันว่าง) พร้อมสัดส่วนที่ยังไม่ถูกลบ */
+  recent_body_entries: WireBodyEntry[];
   catalog_version: string;
   server_time: string;
 };

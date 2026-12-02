@@ -23,6 +23,9 @@ import {
 } from "@/lib/data/shared/workout";
 import type { OutboxEntity, OutboxOp } from "./types";
 
+export { overlayBodyEntries } from "./body";
+export { overlayTemplates } from "./templates";
+
 /** ทับแถวด้วยคิวตามลำดับ seq: upsert = รวมช่อง (แถวใหม่ใช้ make) · delete = เอาออก */
 export function overlayRows<T extends { id: string }>(
   rows: T[],
@@ -240,7 +243,11 @@ export function overlayRecentSessions(
 ): WireSession[] {
   const sorted = [...ops].sort((a, b) => a.seq - b.seq);
   const relevant = sorted.filter(
-    (op) => op.entity === "workout_session" || op.entity === "session_exercise" || op.entity === "set_record",
+    (op) =>
+      op.entity === "workout_session" ||
+      op.entity === "session_exercise" ||
+      op.entity === "set_record" ||
+      (op.entity === "exercise" && op.action === "delete"),
   );
   if (relevant.length === 0) return [...rows];
 
@@ -312,6 +319,12 @@ export function overlayRecentSessions(
             : s,
         );
       }
+    } else if (op.entity === "exercise" && op.action === "delete") {
+      sessions = sessions.map((s) =>
+        s.exercises.some((e) => e.exercise_id === op.id && !e.exercise_deleted)
+          ? { ...s, exercises: s.exercises.map((e) => (e.exercise_id === op.id ? { ...e, exercise_deleted: true } : e)) }
+          : s,
+      );
     }
   }
   return sessions;

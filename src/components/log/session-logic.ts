@@ -1,7 +1,7 @@
 // ตรรกะบริสุทธิ์ + ตัวคุมการเขียนร่างเซสชันของหน้าจด (R3a) — ไม่มี React
 // ทุกการเปลี่ยนร่างผ่าน `mutateSession` (ต่อคิว · อ่านร่างล่าสุดตอนทำจริง) → `applySessionChange` ของ pwa-offline
 
-import { applySessionChange, getLocalView, type LocalView, type WriteResult } from "@/lib/offline/client";
+import { applySessionChange, getLocalView, type LocalView, type RoutineSessionExerciseInput, type WriteResult } from "@/lib/offline/client";
 import {
   EMPTY_SET_VALUES,
   addExercise,
@@ -145,7 +145,14 @@ export function changePlace(d: ActiveSessionDraft, place: Pick<WirePlace, "id" |
         entity: "workout_session",
         id: d.session.id,
         action: "upsert",
-        data: { place_id: place.id, started_at: d.session.started_at, ended_at: null, local_date: d.session.local_date, time_zone: d.session.time_zone },
+        data: {
+          place_id: place.id,
+          started_at: d.session.started_at,
+          ended_at: null,
+          local_date: d.session.local_date,
+          time_zone: d.session.time_zone,
+          ...(d.session.template_id ? { template_id: d.session.template_id } : {}),
+        },
         display: { place_name: place.name },
       },
     ],
@@ -186,13 +193,17 @@ export type SummaryData = {
   prCount: number;
   exercises: SummaryExercise[];
   categories: string[];
+  templateId: string | null;
+  templateName: string | null;
+  routineExercises: RoutineSessionExerciseInput[];
 };
 
 /** สรุปตอนจบ (ก่อนร่างถูกล้าง) · วอร์มอัพนับในจำนวนเซ็ต (D2) · ไม่นับแถวที่ไม่ได้ติ๊ก */
 export function buildSummary(d: ActiveSessionDraft, now: number, summaries: ReadonlyMap<string, ExerciseSummary>, locale: string, categoryOf: (id: string) => string | undefined): SummaryData {
   let prCount = 0;
   const exercises: SummaryExercise[] = [];
-  for (const e of d.exercises) {
+  const routineExercises: RoutineSessionExerciseInput[] = [];
+  for (const e of [...d.exercises].sort((a, b) => a.position - b.position)) {
     const done = completedSets(e);
     if (done.length === 0) continue;
     const ev = evaluateLive(e, summaries.get(e.exercise_id));
@@ -207,6 +218,11 @@ export function buildSummary(d: ActiveSessionDraft, now: number, summaries: Read
       best: formatSetValues(e.track_type, e.load_mode, valuesOfDraft(lastNormal), locale),
       pr,
     });
+    routineExercises.push({
+      exercise_id: e.exercise_id,
+      position: e.position,
+      sets: done.map((s) => ({ set_kind: s.set_kind })),
+    });
   }
   return {
     placeName: d.session.place_name,
@@ -216,6 +232,9 @@ export function buildSummary(d: ActiveSessionDraft, now: number, summaries: Read
     prCount,
     exercises,
     categories: sessionCategories(d, categoryOf),
+    templateId: d.session.template_id ?? null,
+    templateName: d.session.template_name ?? null,
+    routineExercises,
   };
 }
 

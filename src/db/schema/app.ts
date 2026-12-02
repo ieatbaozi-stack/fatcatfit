@@ -15,7 +15,9 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { BODY_RANGES, BODY_SITES, LENGTH_UNITS } from "../../lib/data/shared/body";
 import { CATEGORIES, DEFAULT_UNITS, EQUIPMENT, LOAD_MODES, MOVEMENT_PATTERNS, TRACK_TYPES, sqlList } from "../../lib/data/shared/exercise-meta";
+import { TEMPLATE_LIMITS } from "../../lib/data/shared/template";
 import { user } from "./auth";
 
 // ตารางของแอปใน R1 (ADR 0003 ข้อ 3) — กติกา ADR 0001: id เป็น uuid สร้างในโค้ด · เวลาเป็น timestamptz(3) ·
@@ -23,6 +25,7 @@ import { user } from "./auth";
 // ทุกตารางที่มี user_id ถูกลบเมื่อลบ user (ON DELETE CASCADE) — เกตเทสต์ลบบัญชีวนตารางเหล่านี้อัตโนมัติ
 
 const instant = (name: string) => timestamp(name, { withTimezone: true, precision: 3 });
+const num = (v: number) => sql.raw(String(v));
 
 /** ตัวนับของ rate limit ที่ Better Auth ทำให้ไม่ได้ (ADR 0002 ข้อ 3) — key เป็น hash ไม่เก็บอีเมล/IP ดิบ */
 export const authThrottle = pgTable(
@@ -129,6 +132,10 @@ export const bodyEntry = pgTable(
     weightKg: doublePrecision("weight_kg").notNull(),
     weightInput: doublePrecision("weight_input").notNull(),
     weightUnit: text("weight_unit").notNull(),
+    // R4 (migration 0008): ไขมัน % และมวลกล้ามเนื้อ (ใช้ weight_unit ร่วมกับน้ำหนัก)
+    bodyFatPct: doublePrecision("body_fat_pct"),
+    muscleKg: doublePrecision("muscle_kg"),
+    muscleInput: doublePrecision("muscle_input"),
     createdAt: instant("created_at").notNull(),
     updatedAt: instant("updated_at").notNull(),
     clientUpdatedAt: instant("client_updated_at").notNull(),
@@ -139,6 +146,62 @@ export const bodyEntry = pgTable(
     index("body_entry_user_id_updated_at_idx").on(t.userId, t.updatedAt),
     index("body_entry_user_id_local_date_idx").on(t.userId, t.localDate),
     check("body_entry_weight_unit_check", sql`${t.weightUnit} IN ('kg', 'lb')`),
+    check(
+      "body_entry_weight_range_check",
+      sql`(${t.weightUnit} = 'kg' AND ${t.weightInput} BETWEEN ${num(BODY_RANGES.weight.kg.min)} AND ${num(BODY_RANGES.weight.kg.max)}) OR (${t.weightUnit} = 'lb' AND ${t.weightInput} BETWEEN ${num(BODY_RANGES.weight.lb.min)} AND ${num(BODY_RANGES.weight.lb.max)})`,
+    ),
+    check(
+      "body_entry_body_fat_pct_check",
+      sql`${t.bodyFatPct} IS NULL OR ${t.bodyFatPct} BETWEEN ${num(BODY_RANGES.bodyFatPct.min)} AND ${num(BODY_RANGES.bodyFatPct.max)}`,
+    ),
+    check(
+      "body_entry_muscle_pair_check",
+      sql`(${t.muscleKg} IS NULL AND ${t.muscleInput} IS NULL) OR (${t.muscleKg} IS NOT NULL AND ${t.muscleInput} IS NOT NULL)`,
+    ),
+    check(
+      "body_entry_muscle_range_check",
+      sql`${t.muscleInput} IS NULL OR (${t.weightUnit} = 'kg' AND ${t.muscleInput} BETWEEN ${num(BODY_RANGES.muscle.kg.min)} AND ${num(BODY_RANGES.muscle.kg.max)}) OR (${t.weightUnit} = 'lb' AND ${t.muscleInput} BETWEEN ${num(BODY_RANGES.muscle.lb.min)} AND ${num(BODY_RANGES.muscle.lb.max)})`,
+    ),
+    check("body_entry_local_date_check", sql`${t.localDate} >= '${sql.raw(BODY_RANGES.localDateMin)}'`),
+  ],
+);
+
+// ---------------- R4: สัดส่วนร่างกาย (ADR 0003 ข้อ 3.4 · migration 0008) ----------------
+export const bodyMeasurement = pgTable(
+  "body_measurement",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    // เปลี่ยนไม่ได้หลัง insert · composite FK → body_entry
+    bodyEntryId: uuid("body_entry_id").notNull(),
+    // เปลี่ยนไม่ได้หลัง insert
+    site: text("site").notNull(),
+    valueM: doublePrecision("value_m").notNull(),
+    valueInput: doublePrecision("value_input").notNull(),
+    valueUnit: text("value_unit").notNull(),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
+    clientUpdatedAt: instant("client_updated_at").notNull(),
+    deletedAt: instant("deleted_at"),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.bodyEntryId, t.userId],
+      foreignColumns: [bodyEntry.id, bodyEntry.userId],
+      name: "body_measurement_body_entry_user_fk",
+    }).onDelete("cascade"),
+    // 1 แถวที่ใช้งานต่อ (body_entry, site) — tombstone ไม่ขวางการสร้างแถวใหม่
+    uniqueIndex("body_measurement_entry_site_active_idx").on(t.bodyEntryId, t.site).where(sql`${t.deletedAt} IS NULL`),
+    index("body_measurement_user_id_updated_at_idx").on(t.userId, t.updatedAt),
+    index("body_measurement_body_entry_id_idx").on(t.bodyEntryId),
+    check("body_measurement_site_check", sql`${t.site} IN (${sql.raw(sqlList(BODY_SITES))})`),
+    check("body_measurement_value_unit_check", sql`${t.valueUnit} IN (${sql.raw(sqlList(LENGTH_UNITS))})`),
+    check(
+      "body_measurement_value_range_check",
+      sql`(${t.valueUnit} = 'cm' AND ${t.valueInput} BETWEEN ${num(BODY_RANGES.measurement.cm.min)} AND ${num(BODY_RANGES.measurement.cm.max)}) OR (${t.valueUnit} = 'in' AND ${t.valueInput} BETWEEN ${num(BODY_RANGES.measurement.in.min)} AND ${num(BODY_RANGES.measurement.in.max)})`,
+    ),
   ],
 );
 
@@ -228,7 +291,7 @@ export const workoutSession = pgTable(
     // วันที่ท้องถิ่นตอนเริ่ม (ADR 0003 ข้อ 1) + time zone IANA
     localDate: date("local_date", { mode: "string" }).notNull(),
     timeZone: text("time_zone").notNull(),
-    // มีคอลัมน์ไว้สำหรับ R4 (เทมเพลต) · R3 ไม่รับจากไคลเอนต์ · ไม่มี FK
+    // R4: เทมเพลตต้นทาง (UUID v4 ของ :me ยอมรับแถวที่ tombstone · ไม่มี FK)
     templateId: uuid("template_id"),
     createdAt: instant("created_at").notNull(),
     updatedAt: instant("updated_at").notNull(),
@@ -397,5 +460,61 @@ export const userExercisePref = pgTable(
     index("user_exercise_pref_user_id_updated_at_idx").on(t.userId, t.updatedAt),
     check("user_exercise_pref_weight_unit_check", sql`${t.weightUnit} IS NULL OR ${t.weightUnit} IN ('kg', 'lb')`),
     check("user_exercise_pref_note_check", sql`${t.note} IS NULL OR char_length(${t.note}) BETWEEN 1 AND 200`),
+  ],
+);
+
+// ---------------- R4: เทมเพลตการฝึก (ADR 0003 ข้อ 3.4 · migration 0008) ----------------
+
+export const workoutTemplate = pgTable(
+  "workout_template",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    lastUsedAt: instant("last_used_at"),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
+    clientUpdatedAt: instant("client_updated_at").notNull(),
+    deletedAt: instant("deleted_at"),
+  },
+  (t) => [
+    unique("workout_template_id_user_id_unique").on(t.id, t.userId),
+    index("workout_template_user_id_updated_at_idx").on(t.userId, t.updatedAt),
+    check("workout_template_name_check", sql`char_length(${t.name}) BETWEEN 1 AND ${num(TEMPLATE_LIMITS.nameMax)}`),
+  ],
+);
+
+export const templateExercise = pgTable(
+  "template_exercise",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    // เปลี่ยนไม่ได้หลัง insert · composite FK → workout_template
+    templateId: uuid("template_id").notNull(),
+    // เปลี่ยนไม่ได้หลัง insert · อ้างท่าคลังหรือท่าของ user (NO ACTION — ท่าเป็น Soft Delete)
+    exerciseId: uuid("exercise_id")
+      .notNull()
+      .references(() => exercise.id),
+    position: integer("position").notNull(),
+    setCount: integer("set_count").notNull(),
+    createdAt: instant("created_at").notNull(),
+    updatedAt: instant("updated_at").notNull(),
+    clientUpdatedAt: instant("client_updated_at").notNull(),
+    deletedAt: instant("deleted_at"),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.templateId, t.userId],
+      foreignColumns: [workoutTemplate.id, workoutTemplate.userId],
+      name: "template_exercise_template_user_fk",
+    }).onDelete("cascade"),
+    index("template_exercise_user_id_updated_at_idx").on(t.userId, t.updatedAt),
+    index("template_exercise_template_id_idx").on(t.templateId),
+    check("template_exercise_position_check", sql`${t.position} BETWEEN 0 AND ${num(TEMPLATE_LIMITS.positionMax)}`),
+    check("template_exercise_set_count_check", sql`${t.setCount} BETWEEN ${num(TEMPLATE_LIMITS.setCountMin)} AND ${num(TEMPLATE_LIMITS.setCountMax)}`),
   ],
 );

@@ -2,7 +2,16 @@
 // ทำตามสัญญา ADR 0004 ข้อ 4: LWW ด้วย client_updated_at · ลบชนะ (tombstone) · ลบแถวที่ไม่มี = applied
 // ลูกของพ่อแม่ที่ลบแล้ว = stale · พ่อแม่ไม่มี = parent_missing · ประมวลผลตามลำดับ แต่ละรายการอิสระ
 
+import {
+  computeBodyEntryDerived,
+  computeBodyMeasurementDerived,
+  type BodySite,
+  type WireBodyEntry,
+  type WireBodyMeasurement,
+} from "@/lib/data/shared/body";
+import type { LengthUnit, WeightUnit } from "@/lib/data/shared/units";
 import type { BootstrapResponse, PushResult, WireProfile } from "@/lib/data/shared/sync";
+import type { WireTemplate, WireTemplateExercise } from "@/lib/data/shared/template";
 import type { ExerciseSummary, WireSession } from "@/lib/data/shared/workout";
 
 type Row = { entity: string; id: string; data: Record<string, unknown>; client_updated_at: string; deleted: boolean };
@@ -14,6 +23,8 @@ const PARENT: Record<string, [string, string] | undefined> = {
   session_exercise: ["session_id", "workout_session"],
   set_record: ["session_exercise_id", "session_exercise"],
   workout_session: ["place_id", "place"],
+  template_exercise: ["template_id", "workout_template"],
+  body_measurement: ["body_entry_id", "body_entry"],
 };
 
 export function createMockServer() {
@@ -60,6 +71,18 @@ export function createMockServer() {
         return { op_id: op.op_id, status: "applied" };
       }
     }
+    if (!cur && op.entity === "body_measurement") {
+      // ADR 0004 R4: (body_entry_id, site) เดียวกันมีแถวอยู่แล้วด้วย id อื่น → รวมเข้าแถวเดิม (คง id เดิม) แบบ LWW
+      const same = [...rows.values()].find(
+        (r) => r.entity === op.entity && !r.deleted && r.data.body_entry_id === op.data?.body_entry_id && r.data.site === op.data?.site,
+      );
+      if (same) {
+        if (op.client_updated_at < same.client_updated_at) return { op_id: op.op_id, status: "stale" };
+        same.data = { ...same.data, ...(op.data ?? {}) };
+        same.client_updated_at = op.client_updated_at;
+        return { op_id: op.op_id, status: "applied" };
+      }
+    }
     if (cur?.deleted) return { op_id: op.op_id, status: "stale" };
     if (cur && cur.client_updated_at > op.client_updated_at) return { op_id: op.op_id, status: "stale" };
     rows.set(k, { entity: op.entity, id: op.id, data: { ...(cur?.data ?? {}), ...(op.data ?? {}) }, client_updated_at: op.client_updated_at, deleted: false });
@@ -77,6 +100,81 @@ export function createMockServer() {
       if (mode === "offline") throw new TypeError("Failed to fetch");
       const live = (e: string) => [...rows.values()].filter((r) => r.entity === e && !r.deleted);
       const prof = live("profile")[0];
+      const exMap = new Map(live("exercise").map((r) => [r.id, r]));
+      const teByTpl = new Map<string, WireTemplateExercise[]>();
+      for (const r of live("template_exercise")) {
+        const tplId = String(r.data.template_id);
+        const exId = String(r.data.exercise_id);
+        const ex = exMap.get(exId);
+        const list = teByTpl.get(tplId) ?? [];
+        list.push({
+          id: r.id,
+          template_id: tplId,
+          exercise_id: exId,
+          position: Number(r.data.position ?? 0),
+          set_count: Number(r.data.set_count ?? 1),
+          exercise_name: typeof ex?.data.name === "string" ? ex.data.name : "",
+          exercise_name_th: null,
+          track_type: typeof ex?.data.track_type === "string" ? ex.data.track_type : "weight_reps",
+          load_mode: typeof ex?.data.load_mode === "string" ? ex.data.load_mode : "external",
+          is_unilateral: ex?.data.is_unilateral === true,
+          exercise_deleted: false,
+          created_at: r.client_updated_at,
+          updated_at: r.client_updated_at,
+          client_updated_at: r.client_updated_at,
+        });
+        teByTpl.set(tplId, list);
+      }
+      const templates: WireTemplate[] = live("workout_template").map((r) => ({
+        id: r.id,
+        name: String(r.data.name ?? ""),
+        last_used_at: (r.data.last_used_at as string | null | undefined) ?? null,
+        created_at: r.client_updated_at,
+        updated_at: r.client_updated_at,
+        client_updated_at: r.client_updated_at,
+        exercises: (teByTpl.get(r.id) ?? []).sort((a, b) => a.position - b.position),
+      }));
+      const bmByEntry = new Map<string, WireBodyMeasurement[]>();
+      for (const r of live("body_measurement")) {
+        const entryId = String(r.data.body_entry_id);
+        const value_input = Number(r.data.value_input);
+        const value_unit = (r.data.value_unit ?? "cm") as LengthUnit;
+        const { value_m } = computeBodyMeasurementDerived({ value_input, value_unit });
+        const list = bmByEntry.get(entryId) ?? [];
+        list.push({
+          id: r.id,
+          body_entry_id: entryId,
+          site: r.data.site as BodySite,
+          value_m,
+          value_input,
+          value_unit,
+          created_at: r.client_updated_at,
+          updated_at: r.client_updated_at,
+          client_updated_at: r.client_updated_at,
+        });
+        bmByEntry.set(entryId, list);
+      }
+      const recent_body_entries: WireBodyEntry[] = live("body_entry").map((r) => {
+        const weight_input = Number(r.data.weight_input);
+        const weight_unit = (r.data.weight_unit ?? "kg") as WeightUnit;
+        const muscle_input = (r.data.muscle_input as number | null | undefined) ?? null;
+        const { weight_kg, muscle_kg } = computeBodyEntryDerived({ weight_input, weight_unit, muscle_input });
+        return {
+          id: r.id,
+          measured_at: String(r.data.measured_at),
+          local_date: String(r.data.local_date),
+          weight_kg,
+          weight_input,
+          weight_unit,
+          body_fat_pct: (r.data.body_fat_pct as number | null | undefined) ?? null,
+          muscle_kg,
+          muscle_input,
+          created_at: r.client_updated_at,
+          updated_at: r.client_updated_at,
+          client_updated_at: r.client_updated_at,
+          measurements: bmByEntry.get(r.id) ?? [],
+        };
+      });
       const body: BootstrapResponse = {
         profile: prof ? ({ ...prof.data, client_updated_at: prof.client_updated_at } as WireProfile) : null,
         places: live("place").map((r) => ({ id: r.id, ...r.data }) as never),
@@ -91,6 +189,8 @@ export function createMockServer() {
           note: (r.data.note ?? null) as string | null,
           updated_at: r.client_updated_at,
         })),
+        templates,
+        recent_body_entries,
         catalog_version: "v1",
         server_time: new Date().toISOString(),
       } as BootstrapResponse;

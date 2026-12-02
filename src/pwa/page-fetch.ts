@@ -3,7 +3,10 @@
 import {
   LOCALE_HEADER,
   OFFLINE_FALLBACK_PATHS,
+  WELCOME_PATH,
   extractHtmlLang,
+  isAdminPath,
+  isApiPath,
   isCacheableResponse,
   isStorablePageUrl,
   pageCacheKey,
@@ -125,7 +128,19 @@ export type PageFetcher = ReturnType<typeof createPageFetcher>;
 export async function offlineFallback(
   match: (url: string) => Promise<Response | undefined>,
   origin: string,
+  requestUrl?: string,
 ): Promise<Response> {
+  if (requestUrl) {
+    try {
+      const u = new URL(requestUrl);
+      if (u.origin === origin && u.search !== "" && !isApiPath(u.pathname) && !isAdminPath(u.pathname) && u.pathname !== WELCOME_PATH) {
+        const bare = await match(new URL(u.pathname, origin).href);
+        if (bare) return bare;
+      }
+    } catch {
+      // ignore malformed URL
+    }
+  }
   for (const path of OFFLINE_FALLBACK_PATHS) {
     const page = await match(new URL(path, origin).href);
     if (page) return page;

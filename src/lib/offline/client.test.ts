@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  applyRoutineSync,
   applySessionChange,
   BOOTSTRAP_AFTER_APPLY_MS,
   BOOTSTRAP_TIMEOUT_MS,
   checkActiveSession,
   closeOffline,
+  deleteBodyEntry,
   deleteEntity,
+  deleteTemplate,
   discardRejected,
   flushBeforeSignOut,
   getLocalView,
@@ -19,9 +22,13 @@ import {
   refreshSnapshot,
   resumeOfflineFromDevice,
   resolveWeightUnit,
+  saveBodyEntry,
   saveProfileSettings,
+  saveTemplate,
   setExercisePref,
+  startSessionFromSeed,
   syncNow,
+  touchTemplateLastUsed,
   writeEntity,
   type OfflineDeps,
 } from "./client";
@@ -1055,5 +1062,334 @@ describe("R3b: profile settings, recentSessions overlay, and onDrained refresh",
     // Retroactive session delete → removed immediately from recentSessions
     await deleteEntity("workout_session", U(500));
     expect(getLocalView().recentSessions).toEqual([]);
+  });
+});
+
+describe("R4: เทมเพลตและบันทึกร่างกาย (saveTemplate / Routine Sync / saveBodyEntry / startSessionFromSeed)", () => {
+  const EX1 = "11111111-1111-5111-8111-111111111111";
+  const EX2 = "22222222-2222-5222-8222-222222222222";
+  const EX3 = "33333333-3333-5333-8333-333333333333";
+  const USER_UUID = "00000000-0000-4000-8000-000000000999";
+
+  it("saveTemplate สร้าง/แก้ไข (FIFO reuse UUID + ลบก่อนเพิ่ม) · touchTemplateLastUsed · applyRoutineSync (D2) · sync ถึงเซิร์ฟเวอร์", async () => {
+    let seq = 800;
+    const h = setup();
+    const deps: Partial<OfflineDeps> = { ...h.deps, uuid: () => U(++seq) };
+    await initOffline(USER_UUID, deps);
+    await settle();
+
+    // 1. สร้างเทมเพลตออฟไลน์
+    h.server.next("offline");
+    const created = await saveTemplate({
+      name: "  Push Day  ",
+      exercises: [
+        { exercise_id: EX1, set_count: 3 },
+        { exercise_id: EX2, set_count: 4 },
+      ],
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect(getLocalView().templates).toHaveLength(1);
+    expect(getLocalView().templates[0].name).toBe("Push Day");
+    expect(getLocalView().templates[0].exercises.map((e) => [e.exercise_id, e.set_count])).toEqual([
+      [EX1, 3],
+      [EX2, 4],
+    ]);
+
+    // 2. ออฟไลน์ → retry_wait → ออนไลน์ → sync ขึ้นเซิร์ฟเวอร์ + refresh bootstrap
+    await syncNow(); // offline
+    expect(getSyncStatus().phase).toBe("retry_wait");
+    await syncNow(); // online
+    await settle();
+    expect(h.server.count("workout_template")).toBe(1);
+    expect(h.server.count("template_exercise")).toBe(2);
+    const oldEx1RowId = getLocalView().templates[0].exercises[0].id;
+
+    // 3. แก้ไขเทมเพลต: คง EX1 (FIFO reuse ID เดิม), ลบ EX2, เพิ่ม EX3
+    h.clock.t += 1000;
+    const edited = await saveTemplate({
+      id: created.id,
+      name: "Push v2",
+      exercises: [
+        { exercise_id: EX1, set_count: 5 },
+        { exercise_id: EX3, set_count: 2 },
+      ],
+    });
+    expect(edited.ok).toBe(true);
+    const t2 = getLocalView().templates[0];
+    expect(t2.name).toBe("Push v2");
+    expect(t2.exercises.map((e) => [e.id, e.exercise_id, e.set_count])).toEqual([
+      [oldEx1RowId, EX1, 5],
+      [t2.exercises[1].id, EX3, 2],
+    ]);
+    // ลำดับคิว: ลบก่อน upsert ใหม่ (กันชนเพดาน 40 ท่า)
+    const actions = getLocalView().ops.map((o) => `${o.entity}:${o.action}`);
+    expect(actions).toEqual([
+      "workout_template:upsert",
+      "template_exercise:delete",
+      "template_exercise:upsert",
+      "template_exercise:upsert",
+    ]);
+
+    await syncNow();
+    await settle();
+    expect(h.server.count("template_exercise")).toBe(2);
+
+    // 4. applyRoutineSync (D2): วอร์มอัพไม่นับ · เซ็ตที่ไม่ติ๊กไม่นับ · อัปเดต last_used_at
+    h.clock.t += 5000;
+    const syncRes = await applyRoutineSync(created.id, [
+      {
+        id: U(900),
+        exercise_id: EX1,
+        position: 0,
+        exercise_name: "Bench",
+        exercise_name_th: null,
+        track_type: "weight_reps",
+        load_mode: "external",
+        queued: true,
+        sets: [
+          { ...EMPTY_SET_VALUES, id: U(901), position: 0, set_kind: "warmup", completed_at: "2026-11-24T10:01:00Z", queued: true },
+          { ...EMPTY_SET_VALUES, id: U(902), position: 1, set_kind: "normal", completed_at: "2026-11-24T10:02:00Z", queued: true },
+          { ...EMPTY_SET_VALUES, id: U(903), position: 2, set_kind: "drop", completed_at: "2026-11-24T10:03:00Z", queued: true },
+          { ...EMPTY_SET_VALUES, id: U(904), position: 3, set_kind: "normal", completed_at: null, queued: false }, // ไม่ติ๊ก → ข้าม
+        ],
+      },
+    ]);
+    expect(syncRes.ok).toBe(true);
+    const afterSync = getLocalView().templates[0];
+    expect(afterSync.last_used_at).not.toBeNull();
+    expect(afterSync.exercises.map((e) => [e.id, e.exercise_id, e.set_count])).toEqual([[oldEx1RowId, EX1, 2]]);
+
+    // 5. touchTemplateLastUsed & deleteTemplate
+    h.clock.t += 5000;
+    expect((await touchTemplateLastUsed(created.id)).ok).toBe(true);
+    expect(getLocalView().templates[0].last_used_at).toBe(new Date(h.clock.t).toISOString());
+
+    expect((await deleteTemplate(created.id)).ok).toBe(true);
+    expect(getLocalView().templates).toEqual([]);
+    await syncNow();
+    await settle();
+    expect(h.server.count("workout_template")).toBe(0);
+    expect(h.server.count("template_exercise")).toBe(0);
+  });
+
+  it("saveTemplate ปฏิเสธค่าผิดช่วง (ชื่อว่าง / set_count = 0)", async () => {
+    const h = setup();
+    await initOffline(USER_UUID, h.deps);
+    await settle();
+    expect(await saveTemplate({ name: "   ", exercises: [] })).toEqual({ ok: false, reason: "invalid" });
+    expect(await saveTemplate({ name: "Bad", exercises: [{ exercise_id: EX1, set_count: 0 }] })).toEqual({ ok: false, reason: "invalid" });
+    expect(getLocalView().ops).toEqual([]);
+  });
+
+  it("startSessionFromSeed: เริ่มจากเทมเพลต (ข้ามท่าถูกลบ + touch last_used_at) และทำซ้ำครั้งก่อน (คง set_kind)", async () => {
+    let seq = 700;
+    const h = setup();
+    const deps: Partial<OfflineDeps> = { ...h.deps, uuid: () => U(++seq) };
+    h.server.seed("workout_template", U(600), { name: "Leg Day", last_used_at: null }, "2026-11-24T09:00:00.000Z");
+    h.server.seed("template_exercise", U(601), { template_id: U(600), exercise_id: EX1, position: 0, set_count: 3 }, "2026-11-24T09:00:00.000Z");
+    const customDeleted = U(650);
+    h.server.seed("template_exercise", U(602), { template_id: U(600), exercise_id: customDeleted, position: 1, set_count: 2 }, "2026-11-24T09:00:00.000Z");
+    h.server.setRecentSessions([
+      {
+        id: U(610),
+        place_id: U(620),
+        place_name: "Home",
+        started_at: "2026-11-23T08:00:00.000Z",
+        ended_at: "2026-11-23T09:00:00.000Z",
+        local_date: "2026-11-23",
+        time_zone: "UTC",
+        template_id: null,
+        created_at: "",
+        updated_at: "",
+        client_updated_at: "",
+        exercises: [
+          {
+            id: U(611),
+            session_id: U(610),
+            exercise_id: EX1,
+            position: 0,
+            exercise_name: "Squat",
+            exercise_name_th: null,
+            track_type: "weight_reps",
+            load_mode: "external",
+            created_at: "",
+            updated_at: "",
+            client_updated_at: "",
+            sets: [
+              {
+                id: U(612),
+                session_exercise_id: U(611),
+                position: 0,
+                set_kind: "warmup",
+                completed_at: "2026-11-23T08:10:00.000Z",
+                weight_kg: 40,
+                weight_input: 40,
+                weight_unit: "kg",
+                reps: 8,
+                duration_s: null,
+                distance_m: null,
+                distance_input: null,
+                distance_unit: null,
+                speed_mps: null,
+                speed_input: null,
+                speed_unit: null,
+                incline_pct: null,
+                created_at: "",
+                updated_at: "",
+                client_updated_at: "",
+              },
+              {
+                id: U(613),
+                session_exercise_id: U(611),
+                position: 1,
+                set_kind: "failure",
+                completed_at: "2026-11-23T08:15:00.000Z",
+                weight_kg: 80,
+                weight_input: 80,
+                weight_unit: "kg",
+                reps: 6,
+                duration_s: null,
+                distance_m: null,
+                distance_input: null,
+                distance_unit: null,
+                speed_mps: null,
+                speed_input: null,
+                speed_unit: null,
+                incline_pct: null,
+                created_at: "",
+                updated_at: "",
+                client_updated_at: "",
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    await initOffline(USER_UUID, deps);
+    await settle();
+    // จำลองว่า customDeleted ถูกลบไปแล้วบนเครื่อง
+    await deleteEntity("exercise", customDeleted);
+
+    const started = await startSessionFromSeed({ kind: "template", templateId: U(600), place: { id: U(620), name: "Home" } });
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+    expect(started.skippedDeletedCount).toBe(1);
+    expect(started.draft.session.template_id).toBe(U(600));
+    expect(started.draft.exercises).toHaveLength(1);
+    expect(getLocalView().templates[0].last_used_at).toBe(new Date(h.clock.t).toISOString());
+
+    // ห้ามเริ่มซ้อนขณะมีเซสชันค้าง (Active Session Guard)
+    expect(await startSessionFromSeed({ kind: "repeat", place: { id: U(620), name: "Home" } })).toEqual({ ok: false, reason: "invalid" });
+
+    // ทิ้งเซสชันแล้วลองทำซ้ำครั้งก่อน
+    await applySessionChange({ draft: null, writes: [] });
+    const repeated = await startSessionFromSeed({ kind: "repeat", place: { id: U(620), name: "Home" } });
+    expect(repeated.ok).toBe(true);
+    if (!repeated.ok) return;
+    expect(repeated.draft.session.template_id).toBeNull();
+    expect(repeated.draft.exercises[0].sets.map((s) => s.set_kind)).toEqual(["warmup", "failure"]);
+  });
+
+  it("saveBodyEntry / deleteBodyEntry: สร้าง-แก้ (คง id ต่อ site + ลบ site ที่ล้าง) · active-unique merge · sync ไม่ซ้ำ", async () => {
+    let seq = 500;
+    const h = setup();
+    const deps: Partial<OfflineDeps> = { ...h.deps, uuid: () => U(++seq) };
+    await initOffline(USER_UUID, deps);
+    await settle();
+
+    // 1. สร้างออฟไลน์พร้อมสัดส่วน waist + chest
+    h.server.next("offline");
+    const created = await saveBodyEntry({
+      measured_at: "2026-11-24T07:00:00.000Z",
+      local_date: "2026-11-24",
+      weight_input: 70.5,
+      weight_unit: "kg",
+      body_fat_pct: 18.2,
+      muscle_input: 32,
+      measurements: [
+        { site: "waist", value_input: 80, value_unit: "cm" },
+        { site: "chest", value_input: 100, value_unit: "cm" },
+      ],
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    expect(getLocalView().recentBodyEntries).toHaveLength(1);
+    expect(getLocalView().recentBodyEntries[0].weight_kg).toBe(70.5);
+    expect(getLocalView().recentBodyEntries[0].measurements.map((m) => m.site).sort()).toEqual(["chest", "waist"]);
+
+    await syncNow(); // offline
+    expect(getSyncStatus().phase).toBe("retry_wait");
+    await syncNow(); // online
+    await settle();
+    expect(h.server.count("body_entry")).toBe(1);
+    expect(h.server.count("body_measurement")).toBe(2);
+
+    const waistId = getLocalView().recentBodyEntries[0].measurements.find((m) => m.site === "waist")!.id;
+
+    // 2. แก้: ปรับ waist (คง id เดิม), ลบ chest (ส่ง null), เพิ่ม arm (id ใหม่)
+    h.clock.t += 2000;
+    const edited = await saveBodyEntry({
+      id: created.id,
+      measured_at: "2026-11-24T07:00:00.000Z",
+      local_date: "2026-11-24",
+      weight_input: 70,
+      weight_unit: "kg",
+      body_fat_pct: 18,
+      muscle_input: null,
+      measurements: [
+        { site: "waist", value_input: 79, value_unit: "cm" },
+        { site: "chest", value_input: null, value_unit: "cm" },
+        { site: "arm", value_input: 35, value_unit: "cm" },
+      ],
+    });
+    expect(edited.ok).toBe(true);
+    const entryAfter = getLocalView().recentBodyEntries[0];
+    expect(entryAfter.muscle_kg).toBeNull();
+    expect(entryAfter.measurements.find((m) => m.site === "waist")?.id).toBe(waistId);
+    expect(entryAfter.measurements.map((m) => m.site).sort()).toEqual(["arm", "waist"]);
+
+    await syncNow();
+    await settle();
+    expect(h.server.count("body_measurement")).toBe(2);
+
+    // 3. active-unique merge: อีกเครื่อง/op ใช้ id ใหม่บน (entry, waist) → รวมเข้า waistId บนเซิร์ฟเวอร์
+    h.clock.t += 2000;
+    await writeEntity(
+      "body_measurement",
+      U(9999),
+      { body_entry_id: created.id, site: "waist", value_input: 78, value_unit: "cm" },
+      { create: true },
+    );
+    expect(getLocalView().recentBodyEntries[0].measurements.find((m) => m.site === "waist")?.id).toBe(waistId);
+    await syncNow();
+    await settle();
+    expect(h.server.count("body_measurement")).toBe(2);
+
+    // 4. ลบ entry → cascade delete measurements ทั้งฝั่งเครื่องและเซิร์ฟเวอร์
+    expect((await deleteBodyEntry(created.id)).ok).toBe(true);
+    expect(getLocalView().recentBodyEntries).toEqual([]);
+    await syncNow();
+    await settle();
+    expect(h.server.count("body_entry")).toBe(0);
+    expect(h.server.count("body_measurement")).toBe(0);
+  });
+
+  it("saveBodyEntry ปฏิเสธค่านอกช่วง (น้ำหนัก 5 kg)", async () => {
+    const h = setup();
+    await initOffline(USER_UUID, h.deps);
+    await settle();
+    expect(
+      await saveBodyEntry({
+        measured_at: "2026-11-24T07:00:00.000Z",
+        local_date: "2026-11-24",
+        weight_input: 5,
+        weight_unit: "kg",
+        body_fat_pct: null,
+        muscle_input: null,
+        measurements: [],
+      }),
+    ).toEqual({ ok: false, reason: "invalid" });
+    expect(getLocalView().ops).toEqual([]);
   });
 });

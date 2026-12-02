@@ -300,7 +300,7 @@ describe("เกณฑ์ 4: ส่งซ้ำไม่ซ้ำแถว", () 
     const ex1 = await myExercise(A);
     const m = await mkSession(A, ex1, 1);
     const bad = [
-      op("workout_session", uuid(), "upsert", sesData(A.placeId, { template_id: uuid() })),
+      op("workout_session", uuid(), "upsert", sesData(A.placeId, { template_id: "not-a-uuid" })),
       op("workout_session", uuid(), "upsert", sesData(A.placeId, { user_id: A.id })),
       op("session_exercise", uuid(), "upsert", { ...seData(m.sid, ex1), track_type: "reps_only" }),
       op("session_exercise", uuid(), "upsert", { ...seData(m.sid, ex1), exercise_name: "x" }),

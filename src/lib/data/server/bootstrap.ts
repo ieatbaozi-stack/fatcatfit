@@ -1,11 +1,25 @@
 import "server-only";
-import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
-import { exercise, place, profile, sessionExercise, userExercisePref, setRecord, workoutSession } from "@/db/schema";
+import { and, asc, desc, eq, gte, inArray, isNull, or } from "drizzle-orm";
+import {
+  bodyEntry,
+  bodyMeasurement,
+  exercise,
+  place,
+  profile,
+  sessionExercise,
+  setRecord,
+  templateExercise,
+  userExercisePref,
+  workoutSession,
+  workoutTemplate,
+} from "@/db/schema";
 import type { AppDb } from "@/db/types";
 import { getCatalogVersion } from "@/lib/data/server/catalog";
+import { buildWireBodyEntries, type BodyMeasurementRow } from "@/lib/data/server/wire-body";
 import { buildWireSessions, pushToMap, setOrder, wireSet, type SessionExRow, type SessionRow, type SetRow } from "@/lib/data/server/wire-sessions";
 import { isDefaultUnit, isMovementPattern, isMuscle, parsePipeList, type LoadMode, type TrackType } from "@/lib/data/shared/exercise-meta";
 import type { BootstrapResponse, WireMyExercise, WirePlace, WireProfile } from "@/lib/data/shared/sync";
+import type { WireTemplate, WireTemplateExercise } from "@/lib/data/shared/template";
 import { isWorkingSet, type ExerciseSummary, type SetKind, type WireExercisePref } from "@/lib/data/shared/workout";
 import { addSetToBests, emptyBests, type StatSet } from "@/lib/stats/bests";
 
@@ -38,8 +52,10 @@ type Acc = {
 };
 
 export async function getBootstrap(db: AppDb, userId: string, now: Date): Promise<BootstrapResponse> {
+  const cutoff = new Date(now.getTime() - (RECENT_DAYS + 1) * DAY_MS).toISOString().slice(0, 10);
+
   // อ่านข้อมูลของผู้ใช้ทีละตารางแบบ flat index scan (ไม่มี join ซ้ำซ้อน)
-  const [[p], allPlaceRows, exRows, sessionRows, seRows, setRows, prefRows, catalogVersion] = await Promise.all([
+  const [[p], allPlaceRows, exRows, sessionRows, seRows, setRows, prefRows, templateRows, teRows, recentBodyInitial, catalogVersion] = await Promise.all([
     db.select().from(profile).where(eq(profile.userId, userId)).limit(1),
     db.select().from(place).where(eq(place.userId, userId)).orderBy(asc(place.createdAt), asc(place.id)),
     db.select().from(exercise).where(and(eq(exercise.ownerUserId, userId), isNull(exercise.deletedAt))).orderBy(asc(exercise.name), asc(exercise.id)),
@@ -55,15 +71,55 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
       .from(userExercisePref)
       .where(and(eq(userExercisePref.userId, userId), isNull(userExercisePref.deletedAt)))
       .orderBy(asc(userExercisePref.exerciseId)),
+    db
+      .select()
+      .from(workoutTemplate)
+      .where(and(eq(workoutTemplate.userId, userId), isNull(workoutTemplate.deletedAt)))
+      .orderBy(asc(workoutTemplate.createdAt), asc(workoutTemplate.id)),
+    db
+      .select()
+      .from(templateExercise)
+      .where(and(eq(templateExercise.userId, userId), isNull(templateExercise.deletedAt)))
+      .orderBy(asc(templateExercise.position), asc(templateExercise.createdAt), asc(templateExercise.id)),
+    db
+      .select()
+      .from(bodyEntry)
+      .where(and(eq(bodyEntry.userId, userId), isNull(bodyEntry.deletedAt), gte(bodyEntry.localDate, cutoff)))
+      .orderBy(desc(bodyEntry.localDate), desc(bodyEntry.measuredAt), desc(bodyEntry.id)),
     getCatalogVersion(db),
   ]);
+
+  // ถ้า 60 วันล่าสุดว่าง ให้ดึงแถวล่าสุด 1 แถว (สำหรับเติมค่าเริ่มต้นในฟอร์มร่างกาย)
+  const bodyRows =
+    recentBodyInitial.length > 0
+      ? recentBodyInitial
+      : await db
+          .select()
+          .from(bodyEntry)
+          .where(and(eq(bodyEntry.userId, userId), isNull(bodyEntry.deletedAt)))
+          .orderBy(desc(bodyEntry.localDate), desc(bodyEntry.measuredAt), desc(bodyEntry.id))
+          .limit(1);
+
+  const bodyMeasRows =
+    bodyRows.length > 0
+      ? await db
+          .select()
+          .from(bodyMeasurement)
+          .where(
+            and(
+              eq(bodyMeasurement.userId, userId),
+              isNull(bodyMeasurement.deletedAt),
+              inArray(bodyMeasurement.bodyEntryId, bodyRows.map((r) => r.id)),
+            ),
+          )
+          .orderBy(asc(bodyMeasurement.createdAt), asc(bodyMeasurement.id))
+      : [];
 
   const placeRows = allPlaceRows.filter((r) => r.deletedAt === null);
   const placeNames = new Map(allPlaceRows.map((r) => [r.id, r.name]));
   const deletedPlaceIds = new Set(allPlaceRows.filter((r) => r.deletedAt !== null).map((r) => r.id));
 
   // แยก active / recent sessions และเก็บ map สำหรับอ้างอิง O(1)
-  const cutoff = new Date(now.getTime() - (RECENT_DAYS + 1) * DAY_MS).toISOString().slice(0, 10);
   const hasSessions = new Set<string>();
   const sessionById = new Map<string, SessionRow>();
   const activeRows: SessionRow[] = [];
@@ -90,20 +146,56 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
     referencedExIds.add(se.exerciseId);
     if (needChildSessions.has(se.sessionId)) pushToMap(seBySession, se.sessionId, se);
   }
+  for (const te of teRows) {
+    referencedExIds.add(te.exerciseId);
+  }
 
-  // ดึง track_type/load_mode และ deletedAt ปัจจุบันของท่าที่เคยเล่น (รวมท่าคลังและท่าที่ถูกลบ) เฉพาะ id ที่ยังไม่มีใน exRows
-  const curExBy = new Map<string, { trackType: string; loadMode: string }>();
-  for (const e of exRows) curExBy.set(e.id, { trackType: e.trackType, loadMode: e.loadMode });
+  // ดึง metadata + deletedAt ปัจจุบันของท่าที่อ้างถึง (ทั้งเซสชันและเทมเพลต รวมท่าคลังและท่าที่ถูกลบ) เฉพาะ id ที่ยังไม่มีใน exRows
+  type ExMeta = {
+    name: string;
+    nameTh: string | null;
+    trackType: string;
+    loadMode: string;
+    isUnilateral: boolean;
+    deleted: boolean;
+  };
+  const curExBy = new Map<string, ExMeta>();
+  for (const e of exRows) {
+    curExBy.set(e.id, {
+      name: e.name,
+      nameTh: e.nameTh,
+      trackType: e.trackType,
+      loadMode: e.loadMode,
+      isUnilateral: e.isUnilateral,
+      deleted: false,
+    });
+  }
   const deletedExIds = new Set<string>();
   const missingExIds = [...referencedExIds].filter((id) => !curExBy.has(id));
   if (missingExIds.length > 0) {
     const extra = await db
-      .select({ id: exercise.id, trackType: exercise.trackType, loadMode: exercise.loadMode, deletedAt: exercise.deletedAt })
+      .select({
+        id: exercise.id,
+        name: exercise.name,
+        nameTh: exercise.nameTh,
+        trackType: exercise.trackType,
+        loadMode: exercise.loadMode,
+        isUnilateral: exercise.isUnilateral,
+        deletedAt: exercise.deletedAt,
+      })
       .from(exercise)
       .where(and(inArray(exercise.id, missingExIds), or(isNull(exercise.ownerUserId), eq(exercise.ownerUserId, userId))));
     for (const c of extra) {
-      curExBy.set(c.id, { trackType: c.trackType, loadMode: c.loadMode });
-      if (c.deletedAt !== null) deletedExIds.add(c.id);
+      const deleted = c.deletedAt !== null;
+      curExBy.set(c.id, {
+        name: c.name,
+        nameTh: c.nameTh,
+        trackType: c.trackType,
+        loadMode: c.loadMode,
+        isUnilateral: c.isUnilateral,
+        deleted,
+      });
+      if (deleted) deletedExIds.add(c.id);
     }
   }
 
@@ -252,6 +344,42 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
     updated_at: iso(r.updatedAt),
   }));
 
+  // R4: เทมเพลตพร้อมท่า (และ metadata ท่า/สถานะ Soft Delete)
+  const teByTemplate = new Map<string, WireTemplateExercise[]>();
+  for (const r of teRows) {
+    const meta = curExBy.get(r.exerciseId);
+    pushToMap(teByTemplate, r.templateId, {
+      id: r.id,
+      template_id: r.templateId,
+      exercise_id: r.exerciseId,
+      position: r.position,
+      set_count: r.setCount,
+      exercise_name: meta?.name ?? "",
+      exercise_name_th: meta?.nameTh ?? null,
+      track_type: meta?.trackType ?? "weight_reps",
+      load_mode: meta?.loadMode ?? "external",
+      is_unilateral: meta?.isUnilateral ?? false,
+      exercise_deleted: meta?.deleted ?? false,
+      created_at: iso(r.createdAt),
+      updated_at: iso(r.updatedAt),
+      client_updated_at: iso(r.clientUpdatedAt),
+    });
+  }
+  const templates: WireTemplate[] = templateRows.map((t) => ({
+    id: t.id,
+    name: t.name,
+    last_used_at: t.lastUsedAt ? iso(t.lastUsedAt) : null,
+    created_at: iso(t.createdAt),
+    updated_at: iso(t.updatedAt),
+    client_updated_at: iso(t.clientUpdatedAt),
+    exercises: teByTemplate.get(t.id) ?? [],
+  }));
+
+  // R4: บันทึกร่างกาย 60 วันล่าสุด (หรือล่าสุด 1 แถวเมื่อว่าง) พร้อมสัดส่วน
+  const measByEntry = new Map<string, BodyMeasurementRow[]>();
+  for (const m of bodyMeasRows) pushToMap(measByEntry, m.bodyEntryId, m);
+  const recentBodyEntries = buildWireBodyEntries(bodyRows, measByEntry);
+
   return {
     profile: wireProfile,
     places,
@@ -260,6 +388,8 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
     recent_sessions: buildWireSessions(recentRows, seBySession, setsBySe, placeNames, deletedPlaceIds, deletedExIds),
     exercise_summaries: exerciseSummaries,
     exercise_prefs: exercisePrefs,
+    templates,
+    recent_body_entries: recentBodyEntries,
     catalog_version: catalogVersion,
     server_time: iso(now),
   };

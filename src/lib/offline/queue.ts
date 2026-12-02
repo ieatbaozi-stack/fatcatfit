@@ -33,7 +33,7 @@ const sameRow = (op: OutboxOp, entity: OutboxEntity, id: string) => op.entity ==
 /** ยังไม่เคยออกจากเครื่องเลย — ปลอดภัยที่จะทิ้ง */
 const neverSent = (op: OutboxOp) => op.state === "pending" && op.attempts === 0;
 
-/** op ที่ค้างของลูกหลานแถว (session → session_exercise → set_record) อ่านความสัมพันธ์จาก data */
+/** op ที่ค้างของลูกหลานแถว (session → session_exercise → set_record, workout_template → template_exercise, body_entry → body_measurement) อ่านความสัมพันธ์จาก data */
 export function descendantOps(ops: OutboxOp[], entity: OutboxEntity, id: string): OutboxOp[] {
   const out: OutboxOp[] = [];
   if (entity === "workout_session") {
@@ -49,21 +49,29 @@ export function descendantOps(ops: OutboxOp[], entity: OutboxEntity, id: string)
     }
   } else if (entity === "session_exercise") {
     for (const op of ops) if (op.entity === "set_record" && op.data?.session_exercise_id === id) out.push(op);
+  } else if (entity === "workout_template") {
+    for (const op of ops) if (op.entity === "template_exercise" && op.data?.template_id === id) out.push(op);
+  } else if (entity === "body_entry") {
+    for (const op of ops) if (op.entity === "body_measurement" && op.data?.body_entry_id === id) out.push(op);
   }
   return out;
 }
 
-/** แถวใหม่ (exercise/place) ที่ยังไม่ขึ้นเซิร์ฟเวอร์ถูกอ้างถึงโดย op ลูกในคิว (CR5 Soft Delete ต้องส่ง upsert ก่อนแล้วค่อย delete เพื่อไม่ให้ลูกติด parent_missing) */
+/** แถวใหม่ (exercise/place/workout_template) ที่ยังไม่ขึ้นเซิร์ฟเวอร์ถูกอ้างถึงโดย op ลูกในคิว (CR5/R4 Soft Delete ต้องส่ง upsert ก่อนแล้วค่อย delete เพื่อไม่ให้ลูกติด parent_missing) */
 function hasPendingReference(ops: OutboxOp[], entity: OutboxEntity, id: string): boolean {
   if (entity === "exercise") {
     return ops.some(
       (op) =>
         (op.entity === "session_exercise" && op.action === "upsert" && op.data?.exercise_id === id) ||
+        (op.entity === "template_exercise" && op.action === "upsert" && op.data?.exercise_id === id) ||
         (op.entity === "user_exercise_pref" && op.action === "upsert" && op.data?.exercise_id === id) ||
         (op.entity === "exercise" && op.id !== id && op.action === "upsert" && op.data?.parent_exercise_id === id),
     );
   }
   if (entity === "place") return ops.some((op) => op.entity === "workout_session" && op.action === "upsert" && op.data?.place_id === id);
+  if (entity === "workout_template") {
+    return ops.some((op) => op.entity === "workout_session" && op.action === "upsert" && op.data?.template_id === id);
+  }
   return false;
 }
 

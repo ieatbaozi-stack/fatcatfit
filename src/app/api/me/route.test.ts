@@ -7,6 +7,7 @@ import * as schema from "@/db/schema";
 import { bodyEntry, consentRecord, place, profile, session, user, verification } from "@/db/schema";
 import { inviteCookie, makeAuth, newInvite, otpSignIn, setCookies, TEST_SECRET } from "@/lib/auth/testing";
 import { otpEmailKeys, otpVerificationIdentifiers } from "@/lib/auth/throttle";
+import { BODY_SITES } from "@/lib/data/shared/body";
 import { PRIVACY_NOTICE_VERSION } from "@/lib/data/shared/privacy";
 
 let t: TestDb;
@@ -151,8 +152,8 @@ describe("GET /api/me", () => {
     expect(rows.map((r) => r.noticeVersion).sort()).toEqual(["2000-01-01", PRIVACY_NOTICE_VERSION].sort());
   });
 
-  it("เวอร์ชันประกาศเป็นวันที่ 2026-11-29 (CR6 L1)", () => {
-    expect(PRIVACY_NOTICE_VERSION).toBe("2026-11-29");
+  it("เวอร์ชันประกาศเป็นวันที่ 2026-12-02 (R4 D9)", () => {
+    expect(PRIVACY_NOTICE_VERSION).toBe("2026-12-02");
   });
 });
 
@@ -588,6 +589,166 @@ describe("DELETE /api/me", () => {
     }
     // ท่าคลังกลางยังคงอยู่ครบ
     expect(await t.db.select().from(schema.exercise).where(eq(schema.exercise.id, catId))).toHaveLength(1);
+  });
+
+  it("R4: ลบบัญชีที่มี workout_template, template_exercise (ท่าคลัง + ท่า custom ที่ soft delete), session.template_id, body_entry (fat/muscle), body_measurement 6 จุด → 0 แถวทุกตาราง · ของคนอื่นและท่าคลังอยู่ครบ", async () => {
+    const c = await signUp("r4-cascade@example.com");
+    const keep = await signUp("r4-keep@example.com");
+    await consent(c);
+    await consent(keep);
+    const ob = goodOnboarding();
+    const obKeep = goodOnboarding();
+    await onboardingPost(req("POST", "/api/onboarding", c, ob));
+    await onboardingPost(req("POST", "/api/onboarding", keep, obKeep));
+
+    const [u] = await t.db.select().from(user).where(eq(user.email, "r4-cascade@example.com"));
+    const [k] = await t.db.select().from(user).where(eq(user.email, "r4-keep@example.com"));
+    const now = new Date();
+    const catId = "22222222-2222-5222-8222-222222222222";
+    const softExId = uuid();
+    const tplId = uuid();
+    const keepTplId = uuid();
+    const entryId = uuid();
+    const keepEntryId = uuid();
+
+    await t.db
+      .insert(schema.exercise)
+      .values({
+        id: catId,
+        ownerUserId: null,
+        name: "R4 Catalog Row",
+        nameTh: "ท่าคลัง R4",
+        trackType: "weight_reps",
+        loadMode: "external",
+        isUnilateral: false,
+        category: "back",
+        sourceDataset: "fatcatfit",
+        sourceRef: "r4-cat-row",
+        license: "original",
+        attribution: "Fat Cat Fit",
+        createdAt: now,
+        updatedAt: now,
+        clientUpdatedAt: now,
+      })
+      .onConflictDoNothing();
+
+    await t.db.insert(schema.exercise).values({
+      id: softExId,
+      ownerUserId: u.id,
+      name: "R4 Soft Custom",
+      trackType: "weight_reps",
+      loadMode: "external",
+      isUnilateral: false,
+      category: "chest",
+      deletedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      clientUpdatedAt: now,
+    });
+
+    await t.db.insert(schema.workoutTemplate).values([
+      { id: tplId, userId: u.id, name: "U Push", lastUsedAt: now, createdAt: now, updatedAt: now, clientUpdatedAt: now },
+      { id: keepTplId, userId: k.id, name: "Keep Push", lastUsedAt: now, createdAt: now, updatedAt: now, clientUpdatedAt: now },
+    ]);
+
+    await t.db.insert(schema.templateExercise).values([
+      { id: uuid(), userId: u.id, templateId: tplId, exerciseId: catId, position: 0, setCount: 3, createdAt: now, updatedAt: now, clientUpdatedAt: now },
+      { id: uuid(), userId: u.id, templateId: tplId, exerciseId: softExId, position: 1, setCount: 4, createdAt: now, updatedAt: now, clientUpdatedAt: now },
+      { id: uuid(), userId: k.id, templateId: keepTplId, exerciseId: catId, position: 0, setCount: 3, createdAt: now, updatedAt: now, clientUpdatedAt: now },
+    ]);
+
+    await t.db.insert(schema.workoutSession).values({
+      id: uuid(),
+      userId: u.id,
+      placeId: ob.place.id,
+      templateId: tplId,
+      startedAt: now,
+      endedAt: now,
+      localDate: "2026-12-02",
+      timeZone: "Asia/Bangkok",
+      createdAt: now,
+      updatedAt: now,
+      clientUpdatedAt: now,
+    });
+
+    await t.db.insert(schema.bodyEntry).values([
+      {
+        id: entryId,
+        userId: u.id,
+        measuredAt: now,
+        localDate: "2026-12-02",
+        weightKg: 72,
+        weightInput: 72,
+        weightUnit: "kg",
+        bodyFatPct: 18.5,
+        muscleKg: 32,
+        muscleInput: 32,
+        createdAt: now,
+        updatedAt: now,
+        clientUpdatedAt: now,
+      },
+      {
+        id: keepEntryId,
+        userId: k.id,
+        measuredAt: now,
+        localDate: "2026-12-02",
+        weightKg: 65,
+        weightInput: 65,
+        weightUnit: "kg",
+        bodyFatPct: 20,
+        muscleKg: 28,
+        muscleInput: 28,
+        createdAt: now,
+        updatedAt: now,
+        clientUpdatedAt: now,
+      },
+    ]);
+
+    await t.db.insert(schema.bodyMeasurement).values([
+      ...BODY_SITES.map((site) => ({
+        id: uuid(),
+        userId: u.id,
+        bodyEntryId: entryId,
+        site,
+        valueM: 0.8,
+        valueInput: 80,
+        valueUnit: "cm",
+        createdAt: now,
+        updatedAt: now,
+        clientUpdatedAt: now,
+      })),
+      {
+        id: uuid(),
+        userId: k.id,
+        bodyEntryId: keepEntryId,
+        site: "waist",
+        valueM: 0.75,
+        valueInput: 75,
+        valueUnit: "cm",
+        createdAt: now,
+        updatedAt: now,
+        clientUpdatedAt: now,
+      },
+    ]);
+
+    const delRes = await meDelete(req("DELETE", "/api/me", c));
+    expect(delRes.status).toBe(200);
+
+    const tables = Object.values(schema).filter((x) => is(x, PgTable)) as unknown as PgTable[];
+    for (const table of tables) {
+      const cfg = getTableConfig(table);
+      const col = cfg.columns.find((cl) => cl.name === "user_id" || cl.name === "owner_user_id");
+      if (!col) continue;
+      const [{ n }] = await t.db.select({ n: sql<number>`count(*)::int` }).from(table as unknown as typeof user).where(eq(col as unknown as typeof user.id, u.id));
+      expect(n, cfg.name).toBe(0);
+    }
+
+    // ท่าคลังกลางและข้อมูล R4 ของผู้ใช้ k ยังอยู่ครบ
+    expect(await t.db.select().from(schema.exercise).where(eq(schema.exercise.id, catId))).toHaveLength(1);
+    expect(await t.db.select().from(schema.workoutTemplate).where(eq(schema.workoutTemplate.userId, k.id))).toHaveLength(1);
+    expect(await t.db.select().from(schema.templateExercise).where(eq(schema.templateExercise.userId, k.id))).toHaveLength(1);
+    expect(await t.db.select().from(schema.bodyEntry).where(eq(schema.bodyEntry.userId, k.id))).toHaveLength(2); // onboarding + keepEntryId
+    expect(await t.db.select().from(schema.bodyMeasurement).where(eq(schema.bodyMeasurement.userId, k.id))).toHaveLength(1);
   });
 
   it("ไม่ใช้ LIKE: อีเมลที่มี _ ไม่ลบแถวของอีเมลอื่นที่ตรง wildcard", async () => {

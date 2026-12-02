@@ -39,6 +39,19 @@ describe("groupRejected (UX 13.2)", () => {
     expect(explainRejected(it1, () => undefined)).toBe("invalid");
     expect(explainRejected(item({ code: "limit_reached", display: it1.display }), () => ({ track_type: "duration", load_mode: "external" }))).toBe("limit_reached");
   });
+
+  it("R4: รวม parent_missing ของ template_exercise ใต้ workout_template และ body_measurement ใต้ body_entry", () => {
+    const items = [
+      item({ id: "t1", entity: "workout_template", code: "limit_reached", rejected_at: 10 }),
+      item({ id: "te1", entity: "template_exercise", code: "parent_missing", data: { template_id: "t1" }, rejected_at: 10 }),
+      item({ id: "b1", entity: "body_entry", code: "invalid", rejected_at: 8 }),
+      item({ id: "bm1", entity: "body_measurement", code: "parent_missing", data: { body_entry_id: "b1" }, rejected_at: 8 }),
+    ];
+    const g = groupRejected(items);
+    expect(g.map((x) => x.item.id)).toEqual(["t1", "b1"]);
+    expect(g[0].children.map((c) => c.id)).toEqual(["te1"]);
+    expect(g[1].children.map((c) => c.id)).toEqual(["bm1"]);
+  });
 });
 
 describe("overlay: snapshot ทับด้วยคิว", () => {

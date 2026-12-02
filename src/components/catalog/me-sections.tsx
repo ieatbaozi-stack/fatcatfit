@@ -33,9 +33,10 @@ function NavRow({ href, children, trailing }: { href: string; children: ReactNod
   );
 }
 
-/** Training section on the Me tab (UX 12.2 & 20.3 · Studio Minimal): Exercises · Places · Units · Rest timer */
+/** Training section on the Me tab (UX 12.2, 20.3 & 21.4 · Studio Minimal): Exercises · Places · Templates · Units · Rest timer */
 export function TrainingSection() {
   const t = useTranslations("me");
+  const tTemplates = useTranslations("templates");
   const online = useOnline();
   const view = useLocalView();
   const { bootstrap } = useCatalogStore({ catalog: false, bootstrap: true }, online);
@@ -43,6 +44,7 @@ export function TrainingSection() {
   const profile = view.profile ?? bootstrap.data?.profile ?? null;
   const unitSummary = profile ? (profile.weight_unit === "lb" ? t("units.imperialSummary") : t("units.metricSummary")) : null;
   const restSummary = profile ? (profile.rest_seconds === 0 ? t("rest.off") : formatClock(profile.rest_seconds)) : null;
+  const templatesReady = view.ready && (view.snapshot !== null || bootstrap.data !== null || view.templates.length > 0);
   return (
     <section aria-labelledby="training-heading" className="flex flex-col gap-1">
       <h2 id="training-heading" className="text-section">
@@ -52,6 +54,12 @@ export function TrainingSection() {
         <NavRow href="/me/exercises">{t("exercises")}</NavRow>
         <NavRow href="/me/places" trailing={places ? <span className="num text-ink-3">{t("placesCount", { count: activeCount(places) })}</span> : null}>
           {t("places")}
+        </NavRow>
+        <NavRow
+          href="/me/templates"
+          trailing={templatesReady ? <span className="num text-ink-3">{tTemplates("count", { count: view.templates.length })}</span> : null}
+        >
+          {tTemplates("title")}
         </NavRow>
         <NavRow href="/me/units" trailing={unitSummary ? <span className="num text-ink-3">{unitSummary}</span> : null}>
           {t("units.label")}

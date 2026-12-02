@@ -1,6 +1,7 @@
 // แถวของแผ่น "ส่งไม่ผ่าน" + ข้อความคัดลอก (UX 13.2) — ฟังก์ชันบริสุทธิ์ · ข้อความมาจาก messages ผ่านตัวแปลที่ผู้เรียกส่งมา
 // ห้ามใส่ในข้อความคัดลอก: อีเมล ชื่อผู้ใช้ user id และ id ของแถว
 
+import { BODY_SITES } from "@/lib/data/shared/body";
 import { isLoadMode, isTrackType } from "@/lib/data/shared/exercise-meta";
 import type { RejectedGroup, RejectedReason } from "@/lib/offline/rejected";
 import { EMPTY_SET_VALUES, type SetValues } from "@/lib/offline/session";
@@ -129,6 +130,32 @@ export function describeRejected(g: RejectedGroup, t: Translate, locale: string)
       title = "";
       detail = t("sync.action.update");
       break;
+    case "workout_template":
+      // Do not copy user-authored template names or UUIDs into clipboard text.
+      kind = t("sync.entity.template");
+      title = "";
+      detail = t(intentKey(g));
+      break;
+    case "template_exercise":
+      kind = t("sync.entity.templateExercise");
+      title = locale === "th" && d.exercise_name_th ? d.exercise_name_th : (d.exercise_name ?? "");
+      detail = t(intentKey(g));
+      break;
+    case "body_entry":
+      // Do not copy weight/fat/muscle numbers or UUIDs into clipboard text.
+      kind = t("sync.entity.bodyEntry");
+      title = d.body_date ?? strOf(data?.local_date) ?? "";
+      detail = t(intentKey(g));
+      break;
+    case "body_measurement": {
+      // Do not copy measurement values or UUIDs into clipboard text.
+      kind = t("sync.entity.bodyMeasurement");
+      const rawSite = d.body_site ?? strOf(data?.site);
+      const siteLabel = rawSite && (BODY_SITES as readonly string[]).includes(rawSite) ? t(`sync.bodySite.${rawSite}`) : "";
+      title = [siteLabel, d.body_date].filter(Boolean).join(" · ");
+      detail = t(intentKey(g));
+      break;
+    }
   }
   const when = formatWhen(it.client_updated_at, locale);
   return { kind, title, value: detail, detail: [detail, when].filter(Boolean).join(" · "), reason: t(reasonKey(g.reason)), code: it.code, at: when, childCount: g.children.length };

@@ -3,8 +3,20 @@
 
 import type { PushRejectCode } from "@/lib/data/shared/sync";
 
-/** entity ที่ส่งผ่านคิวได้ (R3a + CR6 `user_exercise_pref` + R3b `profile` — ตรงกับ `PUSH_ENTITIES`) */
-export const OUTBOX_ENTITIES = ["place", "exercise", "profile", "workout_session", "session_exercise", "set_record", "user_exercise_pref"] as const;
+/** entity ที่ส่งผ่านคิวได้ (R3a + CR6 `user_exercise_pref` + R3b `profile` + R4 `workout_template`/`template_exercise`/`body_entry`/`body_measurement` — ตรงกับ `PUSH_ENTITIES`) */
+export const OUTBOX_ENTITIES = [
+  "place",
+  "exercise",
+  "profile",
+  "workout_session",
+  "session_exercise",
+  "set_record",
+  "user_exercise_pref",
+  "workout_template",
+  "template_exercise",
+  "body_entry",
+  "body_measurement",
+] as const;
 export type OutboxEntity = (typeof OUTBOX_ENTITIES)[number];
 export type OutboxAction = "upsert" | "delete";
 
@@ -50,8 +62,14 @@ export type OpDisplay = {
   exercise_id?: string;
   /** ชื่อสถานที่ (workout_session) */
   place_name?: string;
-  /** การกระทำที่ผู้ใช้ทำ (place/exercise): create / edit / archive / unarchive / select */
+  /** การกระทำที่ผู้ใช้ทำ (place/exercise/template/body): create / edit / archive / unarchive / select / delete */
   intent?: string;
+  /** ชื่อเทมเพลต (workout_template / template_exercise) */
+  template_name?: string;
+  /** วันที่ท้องถิ่น YYYY-MM-DD (body_entry / body_measurement — ไม่เก็บตัวเลขสุขภาพหรือ PII) */
+  body_date?: string;
+  /** ตำแหน่งสัดส่วน (body_measurement: waist / chest / hip / arm / thigh / neck) */
+  body_site?: string;
 };
 
 /** รายการที่ยังไม่มี seq (ก่อนเขียนลง store) */

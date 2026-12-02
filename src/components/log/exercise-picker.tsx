@@ -33,6 +33,8 @@ type Props = {
   swapFor?: SimilarExercise | null;
   /** ชื่อท่าที่กำลังจะสลับ (แสดงใต้หัวหน้า) */
   swapForLabel?: string | null;
+  /** ซ่อนนาฬิกาเซสชัน (ใช้เมื่อเรียกจากหน้าแก้เทมเพลต · UX 21.4) */
+  hideClock?: boolean;
   onPick: (ex: PickedExercise, alreadyIn: boolean, created?: boolean) => void;
   onSwap?: (ex: PickedExercise) => void;
   onClose: () => void;
@@ -40,7 +42,7 @@ type Props = {
 
 const ROW = "flex min-h-14 w-full cursor-pointer items-center gap-3 border-b border-line py-2 text-left no-underline";
 
-export function ExercisePicker({ inSession, swapFor = null, swapForLabel = null, onPick, onSwap, onClose }: Props) {
+export function ExercisePicker({ inSession, swapFor = null, swapForLabel = null, hideClock = false, onPick, onSwap, onClose }: Props) {
   const t = useTranslations();
   const locale = useLocale() as Locale;
   const online = useOnline();
@@ -150,7 +152,7 @@ export function ExercisePicker({ inSession, swapFor = null, swapForLabel = null,
             {isSwap && swapForLabel ? <p className="truncate text-caption text-ink-3">{swapForLabel}</p> : null}
           </div>
           {/* P4: เวลาเซสชันที่เดินอยู่ ชิดขวาของหัว */}
-          {view.activeSession ? <SessionClock draft={view.activeSession} size="picker" className="flex-none" /> : null}
+          {!hideClock && view.activeSession ? <SessionClock draft={view.activeSession} size="picker" className="flex-none" /> : null}
         </header>
 
         <SearchField
