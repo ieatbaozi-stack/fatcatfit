@@ -299,4 +299,24 @@ describe("BodyFormScreen (/progress/body)", () => {
     expect(m.deleteBodyEntry).toHaveBeenCalledWith("be1");
     expect(m.replace).toHaveBeenCalledWith("/progress");
   });
+
+  it("keeps Save disabled and shows alert when invalid detail field is collapsed", () => {
+    window.history.replaceState({}, "", "/progress/body");
+    m.view = baseView({ recentBodyEntries: [sampleEntry({ weight_input: 72.5, weight_kg: 72.5 })] });
+
+    renderWithIntl(<BodyFormScreen />);
+    const toggle = screen.getByRole("button", { name: "เพิ่มรายละเอียด" });
+    fireEvent.click(toggle);
+
+    const fatCell = screen.getByRole("textbox", { name: /ไขมัน/ });
+    fireEvent.click(fatCell);
+    const pad = document.querySelector("[data-num-pad]") as HTMLElement;
+    for (const d of ["9", "9"]) fireEvent.click(within(pad).getByRole("button", { name: d }));
+    fireEvent.click(within(pad).getByRole("button", { name: "ซ่อนแป้นตัวเลข" }));
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("alert").textContent).toContain("ไขมัน (%)");
+    expect((screen.getByRole("button", { name: "บันทึก" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
+import { PRIVACY_NOTICE_VERSION } from "../../src/lib/data/shared/privacy";
 import { expect, test } from "./fixtures";
 import { expectNoHorizontalOverflow, msg, presetTheme, setLocale, TOKENS, waitForAuthReady, waitForCachedPages, waitForServiceWorker } from "./helpers";
 import { applySession, signUp, sql, userIdOf, type TestUser } from "./support/auth";
@@ -976,7 +977,7 @@ test.describe("CR6 รอบแก้: H1 ข้าม bootstrap · ชื่อ
     await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
     await waitForAuthReady(page);
     const rows = await sql<{ notice_version: string }>("select notice_version from consent_record where user_id=$1 order by accepted_at", [id]);
-    expect(rows.map((r) => r.notice_version)).toEqual(["2026-11-20", "2026-11-29"]);
+    expect(rows.map((r) => r.notice_version)).toEqual(["2026-11-20", PRIVACY_NOTICE_VERSION]);
     expect((await serverSets(id)).length, "ข้อมูลเดิมอยู่").toBe(1);
     await page.reload();
     await expect(page).toHaveURL(/\/$/);

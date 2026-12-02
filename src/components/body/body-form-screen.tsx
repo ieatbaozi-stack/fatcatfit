@@ -29,6 +29,7 @@ import { formatFullLocalDate, todayLocalDate } from "@/lib/i18n/date";
 import { deleteBodyEntry, saveBodyEntry } from "@/lib/offline/client";
 import { useOnline } from "@/pwa/use-online";
 import {
+  ALL_BODY_FIELDS,
   BODY_STEP,
   bodyFieldRule,
   bodyPadPress,
@@ -280,12 +281,22 @@ function BodyFormBody({
 
   const fieldErrors = useMemo(() => {
     const map = new Map<BodyFieldId, BodyFieldError>();
-    for (const f of visibleFields) {
+    for (const f of ALL_BODY_FIELDS) {
       const err = validateBodyField(f, getFieldValue(liveValues, f), units);
       if (err) map.set(f, err);
     }
     return map;
-  }, [visibleFields, liveValues, units]);
+  }, [liveValues, units]);
+
+  const hiddenDetailError = (() => {
+    if (detailsOpen) return null;
+    for (const f of ALL_BODY_FIELDS) {
+      if (f === "weight") continue;
+      const err = fieldErrors.get(f);
+      if (err) return { field: f, err };
+    }
+    return null;
+  })();
 
   const dateInvalid = !isBodyDateValid(liveValues.local_date);
   const canSave = fieldErrors.size === 0 && !dateInvalid;
@@ -537,6 +548,11 @@ function BodyFormBody({
             {renderCell("muscle")}
             {BODY_SITES.map((site) => renderCell(site))}
           </div>
+        ) : hiddenDetailError ? (
+          <p role="alert" className="flex items-center gap-1 text-caption text-warn">
+            <Icon name="warn" size={14} strokeWidth={2.2} />
+            {fieldLabel(hiddenDetailError.field)}: {errorMessage(hiddenDetailError.err)}
+          </p>
         ) : null}
       </section>
 

@@ -154,7 +154,7 @@ export function HomeTemplates() {
           </h2>
           <Link
             href="/me/templates"
-            className="inline-flex min-h-11 items-center gap-0.5 px-1 text-body font-medium text-ink-2 no-underline transition-opacity active:opacity-70"
+            className="inline-flex min-h-11 min-w-11 items-center justify-end gap-0.5 px-1 text-body font-medium text-ink-2 no-underline transition-opacity active:opacity-70"
           >
             <span>{tHome("allTemplates")}</span>
             <Chevron />
