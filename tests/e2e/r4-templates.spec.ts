@@ -335,7 +335,8 @@ test.describe("R4 Home: empty state -> Repeat Last & noTemplatesHint -> SummaryV
 
     // 5. Active Session Guard on Home & /me/templates (while "All" link stays navigable)
     await startSession(page, l);
-    await page.getByRole("link", { name: msg(l, "log.backHome") }).click();
+    await page.getByRole("button", { name: msg(l, "log.picker.close") }).click();
+    await page.getByRole("button", { name: msg(l, "log.minimize") }).click();
     await expect(page).toHaveURL(/\/$/);
 
     await expect(page.getByText(msg(l, "home.activeGuard"))).toBeVisible();
@@ -352,7 +353,7 @@ test.describe("R4 Home: empty state -> Repeat Last & noTemplatesHint -> SummaryV
     await page.getByRole("link", { name: msg(l, "home.allTemplates") }).click();
     await expect(page).toHaveURL(/\/me\/templates$/);
     await expect(page.getByText(msg(l, "home.activeGuard"))).toBeVisible();
-    await expect(page.locator("main ul li")).toHaveCount(4);
+    await expect(page.locator("main ul").first().locator("li")).toHaveCount(4);
     const startBtns = page.getByRole("button", { name: msg(l, "templates.start"), exact: true });
     await expect(startBtns).toHaveCount(4);
     await expect(startBtns.first()).toBeDisabled();
@@ -361,6 +362,7 @@ test.describe("R4 Home: empty state -> Repeat Last & noTemplatesHint -> SummaryV
     // Clean up active session
     await page.goto("/log");
     await waitAppReady(page);
+    await page.getByRole("button", { name: msg(l, "log.picker.close") }).click();
     await page.getByRole("button", { name: msg(l, "log.cancelWorkout") }).click();
     await confirmBox(page).getByRole("button", { name: msg(l, "log.discardConfirm") }).click();
     await expect(page).toHaveURL(/\/$/);
@@ -466,7 +468,7 @@ test.describe("R4 1-tap start (D1/D3/D4) & Post-Workout Routine Sync (D2)", () =
 
     await page.getByRole("button", { name: msg(l, "log.summary.syncUpdate") }).click();
     await expect(
-      page.getByRole("status").filter({ hasText: msg(l, "log.summary.syncUpdated").replace("{name}", "Push With Deleted") }),
+      page.getByRole("status").filter({ hasText: msg(l, "log.summary.syncUpdated").replace("{name}", "Push With Deleted") }).first(),
     ).toBeVisible();
     await page.getByRole("button", { name: msg(l, "log.summary.done") }).click();
     await expect(page).toHaveURL(/\/$/);
@@ -565,7 +567,7 @@ test.describe("R4 /me/templates & /me/templates/edit: NumPad, CLS=0, reorder, di
     await page.getByRole("button", { name: new RegExp(msg(l, "templates.addExercise")) }).click();
     await pickBySearch(page, "bench press", /Bench Press - Medium Grip|เบนช์เพรส กริปกลาง/);
     await page.getByRole("button", { name: new RegExp(msg(l, "templates.addExercise")) }).click();
-    await pickBySearch(page, "full squat", /Barbell Full Squat|บาร์เบล ฟูลสควอท/);
+    await pickBySearch(page, "full squat", /Squat \(Barbell Full\)|บาร์เบลฟูลสควอท/);
 
     // Default set_count = 3 (D4)
     await expect(tplPadCell(page, 0)).toContainText("3");
@@ -687,7 +689,7 @@ test.describe("R4 /me/templates & /me/templates/edit: NumPad, CLS=0, reorder, di
     await expect(page).toHaveURL(/\/me\/templates\/edit$/);
     await page.getByLabel(msg(l, "templates.nameLabel")).fill("Temp Offline");
     await page.getByRole("button", { name: new RegExp(msg(l, "templates.addExercise")) }).click();
-    await pickBySearch(page, "full squat", /Barbell Full Squat|บาร์เบล ฟูลสควอท/);
+    await pickBySearch(page, "full squat", /Squat \(Barbell Full\)|บาร์เบลฟูลสควอท/);
     await page.getByRole("button", { name: msg(l, "templates.save") }).click();
     await expect(page).toHaveURL(/\/me\/templates$/);
 

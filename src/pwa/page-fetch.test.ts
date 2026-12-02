@@ -177,6 +177,15 @@ describe("offlineFallback — / → /welcome → 503 (ADR 0006 เทสต์ 6
     expect(await res.text()).toBe("WELCOME");
   });
 
+  it("query URL ของหน้าที่ cache ไว้ (เช่น /progress/body?id=...) → ถอยไป path เดิมแบบไม่มี query", async () => {
+    const res = await offlineFallback(
+      matcher({ [u("/")]: "APP", [u("/progress/body")]: "BODY_FORM" }),
+      ORIGIN,
+      u("/progress/body?id=11111111-1111-4111-8111-111111111111"),
+    );
+    expect(await res.text()).toBe("BODY_FORM");
+  });
+
   it("ไม่มีอะไรเลย → 503 Offline no-store", async () => {
     const res = await offlineFallback(matcher({}), ORIGIN);
     expect(res.status).toBe(503);

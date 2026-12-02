@@ -410,7 +410,7 @@ function BodyFormBody({
     const val = getFieldValue(values, field);
     const displayText = typing ? (activePad.text ?? "") : formatNumber(val, rule.decimals);
     const err = fieldErrors.get(field);
-    const showErr = Boolean(err && (err.kind !== "required" || touched.has(field)));
+    const showErr = Boolean(err && !on && (err.kind !== "required" || touched.has(field)));
     const spoken = displayText !== "" ? displayText : tLog("pad.empty");
 
     return (

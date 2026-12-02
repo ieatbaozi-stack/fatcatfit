@@ -261,23 +261,26 @@ test.describe("R4 /progress & /progress/body: D5 tabs, NumPad, CLS=0, validation
     await page.waitForTimeout(200);
     expect(await readShifts(page), "open NumPad").toEqual([]);
 
-    // Stepper -/+ 0.5
+    // Stepper -/+ 0.5 and valid edit -> hide NumPad -> 0 layout shift
     await padKey(page, l, "plus", "0.5").click();
     await expect(bodyCell(page, "weight")).toContainText("70.5");
-
-    // Out-of-range weight (999) -> --warn alert & Save disabled
-    for (const d of ["9", "9", "9"]) await padKey(page, l, d).click();
+    await padKey(page, l, "7").click();
+    await padKey(page, l, "2").click();
+    await padKey(page, l, "dot").click();
+    await padKey(page, l, "5").click();
     await hidePad(page, l);
     await page.waitForTimeout(200);
     expect(await readShifts(page), "hide NumPad").toEqual([]);
 
+    // Out-of-range weight (999) -> --warn alert & Save disabled
+    await enterBodyValue(page, l, "weight", "999");
     const saveBtn = page.getByRole("button", { name: msg(l, "body.save"), exact: true });
-    await expect(page.locator('[role="alert"]')).toBeVisible();
+    await expect(page.locator('p[role="alert"]')).toBeVisible();
     await expect(saveBtn).toBeDisabled();
 
     // Fix weight -> 72.5
     await enterBodyValue(page, l, "weight", "72.5");
-    await expect(page.locator('[role="alert"]')).toHaveCount(0);
+    await expect(page.locator('p[role="alert"]')).toHaveCount(0);
     await expect(saveBtn).toBeEnabled();
 
     // Expand "เพิ่มรายละเอียด" -> fat, muscle, and all 6 BODY_SITES visible
@@ -294,7 +297,7 @@ test.describe("R4 /progress & /progress/body: D5 tabs, NumPad, CLS=0, validation
     await expect(saveBtn).toBeDisabled();
     await detailsToggle.click();
     await expect(detailsToggle).toHaveAttribute("aria-expanded", "false");
-    await expect(page.locator('[role="alert"]')).toBeVisible();
+    await expect(page.locator('p[role="alert"]')).toBeVisible();
     await expect(saveBtn).toBeDisabled();
 
     // Re-expand, fix body_fat_pct -> 18.5, step with Next through muscle -> waist -> ... -> neck with 0 CLS

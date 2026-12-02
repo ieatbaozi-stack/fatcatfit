@@ -117,9 +117,9 @@ const localeAwarePages: SerwistPlugin = {
  * → "/" (ล็อกอินอยู่) → "/welcome" (ไม่ล็อกอิน/เพิ่งออกจากระบบ) → 503 Offline
  */
 const shellFallback: SerwistPlugin = {
-  handlerDidError: async () => {
+  handlerDidError: async ({ request }) => {
     const cache = await caches.open(CACHE_NAMES.pages);
-    return offlineFallback((url) => cache.match(url), ORIGIN);
+    return offlineFallback((url) => cache.match(url), ORIGIN, request.url);
   },
 };
 
