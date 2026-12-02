@@ -1,6 +1,6 @@
 # R4_CONTRACT.md — เทมเพลตการฝึก + บันทึกร่างกาย (`v0.10.0`)
 
-> ร่าง 1 · 2026-12-02 · ผู้เขียน: Lead (ร่วมกับ `architect` และ `ux-brand`) · สถานะ: **boss อนุมัติ 2026-12-02 (D1–D9) · ตรวจโค้ด + unit + Security PASS + QA static/spec PASS → รอ Lead (Claude Code) รัน E2E + `db:migrate` dev และเปิด PR (`v0.10.0` บน `ag/r4-contract`)**
+> ร่าง 1 · 2026-12-02 · ผู้เขียน: Lead (ร่วมกับ `architect` และ `ux-brand`) · สถานะ: **boss อนุมัติ 2026-12-02 (D1–D9) · ตรวจครบทุกบทบาท + Security PASS + QA E2E PASS (`676 passed, 150 skipped, 0 failed`) + `db:migrate` ฐาน dev (`0008`) ผ่าน → รอ merge (`v0.10.0` บน `ag/r4-contract`)**
 > ต่อจาก [R3B_1_HISTORY_NUMPAD_CONTRACT.md](R3B_1_HISTORY_NUMPAD_CONTRACT.md) (`v0.9.1` · PR #35 merged `987e838`)
 > เอกสารอ้างอิง: [PRD.md](docs/prd/PRD.md) (E4) · [DESIGN.md](docs/design/DESIGN.md) · [UX.md](docs/design/UX.md) ข้อ 21 · [ARCHITECTURE.md](docs/design/ARCHITECTURE.md) · [ADR 0003](docs/adr/0003-data-model.md) ข้อ 3.4 · [ADR 0004](docs/adr/0004-offline-sync.md)
 
@@ -94,7 +94,7 @@
 2. **`platform`** ทำ schema + migration `0008` + shared validation + API (`/api/sync/push`, `/api/bootstrap`, `/api/body-entries`) + unit/integration tests ✅ (`3ea8fbd`)
 3. **`pwa-offline` (`28c56d4`) ∥ `frontend` (`4de9517`)** (+ Lead fix `8b0f683`) ✅
 4. **`qa-test` (`8b51cda`, static/spec PASS) ∥ `security-privacy` (PASS, `PRIVACY_NOTICE_VERSION = "2026-12-02"`)** ✅
-5. **`ops-release` (`v0.10.0` · `dff668d`) + `secretary` (full doc audit)** → **รอ Lead (Claude Code) รันเกตเต็ม + `npx playwright test` + `npm run db:migrate` บน dev DB ก่อนทดสอบ Preview → เปิด PR ให้ boss ทดสอบและ merge** *(ขั้นตอนปัจจุบัน)*
+5. **`ops-release` (`v0.10.0` · `dff668d`) + `secretary` (full doc audit) + Lead final gate:** แก้ SW `?id=` fallback + `EmptyState`/`Chip` (`4b331b7`, `27364fe`) → รันเกตเต็มครบ (lint/typecheck/unit 1,603/build/drizzle/catalog + E2E `676 passed, 150 skipped, 0 failed` + `db:migrate` dev `0008`) → เปิด PR `ag/r4-contract` ให้ boss ทดสอบ Preview และกด merge ✅ *(ขั้นตอนปัจจุบัน — รอ merge)*
 
 ---
 
@@ -116,10 +116,10 @@
 - **ความเสี่ยง 1 (Migration `0008`):** เพิ่ม `CHECK` น้ำหนักใน `body_entry` ต้องมั่นใจว่าข้อมูลจริงใน production จาก `onboarding` (`20–500 kg` / เทียบเท่า `lb`) ผ่านทุกแถว — `20–500 kg` / `44–1,103 lb` ครอบคลุมค่าที่ `validateOnboarding` เคยรับทั้งหมด (`20 / 0.45359237 = 44.09 lb`)
 - **ความเสี่ยง 2 (PDPA — D9):** `body_fat_pct`, `muscle`, และสัดส่วนเป็นข้อมูลสุขภาพอ่อนไหวเพิ่มเติมจากน้ำหนัก/ส่วนสูงในแบบสอบถาม — ควรให้ `security-privacy` ยืนยันว่าต้องขอความยินยอมใหม่ 1 ครั้งหรือไม่ (เช่นเดียวกับ CR6)
 - **ความเสี่ยง 3 (Production Deploy):** รอบนี้มี migration `0008` ใหม่ — ก่อน boss กด merge PR ต้องตรวจว่า `MIGRATE_ON_DEPLOY=1` ยังตั้งอยู่บน Vercel Production ตาม [OPERATIONS.md](docs/OPERATIONS.md) ข้อ 2.3 (และ Lead ต้องรัน `npm run db:migrate` บนฐาน `dev` ก่อนส่งลิงก์ Preview)
-- **สถานะการอนุมัติ & ส่งต่อ:** boss อนุมัติ D1–D9 แล้ว 2026-12-02 · `security-privacy` ตรวจผ่านและปรับ `PRIVACY_NOTICE_VERSION = "2026-12-02"` · `qa-test` เขียน `tests/e2e/r4-templates.spec.ts` + `tests/e2e/r4-body.spec.ts` แล้ว (compiles ผ่าน `--list`) · รอ Lead (Claude Code) รัน E2E จริง + `npm run db:migrate` บน dev และเปิด PR `v0.10.0` บน branch `ag/r4-contract`
+- **สถานะการอนุมัติ & ส่งต่อ:** boss อนุมัติ D1–D9 แล้ว 2026-12-02 · `security-privacy` ตรวจผ่านและปรับ `PRIVACY_NOTICE_VERSION = "2026-12-02"` · Lead (Antigravity ใน worktree `ag/r4-contract` ตามคำสั่ง boss) รันเกตเต็ม + E2E (`676 passed, 150 skipped, 0 failed`) + `npm run db:migrate` บน dev (`0008`) ผ่านแล้ว → เปิด PR `v0.10.0` รอ boss ทดสอบ Preview และกด merge
 
 ---
 
 ## 9. สถานะ
 
-draft → boss อนุมัติ 2026-12-02 (D1–D9) → ทำครบ → **ตรวจโค้ด + unit + Security PASS + QA static/spec PASS → รอ Lead (Claude Code) รัน E2E + `db:migrate` dev และเปิด PR (`v0.10.0` บน `ag/r4-contract`)** → รอ merge → ปิด
+draft → boss อนุมัติ 2026-12-02 (D1–D9) → ทำครบ → ตรวจ (Security PASS · unit 1,603 · E2E `676 passed, 150 skipped, 0 failed` · `db:migrate` dev `0008`) → **รอ merge (`v0.10.0` บน `ag/r4-contract`)** → ปิด
