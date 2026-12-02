@@ -535,6 +535,11 @@ function installTriggers(c: Ctx) {
 
 /** ปิดฐานและหยุดส่ง (ไม่ลบข้อมูล) — ก่อน resetDeviceAfterSignOut เพื่อไม่ให้ฐานที่เปิดอยู่ขวางการลบ */
 export function closeOffline(): void {
+  try {
+    if (typeof sessionStorage !== "undefined") sessionStorage.removeItem("fcf:body-edit");
+  } catch {
+    // ignore storage errors
+  }
   // ยกเลิกการเปิดฐานที่ยังค้างอยู่ (ctx ยัง null) ด้วย — เมื่อ openStore ตอบช้าภายหลังจะปิด store ทิ้งทันที
   openGen += 1;
   opening = null;

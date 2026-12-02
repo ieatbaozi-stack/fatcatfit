@@ -379,4 +379,18 @@ describe("เปลี่ยนสถานที่ · จบ · สรุป",
     await applySessionChange(finishSession(draft(), Date.now()));
     expect(opsOf("workout_session")[0].data).toMatchObject({ local_date: "2026-11-24", time_zone: "Asia/Bangkok", ended_at: new Date(start + 50 * 60_000).toISOString() });
   });
+
+  it("changePlace preserves template_id on queued workout_session upsert", async () => {
+    closeTestOffline();
+    await openTestOffline({ snapshot: { places: [] } });
+    const tplId = "99999999-9999-4999-8999-999999999999";
+    await applySessionChange({
+      draft: newSessionDraft({ id: "22222222-2222-4222-8222-222222222223", placeId: PLACE.id, placeName: "Gym", now: T0, templateId: tplId }),
+      writes: [],
+    });
+    await addEx(BENCH, "Bench press", "weight_reps");
+    await tickSet(ex().id, ex().sets[0].id, ctx);
+    await mutateSession((d, now) => changePlace(d, { id: "88888888-8888-4888-8888-888888888888", name: "Gym 2" }, now));
+    expect(opsOf("workout_session")[0].data).toMatchObject({ place_id: "88888888-8888-4888-8888-888888888888", template_id: tplId });
+  });
 });

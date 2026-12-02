@@ -317,6 +317,7 @@ function BodyFormBody({
       setConfirmUnsaved(true);
       return;
     }
+    clearCachedBodyEntry();
     router.push("/progress");
   }
 
@@ -592,6 +593,7 @@ function BodyFormBody({
           onCancel={() => setConfirmUnsaved(false)}
           onOk={() => {
             setConfirmUnsaved(false);
+            clearCachedBodyEntry();
             router.push("/progress");
           }}
         />

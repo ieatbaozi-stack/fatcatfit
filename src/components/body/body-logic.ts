@@ -207,19 +207,22 @@ export function isBodyFormDirty(base: BodyFormValues, cur: BodyFormValues): bool
 
 const OLDER_CACHE_KEY = "fcf:body-edit";
 let memoryCachedEntry: WireBodyEntry | null = null;
+let usedMemoryFallback = false;
 
 /** Cache an older >60d entry in sessionStorage so /progress/body?id=<uuid> can edit it offline/without SSR fetch. */
 export function cacheOlderBodyEntry(entry: WireBodyEntry): void {
-  memoryCachedEntry = entry;
   try {
     sessionStorage.setItem(OLDER_CACHE_KEY, JSON.stringify(entry));
+    memoryCachedEntry = null;
+    usedMemoryFallback = false;
   } catch {
-    // fallback in memory
+    memoryCachedEntry = entry;
+    usedMemoryFallback = true;
   }
 }
 
 export function readCachedBodyEntry(id: string): WireBodyEntry | null {
-  if (memoryCachedEntry?.id === id) return memoryCachedEntry;
+  if (usedMemoryFallback && memoryCachedEntry?.id === id) return memoryCachedEntry;
   try {
     const raw = sessionStorage.getItem(OLDER_CACHE_KEY);
     if (!raw) return null;
@@ -235,6 +238,7 @@ export function readCachedBodyEntry(id: string): WireBodyEntry | null {
 
 export function clearCachedBodyEntry(): void {
   memoryCachedEntry = null;
+  usedMemoryFallback = false;
   try {
     sessionStorage.removeItem(OLDER_CACHE_KEY);
   } catch {
