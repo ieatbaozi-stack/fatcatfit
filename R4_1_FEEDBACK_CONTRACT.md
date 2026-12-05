@@ -1,6 +1,6 @@
 # R4_1_FEEDBACK_CONTRACT.md — แก้ตาม feedback หลังทดสอบ `v0.10.0` (`v0.10.1`)
 
-> ร่าง 1 · 2026-12-06 · ผู้เขียน: Lead (ร่วมกับ `researcher`, `architect`, `ux-brand`) · สถานะ: **ร่าง — รอ boss อนุมัติ D1–D10 (ยังไม่เริ่มโค้ด)**
+> ร่าง 1 · 2026-12-06 · ผู้เขียน: Lead (ร่วมกับ `researcher`, `architect`, `ux-brand`) · สถานะ: **boss อนุมัติ D1–D10 ตามที่เสนอ 2026-12-06 · กำลังทำ**
 > ต่อจาก [R4_CONTRACT.md](R4_CONTRACT.md) (`v0.10.0` · PR #36 merged `53e0f7f`)
 > ที่มา: feedback ของ boss ใน [docs/reports/2026-12-02.md](docs/reports/2026-12-02.md) ("อัปเดต 18:25")
 > เอกสารอ้างอิง: [UX.md](docs/design/UX.md) ข้อ 22 · [ADR 0003](docs/adr/0003-data-model.md) ข้อ 3.5 · [ADR 0004](docs/adr/0004-offline-sync.md) ข้อ 4 (R4.1) · [research 2026-12-06](docs/research/2026-12-06-r4-1-body-scale-and-day-tags.md)
@@ -99,7 +99,7 @@
 
 ## 9. สถานะ
 
-ร่าง 1 (2026-12-06) → **รอ boss อนุมัติ D1–D10**
+ร่าง 1 (2026-12-06) → **boss อนุมัติ D1–D10 ตามที่เสนอ (2026-12-06)** → ต้นแบบ (D10) ∥ platform ∥ security-privacy (D9)
 
 ---
 

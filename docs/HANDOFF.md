@@ -10,7 +10,7 @@
   2. หน้าหลัก: เพิ่ม `<ConfirmDialog>` ยืนยันเริ่มนับเวลาเมื่อกด **`ทำซ้ำครั้งก่อน`** พร้อมคำอธิบายว่าอ้างอิงข้อมูลครั้งก่อน
   3. ทุกหน้าที่มีเวลา: แสดง **`0:00:00`** + **`(hr : min : sec)`** ชัดตั้งแต่แรก และแก้ไม่ให้ `11:11:11` ตกเป็น `11:11:...`
   4. ทุกหน้าที่มีตัวเลข (`Reps`, `KM`, `KG`/`LB`): ปรับขนาด/padding ช่องไม่ให้ตัด `...` (`XXX.XX` / `XXX` / `XX:XX:XX`)
-- **สถานะงานตอนนี้:** ร่าง [R4_1_FEEDBACK_CONTRACT.md](../R4_1_FEEDBACK_CONTRACT.md) เสร็จแล้ว (2026-12-06 · branch `r4-1-feedback`) รอ boss อนุมัติ D1–D10 · **ห้ามแตะ** `/progress/body`, `set-row`, `history-set-row`, `home-templates`, body schema/sync/offline, `messages/*` จนกว่า contract อนุมัติและ Lead มอบงาน
+- **สถานะงานตอนนี้:** boss อนุมัติ [R4_1_FEEDBACK_CONTRACT.md](../R4_1_FEEDBACK_CONTRACT.md) D1–D10 แล้ว 2026-12-06 · Lead/ทีมกำลังทำบน branch `r4-1-feedback` · **ห้ามแตะ** `/progress/body`, `set-row`, `exercise-block`, `history-set-row`, `history-detail`, `home-templates`, body schema/sync/offline (`src/db/schema/**`, `drizzle/0009*`, `src/lib/data/shared/body.ts`, `src/lib/offline/body.ts`), `messages/*` จนกว่า R4.1 merge
 - ก่อนหน้า: v0.9.1 (R3b.1 · PR #35 · `987e838`) · v0.9.0 (R3b · PR #34 · `f6b62c9`) · v0.8.3 (CR6.3 · PR #33) · v0.8.2 (CR6.2 · PR #31 + PR #32) · v0.8.1 (CR6.1 · PR #29) · v0.8.0 (CR6 · PR #27 · migration `0007`) · v0.7.0 (CR5 · PR #26) · v0.6.0 (R3a · PR #24)
 - ถัดไปหลังปิด R4.1: **R5 (`v0.11.0`)** ความคืบหน้า → **R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
 - Thin wrappers ของ Antigravity subagents อยู่ที่ `.agents/agents/*.md` และตาราง routing อยู่ที่ [.agents/MODEL_ROUTING.md](../.agents/MODEL_ROUTING.md)
