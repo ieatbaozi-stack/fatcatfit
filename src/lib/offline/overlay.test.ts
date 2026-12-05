@@ -680,6 +680,7 @@ describe("R4: overlayBodyEntries", () => {
     body_fat_pct: 18,
     muscle_kg: 32,
     muscle_input: 32,
+    visceral_fat: null,
     created_at: AT,
     updated_at: AT,
     client_updated_at: AT,
@@ -748,5 +749,55 @@ describe("R4: overlayBodyEntries", () => {
     expect(afterMeasDel[0].measurements).toEqual([]);
     const afterEntryDel = overlayBodyEntries([snap], [makeOp(1, { entity: "body_entry", id: "be-1", action: "delete", data: null })]);
     expect(afterEntryDel).toEqual([]);
+  });
+
+  describe("R4.1: visceral_fat (Abdo Fat)", () => {
+    const bodyData = (over: Record<string, unknown> = {}) => ({
+      measured_at: "2026-11-28T07:00:00.000Z",
+      local_date: "2026-11-28",
+      weight_input: 71,
+      weight_unit: "kg",
+      body_fat_pct: 18,
+      muscle_input: 32,
+      ...over,
+    });
+
+    it("snapshot เก่าใน IndexedDB ที่ไม่มีฟิลด์ → อ่านเป็น null", () => {
+      const { visceral_fat: _drop, ...old } = entry();
+      void _drop;
+      const out = overlayBodyEntries([old as unknown as WireBodyEntry], []);
+      expect(out[0].visceral_fat).toBeNull();
+      expect("visceral_fat" in out[0]).toBe(true);
+    });
+
+    it("op มีค่า → ตั้ง · op มี null → ล้าง", () => {
+      const set = overlayBodyEntries([entry()], [makeOp(1, { entity: "body_entry", id: "be-1", data: bodyData({ visceral_fat: 12.5 }), client_updated_at: AT2 })]);
+      expect(set[0].visceral_fat).toBe(12.5);
+      const cleared = overlayBodyEntries(
+        [entry({ visceral_fat: 9 })],
+        [makeOp(1, { entity: "body_entry", id: "be-1", data: bodyData({ visceral_fat: null }), client_updated_at: AT2 })],
+      );
+      expect(cleared[0].visceral_fat).toBeNull();
+    });
+
+    it("op แบบ v0.10.0 (ไม่มี key) → คงค่าเดิมของ snapshot/op ก่อนหน้า แต่ยังแก้น้ำหนักได้", () => {
+      const kept = overlayBodyEntries(
+        [entry({ visceral_fat: 9 })],
+        [makeOp(1, { entity: "body_entry", id: "be-1", data: bodyData({ weight_input: 72 }), client_updated_at: AT2 })],
+      );
+      expect(kept[0]).toMatchObject({ visceral_fat: 9, weight_input: 72, weight_kg: 72 });
+
+      const chained = overlayBodyEntries(
+        [entry()],
+        [
+          makeOp(1, { entity: "body_entry", id: "be-1", data: bodyData({ visceral_fat: 14 }), client_updated_at: AT }),
+          makeOp(2, { entity: "body_entry", id: "be-1", data: bodyData({ weight_input: 73 }), client_updated_at: AT2 }),
+        ],
+      );
+      expect(chained[0]).toMatchObject({ visceral_fat: 14, weight_input: 73 });
+
+      const fresh = overlayBodyEntries([], [makeOp(1, { entity: "body_entry", id: "be-9", data: bodyData(), client_updated_at: AT2 })]);
+      expect(fresh[0].visceral_fat).toBeNull();
+    });
   });
 });

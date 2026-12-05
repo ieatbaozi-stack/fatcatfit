@@ -1,6 +1,7 @@
 // เซิร์ฟเวอร์จำลองของ POST /api/sync/push + GET /api/bootstrap สำหรับ unit test ของคิว (ไม่ใช้ในแอป)
 // ทำตามสัญญา ADR 0004 ข้อ 4: LWW ด้วย client_updated_at · ลบชนะ (tombstone) · ลบแถวที่ไม่มี = applied
 // ลูกของพ่อแม่ที่ลบแล้ว = stale · พ่อแม่ไม่มี = parent_missing · ประมวลผลตามลำดับ แต่ละรายการอิสระ
+// body_entry: upsert ทั้งแถว ยกเว้น visceral_fat ไม่มี key = คงค่าเดิม (R4.1 · ADR 0004 ข้อ 4)
 
 import {
   computeBodyEntryDerived,
@@ -85,7 +86,13 @@ export function createMockServer() {
     }
     if (cur?.deleted) return { op_id: op.op_id, status: "stale" };
     if (cur && cur.client_updated_at > op.client_updated_at) return { op_id: op.op_id, status: "stale" };
-    rows.set(k, { entity: op.entity, id: op.id, data: { ...(cur?.data ?? {}), ...(op.data ?? {}) }, client_updated_at: op.client_updated_at, deleted: false });
+    let data: Record<string, unknown> = { ...(cur?.data ?? {}), ...(op.data ?? {}) };
+    if (op.entity === "body_entry") {
+      // เหมือน sync-r4.ts: upsert ทั้งแถว (คอลัมน์ที่ไม่ส่ง = null) ยกเว้น visceral_fat — ไม่มี key = คงค่าเดิม (R4.1 D3)
+      data = { ...(op.data ?? {}) };
+      if (!("visceral_fat" in data) && cur && "visceral_fat" in cur.data) data.visceral_fat = cur.data.visceral_fat;
+    }
+    rows.set(k, { entity: op.entity, id: op.id, data, client_updated_at: op.client_updated_at, deleted: false });
     return { op_id: op.op_id, status: "applied" };
   }
 
@@ -169,6 +176,7 @@ export function createMockServer() {
           body_fat_pct: (r.data.body_fat_pct as number | null | undefined) ?? null,
           muscle_kg,
           muscle_input,
+          visceral_fat: (r.data.visceral_fat as number | null | undefined) ?? null,
           created_at: r.client_updated_at,
           updated_at: r.client_updated_at,
           client_updated_at: r.client_updated_at,

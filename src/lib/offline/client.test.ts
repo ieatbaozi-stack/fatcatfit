@@ -38,6 +38,7 @@ import { OUTBOX_ENTITIES } from "./types";
 import { addExercise, addSet, checkSet, EMPTY_SET_VALUES, newSessionDraft } from "./session";
 import { createMemoryStore, type OfflineStore } from "./store";
 import { createMockServer } from "./testing/mock-server";
+import { FORM_BODY_SITES } from "./body";
 import { getOfflineUserId } from "@/pwa/offline-db";
 
 // API ให้หน้าจอ (งานข้อ 3) — ใช้ store ในหน่วยความจำแทน IndexedDB · "ปิดแท็บแล้วเปิดใหม่" = closeOffline + initOffline กับ store ตัวเดิม
@@ -1307,6 +1308,7 @@ describe("R4: เทมเพลตและบันทึกร่างกา
       weight_unit: "kg",
       body_fat_pct: 18.2,
       muscle_input: 32,
+      visceral_fat: 10,
       measurements: [
         { site: "waist", value_input: 80, value_unit: "cm" },
         { site: "chest", value_input: 100, value_unit: "cm" },
@@ -1337,6 +1339,7 @@ describe("R4: เทมเพลตและบันทึกร่างกา
       weight_unit: "kg",
       body_fat_pct: 18,
       muscle_input: null,
+      visceral_fat: 10,
       measurements: [
         { site: "waist", value_input: 79, value_unit: "cm" },
         { site: "chest", value_input: null, value_unit: "cm" },
@@ -1375,6 +1378,56 @@ describe("R4: เทมเพลตและบันทึกร่างกา
     expect(h.server.count("body_measurement")).toBe(0);
   });
 
+  it("R4.1 sync ข้ามรุ่น: op แบบ v0.10.0 (ไม่มี visceral_fat) ไม่ลบค่าบนเซิร์ฟเวอร์ · Neck เดิมไม่ถูกลบเมื่อแก้ด้วยฟอร์มใหม่", async () => {
+    let seq = 700;
+    const h = setup();
+    const deps: Partial<OfflineDeps> = { ...h.deps, uuid: () => U(++seq) };
+    await initOffline(USER_UUID, deps);
+    await settle();
+
+    const base = { measured_at: "2026-11-24T07:00:00.000Z", local_date: "2026-11-24", weight_unit: "kg" as const, body_fat_pct: null, muscle_input: null };
+    // 1. เครื่องรุ่นใหม่จด Abdo Fat 12.5
+    const created = await saveBodyEntry({ ...base, weight_input: 70, visceral_fat: 12.5, measurements: [] });
+    if (!created.ok) throw new Error("expected ok");
+    await syncNow();
+    await settle();
+    expect(h.server.row("body_entry", created.id)?.data.visceral_fat).toBe(12.5);
+    expect(h.server.allOps().find((o) => o.entity === "body_entry")?.data).toHaveProperty("visceral_fat", 12.5);
+
+    // 2. op ค้างจาก v0.10.0 (รูปเดิม ไม่มี key) ถูกส่งซ้ำตามคิว — ไม่เติม key ให้ · เซิร์ฟเวอร์คงค่าเดิม
+    h.clock.t += 2000;
+    await writeEntity("body_entry", created.id, { ...base, weight_input: 71 });
+    expect(getLocalView().recentBodyEntries[0]).toMatchObject({ weight_input: 71, visceral_fat: 12.5 });
+    await syncNow();
+    await settle();
+    const lastBodyOp = h.server.allOps().filter((o) => o.entity === "body_entry").at(-1);
+    expect(lastBodyOp?.data && "visceral_fat" in lastBodyOp.data).toBe(false);
+    expect(h.server.row("body_entry", created.id)?.data).toMatchObject({ weight_input: 71, visceral_fat: 12.5 });
+    expect(getLocalView().recentBodyEntries[0].visceral_fat).toBe(12.5);
+
+    // 3. บันทึกเดิมมี Neck (จากรุ่นเก่า) → แก้ด้วยฟอร์มใหม่ที่ไม่แสดงคอ → Neck ยังอยู่ · ล้าง Abdo Fat ด้วย null ได้
+    h.clock.t += 2000;
+    await writeEntity("body_measurement", U(7990), { body_entry_id: created.id, site: "neck", value_input: 38, value_unit: "cm" }, { create: true });
+    await syncNow();
+    await settle();
+    h.clock.t += 2000;
+    const edited = await saveBodyEntry({
+      ...base,
+      id: created.id,
+      weight_input: 72,
+      visceral_fat: null,
+      measurements: FORM_BODY_SITES.map((site) => ({ site, value_input: site === "waist" ? 80 : null, value_unit: "cm" as const })),
+    });
+    expect(edited.ok).toBe(true);
+    await syncNow();
+    await settle();
+    expect(h.server.allOps().some((o) => o.entity === "body_measurement" && o.action === "delete")).toBe(false);
+    expect(h.server.row("body_measurement", U(7990))?.deleted).toBe(false);
+    expect(h.server.row("body_entry", created.id)?.data.visceral_fat).toBeNull();
+    expect(getLocalView().recentBodyEntries[0].measurements.map((m) => m.site).sort()).toEqual(["neck", "waist"]);
+    expect(getLocalView().recentBodyEntries[0].visceral_fat).toBeNull();
+  });
+
   it("saveBodyEntry ปฏิเสธค่านอกช่วง (น้ำหนัก 5 kg)", async () => {
     const h = setup();
     await initOffline(USER_UUID, h.deps);
@@ -1387,6 +1440,7 @@ describe("R4: เทมเพลตและบันทึกร่างกา
         weight_unit: "kg",
         body_fat_pct: null,
         muscle_input: null,
+        visceral_fat: null,
         measurements: [],
       }),
     ).toEqual({ ok: false, reason: "invalid" });
