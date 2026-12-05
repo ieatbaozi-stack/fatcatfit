@@ -569,3 +569,71 @@ describe("GET /api/bootstrap R4: templates[] & recent_body_entries[]", () => {
     expect(JSON.stringify(bB)).not.toContain(u.id);
   });
 });
+
+describe("sync R4.1: body_entry.visceral_fat (Abdo Fat)", () => {
+  const base = (extra: Record<string, unknown> = {}) => ({
+    measured_at: ts(-60_000),
+    local_date: "2026-12-06",
+    weight_input: 70,
+    weight_unit: "kg",
+    ...extra,
+  });
+  const visceralOf = async (id: string) => (await t.db.select().from(bodyEntry).where(eq(bodyEntry.id, id)))[0].visceralFat;
+
+  it("accepts 1, 59, 12.5 and rejects 0.9, 59.1, 2 decimals; stores value and returns it in bootstrap", async () => {
+    const u = await readyUser("r41-bounds@example.com");
+    const ok = async (v: number) => {
+      const id = uuid();
+      expect((await one(u.c, op("body_entry", id, "upsert", base({ visceral_fat: v })))).status).toBe("applied");
+      expect(await visceralOf(id)).toBe(v);
+      return id;
+    };
+    await ok(1);
+    await ok(59);
+    const id = await ok(12.5);
+    for (const bad of [0.9, 59.1, 12.55, 0, -1]) {
+      expect(await one(u.c, op("body_entry", uuid(), "upsert", base({ visceral_fat: bad })))).toMatchObject({ status: "rejected", code: "invalid" });
+    }
+    const b = await boot(u.c);
+    expect(b.recent_body_entries.find((e) => e.id === id)?.visceral_fat).toBe(12.5);
+    // rows without the field read as null on the wire
+    expect(b.recent_body_entries.find((e) => e.id === u.obBodyId)?.visceral_fat).toBeNull();
+  });
+
+  it("cross-version: op without the key keeps the stored value; explicit null clears it", async () => {
+    const u = await readyUser("r41-xver@example.com");
+    const id = uuid();
+    await one(u.c, op("body_entry", id, "upsert", base({ visceral_fat: 9 }), ts(-5000)));
+    // v0.10.0-shaped op (no visceral_fat key) with newer timestamp, changes weight
+    expect((await one(u.c, op("body_entry", id, "upsert", base({ weight_input: 71 }), ts(-3000)))).status).toBe("applied");
+    const [row] = await t.db.select().from(bodyEntry).where(eq(bodyEntry.id, id));
+    expect(row.weightInput).toBe(71);
+    expect(row.visceralFat).toBe(9);
+    expect((await one(u.c, op("body_entry", id, "upsert", base({ visceral_fat: null }), ts(-2000)))).status).toBe("applied");
+    expect(await visceralOf(id)).toBeNull();
+    // replay of the same op is idempotent (no duplicate row)
+    await one(u.c, op("body_entry", id, "upsert", base({ visceral_fat: 20 }), ts(-1000)));
+    expect(await visceralOf(id)).toBe(20);
+    expect((await t.db.select().from(bodyEntry).where(eq(bodyEntry.id, id))).length).toBe(1);
+  });
+
+  it("neck measurements stay accepted and readable (D2)", async () => {
+    const u = await readyUser("r41-neck@example.com");
+    const id = uuid();
+    await one(u.c, op("body_entry", id, "upsert", base({ visceral_fat: 5 })));
+    expect((await one(u.c, op("body_measurement", uuid(), "upsert", { body_entry_id: id, site: "neck", value_input: 38, value_unit: "cm" }))).status).toBe("applied");
+    const e = (await boot(u.c)).recent_body_entries.find((x) => x.id === id);
+    expect(e?.measurements.map((m) => m.site)).toEqual(["neck"]);
+    expect(e?.visceral_fat).toBe(5);
+  });
+
+  it("isolates users: B cannot overwrite or read A's visceral_fat", async () => {
+    const a = await readyUser("r41-iso-a@example.com");
+    const b = await readyUser("r41-iso-b@example.com");
+    const id = uuid();
+    await one(a.c, op("body_entry", id, "upsert", base({ visceral_fat: 14 })));
+    expect(await one(b.c, op("body_entry", id, "upsert", base({ visceral_fat: 1 })))).toMatchObject({ status: "rejected", code: "id_conflict" });
+    expect(await visceralOf(id)).toBe(14);
+    expect(JSON.stringify(await boot(b.c))).not.toContain(id);
+  });
+});

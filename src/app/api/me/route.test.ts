@@ -681,6 +681,7 @@ describe("DELETE /api/me", () => {
         weightInput: 72,
         weightUnit: "kg",
         bodyFatPct: 18.5,
+        visceralFat: 12.5,
         muscleKg: 32,
         muscleInput: 32,
         createdAt: now,

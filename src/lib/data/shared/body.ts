@@ -16,6 +16,8 @@ export const BODY_RANGES = {
   weight: { kg: { min: 20, max: 500 }, lb: { min: 44, max: 1103 }, decimals: 2 },
   bodyFatPct: { min: 1, max: 75, decimals: 1 },
   muscle: { kg: { min: 1, max: 300 }, lb: { min: 2, max: 660 }, decimals: 2 },
+  /** R4.1: Abdo Fat (Visceral Fat Level) ไม่มีหน่วย */
+  visceralFat: { min: 1, max: 59, decimals: 1 },
   measurement: { cm: { min: 10, max: 300 }, in: { min: 4, max: 120 }, decimals: 2 },
   localDateMin: "1920-01-01",
   /** measured_at ต่ำสุด (เผื่อเขตเวลา UTC+14 ของวัน 1920-01-01) */
@@ -54,6 +56,8 @@ export const bodyEntryDataSchema = z
     weight_unit: z.enum(WEIGHT_UNITS),
     body_fat_pct: z.number().finite().nullable().optional(),
     muscle_input: z.number().finite().nullable().optional(),
+    // R4.1 (D3): ไม่มีคีย์ = คงค่าเดิม · null = ล้างค่า
+    visceral_fat: z.number().finite().nullable().optional(),
   })
   .superRefine((d, ctx) => {
     if (!isRealCalendarDate(d.local_date) || d.local_date < BODY_RANGES.localDateMin) {
@@ -76,6 +80,11 @@ export const bodyEntryDataSchema = z
       const mRange = BODY_RANGES.muscle[d.weight_unit];
       if (!inRange(d.muscle_input, mRange) || !hasMaxDecimals(d.muscle_input, BODY_RANGES.muscle.decimals)) {
         ctx.addIssue({ code: "custom", path: ["muscle_input"], message: "invalid_muscle" });
+      }
+    }
+    if (d.visceral_fat != null) {
+      if (!inRange(d.visceral_fat, BODY_RANGES.visceralFat) || !hasMaxDecimals(d.visceral_fat, BODY_RANGES.visceralFat.decimals)) {
+        ctx.addIssue({ code: "custom", path: ["visceral_fat"], message: "invalid_visceral_fat" });
       }
     }
   });
@@ -140,6 +149,8 @@ export type WireBodyEntry = {
   body_fat_pct: number | null;
   muscle_kg: number | null;
   muscle_input: number | null;
+  /** R4.1: Abdo Fat 1–59 (ไม่มีหน่วย) · แถวเก่า null */
+  visceral_fat: number | null;
   created_at: string;
   updated_at: string;
   client_updated_at: string;

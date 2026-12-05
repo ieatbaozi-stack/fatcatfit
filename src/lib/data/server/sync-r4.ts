@@ -208,13 +208,15 @@ export async function applyBodyEntry(tx: Tx, me: string, o: PushOp, ts: Date, no
     muscleKg: si.muscle_kg,
     muscleInput: data.muscle_input ?? null,
   };
+  // R4.1 (D3): ไม่มีคีย์ visceral_fat = คงค่าเดิม (op จาก v0.10.0) · null = ล้าง
+  const visceral = data.visceral_fat !== undefined ? { visceralFat: data.visceral_fat } : {};
 
   const rows = await tx
     .insert(bodyEntry)
-    .values({ id: o.id, userId: me, ...values, createdAt: now, updatedAt: now, clientUpdatedAt: ts })
+    .values({ id: o.id, userId: me, ...values, visceralFat: data.visceral_fat ?? null, createdAt: now, updatedAt: now, clientUpdatedAt: ts })
     .onConflictDoUpdate({
       target: bodyEntry.id,
-      set: { ...values, updatedAt: now, clientUpdatedAt: ts },
+      set: { ...values, ...visceral, updatedAt: now, clientUpdatedAt: ts },
       setWhere: and(eq(bodyEntry.userId, me), isNull(bodyEntry.deletedAt), lte(bodyEntry.clientUpdatedAt, ts)),
     })
     .returning({ id: bodyEntry.id });
