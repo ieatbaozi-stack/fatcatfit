@@ -23,17 +23,23 @@ import { formatNumber } from "@/components/ui/number-field";
 import type { LoadMode, TrackType } from "@/lib/data/shared/exercise-meta";
 import type { SetField, SetKind } from "@/lib/data/shared/workout";
 import type { SetValues } from "@/lib/offline/session";
-import { formatClock } from "@/lib/offline/timer";
+import { formatClockFull } from "@/lib/offline/timer";
 
-/** Grid column definitions per track_type at 360px: Set (44px) · Numeric columns · PR star (24px) */
+/**
+ * คอลัมน์ต่อ track_type (R4.1 · UX 22.3): เซ็ต 44 · ช่องกรอก · ดาว 24 · ขั้นต่ำจริง = ข้อความยาวสุด + 2 + chrome 8
+ * เวลา 74 · น้ำหนัก/ระยะ 60 · ครั้ง 56 · ชัน/ความเร็ว 44 (รับส่วนเหลือด้วย 1fr) · ไม่ใช้ minmax(0,…)
+ */
 export const HISTORY_GRID: Record<TrackType, string> = {
-  weight_reps: "grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,1fr)_1.5rem]",
-  reps_only: "grid-cols-[2.75rem_minmax(0,1fr)_1.5rem]",
-  duration: "grid-cols-[2.75rem_minmax(0,1fr)_1.5rem]",
-  distance_duration: "grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,1fr)_1.5rem]",
-  weight_duration: "grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,1fr)_1.5rem]",
-  incline_speed_duration: "grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.25fr)_1.5rem]",
+  weight_reps: "grid-cols-[2.75rem_minmax(3.75rem,1fr)_minmax(3.5rem,1fr)_1.5rem]",
+  reps_only: "grid-cols-[2.75rem_minmax(3.5rem,1fr)_1.5rem]",
+  duration: "grid-cols-[2.75rem_minmax(4.625rem,1fr)_1.5rem]",
+  distance_duration: "grid-cols-[2.75rem_minmax(3.75rem,1fr)_minmax(4.625rem,1fr)_1.5rem]",
+  weight_duration: "grid-cols-[2.75rem_minmax(3.75rem,1fr)_minmax(4.625rem,1fr)_1.5rem]",
+  incline_speed_duration: "grid-cols-[2.75rem_minmax(2.75rem,1fr)_minmax(2.75rem,1fr)_minmax(4.625rem,1.25fr)_1.5rem]",
 };
+
+/** ระยะห่างคอลัมน์ของแถวและหัว: 4 ที่ < 360 · 6 ตั้งแต่ 360 (UX 22.3) */
+export const HISTORY_GAP = "gap-1 min-[360px]:gap-1.5";
 
 export type HistoryRowPad = {
   field: SetField;
@@ -62,47 +68,48 @@ export function HistoryTableHeader({
         const u = units.weight.toUpperCase();
         const text = loadMode === "bodyweight_plus" ? `+${u}` : loadMode === "assisted" ? `−${u}` : u;
         return (
-          <span key={f} className="truncate px-1 text-left">
+          <span key={f} className="whitespace-nowrap px-1 text-center">
             {text}
           </span>
         );
       }
       case "reps":
         return (
-          <span key={f} className="flex min-w-0 flex-wrap items-baseline gap-x-1 px-1 text-left leading-tight">
+          <span key={f} className="flex min-w-0 flex-wrap items-baseline justify-center gap-x-1 px-0.5 text-center leading-tight">
             <span>{tLog("head.reps")}</span>
             {unilateral ? <span className="font-normal">{tLog("perSide")}</span> : null}
           </span>
         );
       case "duration":
         return (
-          <span key={f} className="truncate px-1 text-left">
+          <span key={f} className="flex flex-col items-center whitespace-nowrap px-0 text-center leading-tight">
             {tLog("head.time")}
+            <span className="font-normal">{tLog("head.timeUnit")}</span>
           </span>
         );
       case "distance":
         return (
-          <span key={f} className="truncate px-1 text-left uppercase">
+          <span key={f} className="whitespace-nowrap px-1 text-center uppercase">
             {unitLabel(units.distance)}
           </span>
         );
       case "speed":
         return (
-          <span key={f} className="truncate px-1 text-left uppercase">
+          <span key={f} className="whitespace-nowrap px-1 text-center uppercase">
             {unitLabel(units.speed)}
           </span>
         );
       case "incline":
         return (
-          <span key={f} className="truncate px-1 text-left">
-            {tLog("field.incline")}
+          <span key={f} className="whitespace-nowrap px-1 text-center">
+            {tLog("head.incline")}
           </span>
         );
     }
   };
 
   return (
-    <div className={cx("grid min-h-8 items-center gap-1.5 pb-1 text-caption font-medium text-ink-3", HISTORY_GRID[trackType])}>
+    <div className={cx("grid min-h-8 items-center pb-1 text-caption font-medium text-ink-3", HISTORY_GAP, HISTORY_GRID[trackType])}>
       <span className="text-center">{tLog("head.set")}</span>
       {cols.map((f) => head(f))}
       <span aria-hidden="true" />
@@ -134,7 +141,7 @@ type RowProps = {
 
 function formatCellValue(n: number | null, f: SetField): string {
   if (n === null) return "";
-  if (f === "duration") return formatClock(n);
+  if (f === "duration") return formatClockFull(n);
   return formatNumber(n, decimalsOfField(f));
 }
 
@@ -202,11 +209,10 @@ function HistorySetRowImpl({
         : kind === "failure"
           ? tLog("setType.failure")
           : tLog("setLabelN", { n: label });
-  const compact = trackType === "incline_speed_duration";
 
   return (
     <li data-set-wrap={setId} className="border-t border-line py-1.5 first:border-t-0">
-      <div className={cx("grid min-h-12 items-center gap-1.5", HISTORY_GRID[trackType])}>
+      <div className={cx("grid min-h-12 items-center", HISTORY_GAP, HISTORY_GRID[trackType])}>
         {online ? (
           <button
             type="button"
@@ -230,11 +236,15 @@ function HistorySetRowImpl({
           const val = getField(values, f);
           const typed = isTyping
             ? isTimeField(f)
-              ? formatClock(durationFromDigits(pad.text ?? "") ?? 0)
+              ? formatClockFull(durationFromDigits(pad.text ?? "") ?? 0)
               : (pad.text ?? "")
             : formatCellValue(val, f);
-          const display = isTyping || val !== null ? typed : required ? "" : "–";
-          const spoken = display === "" || display === "–" ? tLog("pad.empty") : display;
+          // UX 22.4: ช่องเวลาว่าง = `0:00:00` สีจาง (ภาพเท่านั้น · อ่านออกเสียงว่า "ว่าง")
+          const emptyTime = f === "duration" && !isTyping && val === null;
+          const display = isTyping || val !== null ? typed : emptyTime ? formatClockFull(0) : required ? "" : "–";
+          const spoken = display === "" || display === "–" || emptyTime ? tLog("pad.empty") : display;
+          const muted = display === "–" || display === "" || emptyTime;
+          const fit = f !== "duration" && display.length > 6 ? "text-caption" : "text-body";
           const u = unitOf(liveValues, f, units);
           const fieldTitle = `${tLog(`field.${fieldKey(f, loadMode)}` as never)}${u && f !== "duration" ? ` ${unitLabel(u)}` : ""}`;
           const bad = visibleRowErrors.some((e) => e.field === f);
@@ -244,8 +254,9 @@ function HistorySetRowImpl({
               <span
                 key={f}
                 className={cx(
-                  "num flex h-11 w-full min-w-0 items-center truncate px-2 text-left text-body",
-                  display === "–" || display === "" ? "font-normal text-ink-3" : "font-semibold text-ink",
+                  "num flex h-11 w-full min-w-0 items-center justify-center whitespace-nowrap px-0.5 text-center",
+                  fit,
+                  muted ? "font-normal text-ink-3" : "font-semibold text-ink",
                 )}
               >
                 {display === "" ? "–" : display}
@@ -270,13 +281,14 @@ function HistorySetRowImpl({
               aria-describedby={bad ? `${setId}-err` : undefined}
               onClick={() => onPad(exId, setId, f)}
               className={cx(
-                "num grid h-11 w-full min-w-0 cursor-pointer place-items-center rounded-hand border-2 text-body transition-colors duration-100",
-                compact ? "px-0.5" : "px-1",
-                display === "–" || display === "" ? (isActive ? "font-normal text-ink-2" : "font-normal text-ink-3") : "font-semibold text-ink",
+                // chrome 8 (UX 22.1): border-2 (4) + span px-0.5 (4) · ไม่มี truncate · ค่ายาวเกินงบย่อ 14px
+                "num grid h-11 w-full min-w-0 cursor-pointer place-items-center rounded-hand border-2 px-0 text-center transition-colors duration-100",
+                fit,
+                muted ? (isActive ? "font-normal text-ink-2" : "font-normal text-ink-3") : "font-semibold text-ink",
                 isActive ? "border-ink bg-surface-3" : bad ? "border-warn bg-surface-2" : "border-line bg-surface-2",
               )}
             >
-              <span className={cx("block w-full min-w-0 truncate rounded-box text-left", compact ? "px-1" : "px-2", isActive && pad?.fresh && "bg-surface-2")}>
+              <span className={cx("block w-full min-w-0 whitespace-nowrap rounded-box px-0.5 text-center", isActive && pad?.fresh && "bg-surface-2")}>
                 {display === "" ? "\u00a0" : display}
               </span>
             </button>

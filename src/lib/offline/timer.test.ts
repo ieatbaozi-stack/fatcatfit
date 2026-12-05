@@ -5,6 +5,7 @@ import {
   clearRestSoundEnabled,
   DEFAULT_REST_S,
   formatClock,
+  formatClockFull,
   getRestSoundEnabled,
   requestWakeLock,
   REST_SOUND_KEY,
@@ -80,6 +81,13 @@ describe("▶ จับเวลาท่า duration (หลักเดีย�
     expect(formatClock(59 * 60 + 59)).toBe("59:59");
     expect(formatClock(3600)).toBe("1:00:00");
     expect(formatClock(3725)).toBe("1:02:05");
+    // R4.1 D5: H:MM:SS เสมอ
+    expect(formatClockFull(0)).toBe("0:00:00");
+    expect(formatClockFull(3)).toBe("0:00:03");
+    expect(formatClockFull(1800)).toBe("0:30:00");
+    expect(formatClockFull(3725)).toBe("1:02:05");
+    expect(formatClockFull(86_400)).toBe("24:00:00");
+    expect(formatClockFull(-5.9)).toBe("0:00:00");
   });
 });
 

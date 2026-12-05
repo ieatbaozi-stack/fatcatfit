@@ -24,12 +24,14 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
 import { LoadingScreen } from "@/components/ui/loading-screen";
 import { formatNumber, stepValue } from "@/components/ui/number-field";
-import { BODY_RANGES, BODY_SITES, type BodySite, type WireBodyEntry } from "@/lib/data/shared/body";
+import { BODY_RANGES, type BodySite, type WireBodyEntry } from "@/lib/data/shared/body";
 import { formatFullLocalDate, todayLocalDate } from "@/lib/i18n/date";
+import { bodyFormSites, FORM_BODY_SITES } from "@/lib/offline/body";
 import { deleteBodyEntry, saveBodyEntry } from "@/lib/offline/client";
 import { useOnline } from "@/pwa/use-online";
 import {
   ALL_BODY_FIELDS,
+  BODY_COMPOSITION_FIELDS,
   BODY_STEP,
   bodyFieldRule,
   bodyPadPress,
@@ -37,7 +39,6 @@ import {
   buildBodyFormInitial,
   clearCachedBodyEntry,
   convertEntryWeight,
-  hasAnyBodyDetails,
   isBodyDateValid,
   isBodyFormDirty,
   parseBodyPadText,
@@ -61,6 +62,7 @@ function getFieldValue(v: BodyFormValues, field: BodyFieldId): number | null {
   if (field === "weight") return v.weight;
   if (field === "body_fat_pct") return v.body_fat_pct;
   if (field === "muscle") return v.muscle;
+  if (field === "visceral_fat") return v.visceral_fat;
   return v.measurements[field];
 }
 
@@ -68,6 +70,7 @@ function setFieldValue(v: BodyFormValues, field: BodyFieldId, n: number | null):
   if (field === "weight") return { ...v, weight: n };
   if (field === "body_fat_pct") return { ...v, body_fat_pct: n };
   if (field === "muscle") return { ...v, muscle: n };
+  if (field === "visceral_fat") return { ...v, visceral_fat: n };
   return { ...v, measurements: { ...v.measurements, [field]: n } };
 }
 
@@ -159,7 +162,10 @@ function BodyFormBody({
 
   const [values, setValuesState] = useState<BodyFormValues>(initial);
   const valuesRef = useRef<BodyFormValues>(values);
-  const [detailsOpen, setDetailsOpen] = useState(() => (existing ? hasAnyBodyDetails(initial) : false));
+  // R4.1 (UX 22.6.3): รายละเอียดกางไว้แต่แรกทุกโหมด · พับได้
+  const [detailsOpen, setDetailsOpen] = useState(true);
+  // R4.1 (D2): site ที่ฟอร์มแสดง คำนวณจากรายการ "ตอนเปิดฟอร์ม" (ค่าคงที่) เพื่อให้ล้างช่องคอแล้วยังส่ง null = ลบ
+  const [formSites] = useState<readonly BodySite[]>(() => bodyFormSites(existing));
   const [touched, setTouched] = useState<ReadonlySet<BodyFieldId>>(() => new Set());
   const [pad, setPadState] = useState<PadState>(null);
   const padRef = useRef<PadState>(null);
@@ -242,7 +248,7 @@ function BodyFormBody({
       }
       if (action === "next") {
         commitPad();
-        const visible = visibleBodyFields(detailsOpen);
+        const visible = visibleBodyFields(detailsOpen, formSites);
         const idx = visible.indexOf(p.field);
         const nextField = idx >= 0 ? visible[idx + 1] : undefined;
         if (!nextField) {
@@ -256,7 +262,7 @@ function BodyFormBody({
       }
       setPad({ ...p, ...bodyPadPress({ text: p.text, fresh: p.fresh }, action, rule.decimals) });
     },
-    [closePad, commitPad, detailsOpen, markTouched, setPad, setValues, units],
+    [closePad, commitPad, detailsOpen, formSites, markTouched, setPad, setValues, units],
   );
 
   const onRootPointerDown = useCallback(
@@ -271,7 +277,7 @@ function BodyFormBody({
     [closePad],
   );
 
-  const visibleFields = useMemo(() => visibleBodyFields(detailsOpen), [detailsOpen]);
+  const visibleFields = useMemo(() => visibleBodyFields(detailsOpen, formSites), [detailsOpen, formSites]);
   const activePad = pad && visibleFields.includes(pad.field) ? pad : null;
 
   const liveValues = useMemo(() => {
@@ -305,6 +311,7 @@ function BodyFormBody({
     if (field === "weight") return t("weight", { unit: units.weight });
     if (field === "body_fat_pct") return t("bodyFat");
     if (field === "muscle") return t("muscle", { unit: units.weight });
+    if (field === "visceral_fat") return t("abdoFat");
     return t(field, { unit: units.length });
   }
 
@@ -335,7 +342,7 @@ function BodyFormBody({
   async function handleSave() {
     if (saving || deleting) return;
     const committed = closePad();
-    const errs = visibleBodyFields(true).some((f) => validateBodyField(f, getFieldValue(committed, f), units) !== null);
+    const errs = visibleBodyFields(true, formSites).some((f) => validateBodyField(f, getFieldValue(committed, f), units) !== null);
     if (errs || !isBodyDateValid(committed.local_date) || committed.weight === null) {
       markTouched("weight");
       return;
@@ -357,7 +364,8 @@ function BodyFormBody({
       weight_unit: units.weight,
       body_fat_pct: committed.body_fat_pct,
       muscle_input: committed.muscle,
-      measurements: BODY_SITES.map((site: BodySite) => ({
+      visceral_fat: committed.visceral_fat,
+      measurements: formSites.map((site: BodySite) => ({
         site,
         value_input: committed.measurements[site],
         value_unit: units.length,
@@ -403,6 +411,7 @@ function BodyFormBody({
   }
 
   const renderCell = (field: BodyFieldId, wide = false) => {
+    const isNeck = field === "neck";
     const label = fieldLabel(field);
     const rule = bodyFieldRule(field, units);
     const on = activePad?.field === field;
@@ -414,9 +423,12 @@ function BodyFormBody({
     const spoken = displayText !== "" ? displayText : tLog("pad.empty");
 
     return (
-      <div key={field} data-body-wrap={field} className={cx("flex flex-col gap-1.5", wide && "flex-1")}>
+      <div key={field} data-body-wrap={field} className="flex flex-col gap-1.5">
         {!wide ? (
-          <span className="text-caption font-medium text-ink-2">{label}</span>
+          <span className="flex flex-col">
+            <span className="text-caption font-medium text-ink-2">{label}</span>
+            {field === "visceral_fat" ? <span className="text-caption text-ink-3">{t("abdoHint")}</span> : null}
+          </span>
         ) : null}
         <button
           type="button"
@@ -430,11 +442,12 @@ function BodyFormBody({
           aria-invalid={showErr || undefined}
           onClick={() => openPad(field)}
           className={cx(
-            "num flex min-h-12 w-full cursor-pointer items-center rounded-hand border-2 px-3.5 text-left text-body font-semibold text-ink",
+            "num flex min-h-12 cursor-pointer items-center justify-center rounded-hand border-2 px-2 text-center text-body font-semibold text-ink",
+            wide ? "w-24" : "w-20",
             on ? "border-ink bg-surface-3" : showErr ? "border-warn bg-paper-2" : "border-line bg-paper-2",
           )}
         >
-          <span className={cx("rounded-box px-1", on && activePad.fresh && "bg-surface-2")}>
+          <span className={cx("whitespace-nowrap rounded-box px-0.5", on && activePad.fresh && "bg-surface-2")}>
             {displayText === "" ? "\u00a0" : displayText}
           </span>
         </button>
@@ -443,6 +456,22 @@ function BodyFormBody({
             <Icon name="warn" size={14} strokeWidth={2.2} />
             {errorMessage(err)}
           </p>
+        ) : null}
+        {isNeck ? (
+          <>
+            <p className="text-caption text-ink-3">{t("neckNote")}</p>
+            <button
+              type="button"
+              onClick={() => {
+                if (padRef.current?.field === "neck") setPad(null);
+                setValues({ ...valuesRef.current, measurements: { ...valuesRef.current.measurements, neck: null } });
+                markTouched("neck");
+              }}
+              className="-ml-1 min-h-11 w-fit cursor-pointer px-1 text-caption font-semibold text-ink-2 underline underline-offset-4"
+            >
+              {t("neckClear")}
+            </button>
+          </>
         ) : null}
       </div>
     );
@@ -475,7 +504,7 @@ function BodyFormBody({
       {/* Weight (required · NumPad + -/+ step 0.5) */}
       <div data-body-wrap="weight" className="flex flex-col gap-1.5">
         <span className="text-caption font-medium text-ink-2">{fieldLabel("weight")}</span>
-        <div className="flex items-start gap-2">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             aria-label={tUi("decrease")}
@@ -514,7 +543,7 @@ function BodyFormBody({
           onFocus={closePad}
           onChange={(e) => setValues({ ...valuesRef.current, local_date: e.target.value })}
           className={cx(
-            "num min-h-12 w-full rounded-hand border bg-paper-2 px-3.5 text-body text-ink transition-colors duration-150 focus:bg-paper",
+            "num block min-h-12 w-full min-w-0 max-w-full appearance-none rounded-hand border bg-paper-2 px-3.5 text-left text-body text-ink transition-colors duration-150 focus:bg-paper [&::-webkit-date-and-time-value]:min-h-[1.65em] [&::-webkit-date-and-time-value]:text-left",
             dateInvalid ? "border-warn" : "border-line focus:border-line-strong",
           )}
         />
@@ -543,10 +572,21 @@ function BodyFormBody({
         </button>
 
         {detailsOpen ? (
-          <div id={detailsPanelId} className="grid grid-cols-2 gap-3">
-            {renderCell("body_fat_pct")}
-            {renderCell("muscle")}
-            {BODY_SITES.map((site) => renderCell(site))}
+          <div id={detailsPanelId} className="flex flex-col gap-5">
+            <section aria-labelledby={`${detailsPanelId}-comp`} className="flex flex-col gap-3">
+              <h3 id={`${detailsPanelId}-comp`} className="text-body font-semibold text-ink">
+                {t("groupComposition")}
+              </h3>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-4">{BODY_COMPOSITION_FIELDS.map((f) => renderCell(f))}</div>
+            </section>
+            <section aria-labelledby={`${detailsPanelId}-meas`} className="flex flex-col gap-3">
+              <h3 id={`${detailsPanelId}-meas`} className="text-body font-semibold text-ink">
+                {t("groupMeasurements")}
+              </h3>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-4">
+                {visibleFields.filter((f) => (FORM_BODY_SITES as readonly string[]).includes(f) || f === "neck").map((f) => renderCell(f))}
+              </div>
+            </section>
           </div>
         ) : hiddenDetailError ? (
           <p role="alert" className="flex items-center gap-1 text-caption text-warn">

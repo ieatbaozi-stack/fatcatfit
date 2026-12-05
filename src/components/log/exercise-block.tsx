@@ -11,8 +11,8 @@ import type { ActiveSessionDraft, DraftExercise, DraftSet, SetValues } from "@/l
 import { NoteRow } from "./note-row";
 import { evaluateLive } from "./pr";
 import { SessionExName } from "./session-ex-name";
-import { GRID, SetRow, type RowPad, type RowRegistry } from "./set-row";
-import { columnsOf, fieldKey, otherUnit, rowModels, setLabels, tickGate, unitLabel, type DisplayUnits } from "./set-logic";
+import { GRID, GRID_GAP, prevColumnClass, SetRow, type RowPad, type RowRegistry } from "./set-row";
+import { columnsOf, otherUnit, rowModels, setLabels, tickGate, unitLabel, type DisplayUnits } from "./set-logic";
 
 type Props = {
   ex: DraftExercise;
@@ -91,8 +91,9 @@ function ExerciseBlockImpl({ ex, unilateral, summary, units, weightUnit, note, l
         );
       case "duration":
         return (
-          <span key={f} className="flex h-11 items-center justify-center">
+          <span key={f} className="flex h-11 flex-col items-center justify-center whitespace-nowrap text-center leading-tight">
             {t("head.time")}
+            <span className="font-normal">{t("head.timeUnit")}</span>
           </span>
         );
       case "distance":
@@ -109,15 +110,15 @@ function ExerciseBlockImpl({ ex, unilateral, summary, units, weightUnit, note, l
         );
       case "incline":
         return (
-          <span key={f} className="flex h-11 items-center justify-center">
-            {t(`field.${fieldKey(f, ex.load_mode)}`)}
+          <span key={f} className="flex h-11 items-center justify-center whitespace-nowrap">
+            {t("head.incline")}
           </span>
         );
     }
   };
 
   return (
-    <section aria-label={name} data-ex-card data-open={open ? "1" : "0"} className="flex flex-col rounded-card border border-line-strong px-3 pt-1.5 pb-2.5">
+    <section aria-label={name} data-ex-card data-open={open ? "1" : "0"} className="flex flex-col rounded-card border border-line-strong px-2 pt-1.5 pb-2.5 min-[360px]:px-3">
       <div className="flex items-start gap-1">
         <button
           type="button"
@@ -143,9 +144,9 @@ function ExerciseBlockImpl({ ex, unilateral, summary, units, weightUnit, note, l
           <NoteRow note={note} onSave={(v) => onNote(ex, v)} />
 
           {/* หัวคอลัมน์ ตรงกับแถวด้านล่าง */}
-          <div className={cx("-mx-1.5 grid h-11 items-center gap-1 text-caption font-medium text-ink-3", GRID[ex.track_type])}>
+          <div className={cx("-mx-1.5 grid h-11 items-center text-caption font-medium text-ink-3", GRID_GAP, GRID[ex.track_type])}>
             <span className="text-center">{t("head.set")}</span>
-            {ex.track_type !== "incline_speed_duration" ? <span className="truncate text-center">{t("head.prev")}</span> : null}
+            {ex.track_type !== "incline_speed_duration" ? <span className={cx("items-center justify-center whitespace-nowrap text-center", prevColumnClass(ex.track_type) || "flex")}>{t("head.prev")}</span> : null}
             {cols.map((f) => head(f))}
             {ex.track_type === "duration" ? <span /> : null}
             <span className="sr-only">{t("head.tick")}</span>

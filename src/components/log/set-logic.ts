@@ -5,7 +5,7 @@ import type { LoadMode, TrackType } from "@/lib/data/shared/exercise-meta";
 import { fieldRules, hasMaxDecimals, SET_RANGES, type FieldNeed, type SetField, type WireSet } from "@/lib/data/shared/workout";
 import { KG_PER_LB, M_PER_MI, MPS_PER_KMH, MPS_PER_MPH } from "@/lib/data/shared/units";
 import { EMPTY_SET_VALUES, type DraftSet, type SetValues } from "@/lib/offline/session";
-import { formatClock } from "@/lib/offline/timer";
+import { formatClock, formatClockFull } from "@/lib/offline/timer";
 import { decimalsOf, parseNumber, roundTo } from "@/components/ui/number-field";
 
 export type DisplayUnits = { weight: "kg" | "lb"; distance: "km" | "mi"; speed: "kmh" | "mph" };
@@ -560,4 +560,9 @@ export function padScrollDelta(row: { top: number; bottom: number }, view: { top
   if (row.bottom > view.bottom - trigger) return row.bottom - view.bottom + gap;
   if (row.top < view.top) return row.top - view.top - gap;
   return 0;
+}
+
+/** R4.1 D5: ข้อความที่แป้นแสดงสำหรับช่องเวลา — `H:MM:SS` เสมอ (ว่าง = 0:00:00 · พิมพ์ 3 = 0:00:03 · 300 = 0:03:00) */
+export function padTimeText(f: SetField, text: string | null): string {
+  return formatClockFull(padValue(f, text ?? "") ?? 0);
 }

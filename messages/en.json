@@ -242,7 +242,7 @@
   },
   "consent": {
     "title": "Before we start",
-    "bullet1": "We store your body weight (including body fat, muscle, measurements), height, birth year, workout templates and workouts. That counts as <b>health data</b>.",
+    "bullet1": "We store your body weight (including body fat, muscle, visceral fat, measurements), height, birth year, workout templates and workouts. That counts as <b>health data</b>.",
     "bullet2": "Only you can see it. Not even friends in the group.",
     "bullet3": "Never sold, never used for ads, never shared with anyone except the providers named in the notice.",
     "bullet4": "Delete your account and all data yourself, any time.",
@@ -357,7 +357,7 @@
       "title": "This deletes everything",
       "body": "Removed from the app right away. You can't undo it yourself.",
       "item1": "All sessions and sets",
-      "item2": "All body entries (body weight, body fat %, muscle mass, and 6 body measurements)",
+      "item2": "All body entries (body weight, body fat %, muscle mass, visceral fat level, and body measurements)",
       "item3": "My exercises, templates, places",
       "item4": "Questionnaire answers and consent — deleting your account also withdraws your consent",
       "exportSoon": "Data export isn't available yet (coming soon)",
@@ -416,7 +416,7 @@
         "items": [
           "Needed: email (to confirm who you are when you sign in)",
           "Needed: weight, height, birth year and your first workout place (for calculations and defaults)",
-          "Optional: goals, experience, body fat percentage, muscle mass, and body measurements (waist, chest, hip, arm, thigh, neck)",
+          "Optional: goals, experience, body fat percentage, muscle mass, visceral fat level, and body measurements (waist, chest, hip, arm, thigh)",
           "Minimum age: the app is not open to anyone under 20",
           "Without the needed data you can't sign up or use the app."
         ]
@@ -425,7 +425,7 @@
         "title": "3. What we store, and for how long",
         "items": [
           "Account: email and name, plus your Google account ID (only with Google sign-in, the name and ID come from your Google account) — kept until you delete your account · we do not store your profile picture, and we do not keep your IP address or browser details with your account",
-          "Health data (sensitive): weight, height and birth year from the questionnaire, recurring body weight entries (including body fat %, muscle mass, and 6 body measurements: waist, chest, hip, arm, thigh, neck), workout places (and the map link if you add one), goals, experience, workout templates, workout history (sessions and sets), and the unit and free-text note you set per exercise — kept until you delete your account",
+          "Health data (sensitive): weight, height and birth year from the questionnaire, recurring body weight entries (including body fat %, muscle mass, visceral fat level, and body measurements: waist, chest, hip, arm, thigh, and any neck values recorded earlier), workout places (and the map link if you add one), goals, experience, workout templates, workout history (sessions and sets), and the unit and free-text note you set per exercise — kept until you delete your account",
           "When you're offline, your data waits on this phone until it's sent, and is cleared when you sign out",
           "Settings: units, language, theme, rest time — kept until you delete your account",
           "Consent record: time, notice version and language — kept until you delete your account",
@@ -846,9 +846,11 @@
     "discardConfirm": "Cancel workout",
     "head": {
       "set": "Set",
-      "prev": "Previous",
+      "prev": "Last",
       "reps": "Reps",
       "time": "Time",
+      "timeUnit": "hr:min:sec",
+      "incline": "Inc. %",
       "tick": "Done"
     },
     "perSide": "per side",
@@ -1032,6 +1034,12 @@
       "body": "The timer starts right away",
       "ok": "Start now"
     },
+    "repeatConfirm": {
+      "title": "Repeat your last workout at {place}?",
+      "body": "Uses the exercises and sets from {title} ({date}).",
+      "body2": "The timer starts right away.",
+      "ok": "Start now"
+    },
     "untickConfirm": {
       "title": "Undo set {n}?",
       "body": "Your numbers stay. Edit and save it again anytime.",
@@ -1190,6 +1198,10 @@
     "noExercises": "No exercises yet. Add the first one.",
     "summary": "{exercises, plural, one {# exercise} other {# exercises}} · {sets, plural, one {# set} other {# sets}}",
     "start": "Start",
+    "startConfirm": {
+      "title": "Start {name}?",
+      "body": "{exercises, plural, one {# exercise} other {# exercises}} · {sets, plural, one {# set} other {# sets}} from this template."
+    },
     "setCount": "{count, plural, one {# set} other {# sets}}",
     "setCountLabel": "Sets for {name}: {count}",
     "setCountRange": "Sets must be between {min} and {max}.",
@@ -1234,13 +1246,16 @@
     "today": "Today",
     "weight": "Weight ({unit})",
     "addDetails": "Add measurements",
+    "groupComposition": "Body composition",
     "bodyFat": "Body fat (%)",
-    "muscle": "Muscle ({unit})",
+    "muscle": "Muscle mass ({unit})",
+    "abdoFat": "Abdo fat (level)",
+    "abdoHint": "Visceral Fat Level",
     "waist": "Waist ({unit})",
     "chest": "Chest ({unit})",
-    "hip": "Hip ({unit})",
-    "arm": "Arm ({unit})",
-    "thigh": "Thigh ({unit})",
+    "hip": "Hips ({unit})",
+    "arm": "Arms ({unit})",
+    "thigh": "Thighs ({unit})",
     "neck": "Neck ({unit})",
     "summaryFat": "Fat {value}%",
     "summaryMuscle": "Muscle {value} {unit}",
@@ -1261,6 +1276,9 @@
       "range": "Value must be between {min} and {max}.",
       "decimals": "Use up to {decimals} decimal places.",
       "dateInvalid": "Enter a valid date (from Jan 1, 1920)."
-    }
+    },
+    "groupMeasurements": "Body measurements",
+    "neckNote": "No longer in the new form · your old value is kept",
+    "neckClear": "Clear neck"
   }
 }

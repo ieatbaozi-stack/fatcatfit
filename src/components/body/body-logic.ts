@@ -12,7 +12,7 @@ import {
 } from "@/lib/data/shared/body";
 import { KG_PER_LB, M_PER_IN, type LengthUnit, type WeightUnit } from "@/lib/data/shared/units";
 import { hasMaxDecimals } from "@/lib/data/shared/workout";
-import { overlayBodyEntries } from "@/lib/offline/body";
+import { FORM_BODY_SITES, overlayBodyEntries } from "@/lib/offline/body";
 import type { OutboxOp } from "@/lib/offline/types";
 
 export type BodyUnits = { weight: WeightUnit; length: LengthUnit };
@@ -24,20 +24,32 @@ export function bodyUnitsFromProfile(p: { weight_unit?: string; length_unit?: st
   };
 }
 
-export type BodyFieldId = "weight" | "body_fat_pct" | "muscle" | BodySite;
+export type BodyFieldId = "weight" | "body_fat_pct" | "muscle" | "visceral_fat" | BodySite;
 
+/** R4.1: ลำดับช่อง "ถัดไป →" (UX 22.6.3) · Neck อยู่ท้ายสุดและแสดงเฉพาะรายการเก่าที่มีค่าคอ (D2) */
 export const ALL_BODY_FIELDS: readonly BodyFieldId[] = [
   "weight",
   "body_fat_pct",
   "muscle",
-  ...BODY_SITES,
+  "visceral_fat",
+  ...FORM_BODY_SITES,
+  "neck",
 ];
+
+/** กลุ่มที่ 1 "องค์ประกอบร่างกาย" และกลุ่มที่ 2 "สัดส่วนรอบวง" (UX 22.6.3) */
+export const BODY_COMPOSITION_FIELDS = ["body_fat_pct", "muscle", "visceral_fat"] as const satisfies readonly BodyFieldId[];
 
 export const BODY_STEP = 0.5;
 const BODY_PAD_MAX_DIGITS = 6;
 
-export function visibleBodyFields(detailsOpen: boolean): readonly BodyFieldId[] {
-  return detailsOpen ? ALL_BODY_FIELDS : ["weight"];
+/** ช่องที่แสดงอยู่ · `sites` = `bodyFormSites(existing)` (ไม่มี neck ถ้ารายการเดิมไม่มีค่าคอ) */
+export function visibleBodyFields(detailsOpen: boolean, sites: readonly BodySite[] = FORM_BODY_SITES): readonly BodyFieldId[] {
+  if (!detailsOpen) return ["weight"];
+  return ALL_BODY_FIELDS.filter((f) => !isBodySite(f) || sites.includes(f));
+}
+
+function isBodySite(f: BodyFieldId): f is BodySite {
+  return (BODY_SITES as readonly string[]).includes(f);
 }
 
 export function bodyFieldRule(
@@ -59,6 +71,10 @@ export function bodyFieldRule(
   if (field === "muscle") {
     const r = BODY_RANGES.muscle[units.weight];
     return { min: r.min, max: r.max, decimals: BODY_RANGES.muscle.decimals, required: false };
+  }
+  if (field === "visceral_fat") {
+    const r = BODY_RANGES.visceralFat;
+    return { min: r.min, max: r.max, decimals: r.decimals, required: false };
   }
   const r = BODY_RANGES.measurement[units.length];
   return { min: r.min, max: r.max, decimals: BODY_RANGES.measurement.decimals, required: false };
@@ -153,6 +169,7 @@ export type BodyFormValues = {
   weight: number | null;
   body_fat_pct: number | null;
   muscle: number | null;
+  visceral_fat: number | null;
   measurements: Record<BodySite, number | null>;
 };
 
@@ -172,6 +189,7 @@ export function buildBodyFormInitial(
       weight: latestWeight,
       body_fat_pct: null,
       muscle: null,
+      visceral_fat: null,
       measurements: emptyMeasurementsMap(),
     };
   }
@@ -184,12 +202,15 @@ export function buildBodyFormInitial(
     weight: convertEntryWeight(existing, units.weight),
     body_fat_pct: existing.body_fat_pct,
     muscle: convertEntryMuscle(existing, units.weight),
+    visceral_fat: existing.visceral_fat ?? null,
     measurements,
   };
 }
 
-export function hasAnyBodyDetails(v: Pick<BodyFormValues, "body_fat_pct" | "muscle" | "measurements">): boolean {
-  if (v.body_fat_pct !== null || v.muscle !== null) return true;
+export function hasAnyBodyDetails(
+  v: Pick<BodyFormValues, "body_fat_pct" | "muscle" | "measurements"> & { visceral_fat?: number | null },
+): boolean {
+  if (v.body_fat_pct !== null || v.muscle !== null || (v.visceral_fat ?? null) !== null) return true;
   return BODY_SITES.some((s) => v.measurements[s] !== null);
 }
 
@@ -202,6 +223,7 @@ export function isBodyFormDirty(base: BodyFormValues, cur: BodyFormValues): bool
   if (base.weight !== cur.weight) return true;
   if (base.body_fat_pct !== cur.body_fat_pct) return true;
   if (base.muscle !== cur.muscle) return true;
+  if (base.visceral_fat !== cur.visceral_fat) return true;
   return BODY_SITES.some((s) => base.measurements[s] !== cur.measurements[s]);
 }
 

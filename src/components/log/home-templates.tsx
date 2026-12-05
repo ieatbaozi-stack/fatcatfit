@@ -18,6 +18,7 @@ import { cx } from "@/components/ui/cx";
 import { EmptyState } from "@/components/ui/empty-state";
 import { formatShortWeekdayDate } from "@/lib/i18n/date";
 import { useOnline } from "@/pwa/use-online";
+import { StartConfirmDialog } from "./start-confirm-dialog";
 import { categoryLookup } from "./session-logic";
 import { titleOfCategories } from "./session-title";
 
@@ -46,6 +47,8 @@ export function HomeTemplates() {
   const { catalog, bootstrap } = useCatalogStore({ catalog: true, bootstrap: true }, online);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  // R4.1 (D7): ยืนยันก่อนเริ่มจับเวลา — "repeat" หรือ id ของเทมเพลต · เวลานับจากแตะ "เริ่มเลย"
+  const [confirming, setConfirming] = useState<"repeat" | { templateId: string } | null>(null);
 
   const finishedRecent = useMemo(
     () => view.recentSessions.filter((s) => s.ended_at !== null).sort(compareSessionsDesc),
@@ -84,6 +87,7 @@ export function HomeTemplates() {
       },
     );
     setBusy(false);
+    setConfirming(null);
     if (!ok) setFailed(true);
   }
 
@@ -99,9 +103,12 @@ export function HomeTemplates() {
       },
     );
     setBusy(false);
+    setConfirming(null);
     if (!ok) setFailed(true);
   }
 
+  const confirmTpl =
+    confirming !== null && confirming !== "repeat" ? (view.templates.find((x) => x.id === confirming.templateId) ?? null) : null;
   const lastTitle = lastSession ? titleOfCategories(wireSessionCategories(lastSession, catOf), tLog, tCat) : "";
   const lastCounts = lastSession ? sessionSummaryCounts(lastSession) : null;
 
@@ -128,7 +135,7 @@ export function HomeTemplates() {
             type="button"
             disabled={disabledCard}
             aria-disabled={active ? "true" : undefined}
-            onClick={() => void startRepeat()}
+            onClick={() => setConfirming("repeat")}
             className={cx(
               CARD_BTN,
               active ? "cursor-not-allowed opacity-45" : "cursor-pointer active:opacity-70",
@@ -177,7 +184,7 @@ export function HomeTemplates() {
                     type="button"
                     disabled={disabledCard}
                     aria-disabled={active ? "true" : undefined}
-                    onClick={() => void startTemplate(tpl.id)}
+                    onClick={() => setConfirming({ templateId: tpl.id })}
                     className={cx(
                       CARD_BTN,
                       active ? "cursor-not-allowed opacity-45" : "cursor-pointer active:opacity-70",
@@ -198,6 +205,25 @@ export function HomeTemplates() {
           </ul>
         )}
       </section>
+
+      {confirming === "repeat" && lastSession && place ? (
+        <StartConfirmDialog
+          title={tLog("repeatConfirm.title", { place: place.name })}
+          detail={tLog("repeatConfirm.body", { title: lastTitle, date: formatShortWeekdayDate(lastSession.local_date, locale) })}
+          busy={busy}
+          onCancel={() => setConfirming(null)}
+          onOk={() => void startRepeat()}
+        />
+      ) : null}
+      {confirming !== null && confirming !== "repeat" && confirmTpl ? (
+        <StartConfirmDialog
+          title={tTemplates("startConfirm.title", { name: confirmTpl.name })}
+          detail={tTemplates("startConfirm.body", templateSummaryCounts(confirmTpl))}
+          busy={busy}
+          onCancel={() => setConfirming(null)}
+          onOk={() => void startTemplate(confirmTpl.id)}
+        />
+      ) : null}
     </div>
   );
 }

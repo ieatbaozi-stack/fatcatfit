@@ -15,6 +15,7 @@ import { cx } from "@/components/ui/cx";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingScreen } from "@/components/ui/loading-screen";
 import { useOnline } from "@/pwa/use-online";
+import { StartConfirmDialog } from "@/components/log/start-confirm-dialog";
 import { launchSeededSession } from "./start-seed";
 import { templatePreviewNames, templateSummaryCounts } from "./template-logic";
 
@@ -30,6 +31,8 @@ export function TemplatesScreen() {
   const { bootstrap, retry } = useCatalogStore({ catalog: true, bootstrap: true }, online);
   const [flashNode, showFlash] = useFlash(true);
   const [startingId, setStartingId] = useState<string | null>(null);
+  // R4.1 (D7): ยืนยันก่อนเริ่มจับเวลา
+  const [confirmId, setConfirmId] = useState<string | null>(null);
 
   const loading = !view.ready || (view.snapshot === null && bootstrap.status === "loading");
   const failed = view.snapshot === null && bootstrap.status === "error";
@@ -50,8 +53,11 @@ export function TemplatesScreen() {
       },
     );
     setStartingId(null);
+    setConfirmId(null);
     if (!ok) showFlash({ key: "actionFailed", text: tLog("saveFailed") });
   }
+
+  const confirmTpl = confirmId !== null ? (view.templates.find((x) => x.id === confirmId) ?? null) : null;
 
   return (
     <div className="flex flex-1 flex-col gap-4">
@@ -112,7 +118,7 @@ export function TemplatesScreen() {
                   <TextButton
                     disabled={active || startingId !== null || !place}
                     aria-disabled={active ? "true" : undefined}
-                    onClick={() => void handleStart(tpl.id)}
+                    onClick={() => setConfirmId(tpl.id)}
                     className="min-h-11 flex-none bg-surface-2 px-4"
                   >
                     {t("start")}
@@ -122,6 +128,16 @@ export function TemplatesScreen() {
             })}
           </ul>
         </div>
+      ) : null}
+
+      {confirmTpl ? (
+        <StartConfirmDialog
+          title={t("startConfirm.title", { name: confirmTpl.name })}
+          detail={t("startConfirm.body", templateSummaryCounts(confirmTpl))}
+          busy={startingId !== null}
+          onCancel={() => setConfirmId(null)}
+          onOk={() => void handleStart(confirmTpl.id)}
+        />
       ) : null}
 
       {flashNode}
