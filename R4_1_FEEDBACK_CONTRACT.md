@@ -20,7 +20,7 @@
    - ช่องน้ำหนักตัวกว้างพอดี `XXX.XX` และจัดกึ่งกลาง
    - แบ่งเป็น 2 กลุ่ม
      - **องค์ประกอบร่างกาย / Body Composition**: Body Fat % (ทศนิยม 1 ตำแหน่ง) · Muscle Mass (kg/lb ทศนิยม 2 ตำแหน่ง) · **Abdo Fat (ใหม่)**
-     - **สัดส่วนรอบวง / Body Measurements**: Waist · Hips · Chest · Arms · Thighs (cm/in ทศนิยม 1 ตำแหน่ง)
+     - **สัดส่วนรอบวง / Body Measurements**: Waist · Hips · Chest · Arms · Thighs (cm/in ทศนิยมไม่เกิน 2 ตำแหน่ง ตาม `BODY_RANGES.measurement` เดิมของ R4 · ไม่ลดเพื่อไม่ให้ข้อมูลเดิมที่มี 2 ตำแหน่งแก้ไม่ได้)
    - เอาช่อง Neck ออกจากฟอร์มใหม่ (ดู D2)
 2. **Abdo Fat**: migration `0009` เพิ่มคอลัมน์ `body_entry.visceral_fat` (ดู D1) · API · sync · offline · bootstrap · TH/EN
 3. **หน้าหลัก "ทำซ้ำครั้งก่อน"**: `<ConfirmDialog>` ก่อนเริ่ม โดยบอกว่าจะเริ่มจับเวลาทันทีจากชุดท่าของครั้งก่อน ([UX 22.5](docs/design/UX.md))
@@ -99,7 +99,7 @@
 
 ## 9. สถานะ
 
-ร่าง 1 (2026-12-06) → **boss อนุมัติ D1–D10 ตามที่เสนอ (2026-12-06)** → ต้นแบบ (D10) ∥ platform ∥ security-privacy (D9)
+ร่าง 1 (2026-12-06) → **boss อนุมัติ D1–D10 ตามที่เสนอ (2026-12-06)** → platform ✅ · pwa-offline ✅ · security-privacy D9 ✅ · ต้นแบบ D10 ✅ (`docs/design/prototypes/r4-1.html`) → **รอ boss ลองต้นแบบบน iPhone** ก่อน frontend
 
 ---
 
