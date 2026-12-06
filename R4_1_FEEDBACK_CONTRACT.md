@@ -1,6 +1,6 @@
 # R4_1_FEEDBACK_CONTRACT.md — แก้ตาม feedback หลังทดสอบ `v0.10.0` (`v0.10.1`)
 
-> ร่าง 1 · 2026-12-06 · ผู้เขียน: Lead (ร่วมกับ `researcher`, `architect`, `ux-brand`) · สถานะ: **boss อนุมัติ D1–D10 ตามที่เสนอ 2026-12-06 · ทำครบและผ่านเกต (ดู §9) · รอ PR `v0.10.1`**
+> ร่าง 1 · 2026-12-06 · ผู้เขียน: Lead (ร่วมกับ `researcher`, `architect`, `ux-brand`) · สถานะ: **boss อนุมัติ D1–D10 ตามที่เสนอ 2026-12-06 · ทำครบและผ่านเกต (ดู §9) · PR #37 merged 2026-12-06 · ออกรุ่น `v0.10.1` แล้ว**
 > ต่อจาก [R4_CONTRACT.md](R4_CONTRACT.md) (`v0.10.0` · PR #36 merged `53e0f7f`)
 > ที่มา: feedback ของ boss ใน [docs/reports/2026-12-02.md](docs/reports/2026-12-02.md) ("อัปเดต 18:25")
 > เอกสารอ้างอิง: [UX.md](docs/design/UX.md) ข้อ 22 · [ADR 0003](docs/adr/0003-data-model.md) ข้อ 3.5 · [ADR 0004](docs/adr/0004-offline-sync.md) ข้อ 4 (R4.1) · [research 2026-12-06](docs/research/2026-12-06-r4-1-body-scale-and-day-tags.md)
@@ -99,11 +99,11 @@
 
 ## 9. สถานะ
 
-ร่าง 1 (2026-12-06) → **boss อนุมัติ D1–D10 ตามที่เสนอ (2026-12-06)** → ต้นแบบ D10 ✅ (`docs/design/prototypes/r4-1.html` · boss อนุมัติแล้ว 2026-12-06) → platform ✅ · pwa-offline ✅ · security-privacy D9 ✅ · frontend ✅ · qa-test ✅ · Lead รันเกต ✅ → **ทำครบบน branch `r4-1-feedback` (`983549b`) รอ Lead เปิด PR**
+ร่าง 1 (2026-12-06) → **boss อนุมัติ D1–D10 ตามที่เสนอ (2026-12-06)** → ต้นแบบ D10 ✅ (`docs/design/prototypes/r4-1.html` · boss อนุมัติแล้ว 2026-12-06) → platform ✅ · pwa-offline ✅ · security-privacy D9 ✅ · frontend ✅ · qa-test ✅ · Lead รันเกต ✅ → ทำครบบน branch `r4-1-feedback` → **PR #37 CI เขียว 5/5 · merged 2026-12-06 (`069e8da`) · tag + Release `v0.10.1` · production `/api/health` ok (sin1)**
 
 **ผลเกต (2026-12-06 · Lead รันเอง):** lint · typecheck · unit 1626/1626 · `drizzle-kit check` · `catalog:check` · build ผ่าน · e2e เต็ม 691 passed / 165 skipped / 0 failed · `db:migrate` dev ถึง `0009` ✅ · QA: FAIL แรก (High CLS จากการจัดกึ่งกลาง) → แก้แล้ว · spec ใหม่ `tests/e2e/r4-1-feedback.spec.ts` 45/45 (repeat-each=3) · Security & Privacy PASS ไม่มีข้อค้าง
 
-**เกณฑ์ที่ยังไม่ยืนยัน:** ข้อ 5 (แถบวันที่บน WebKit/iPhone) — เครื่องที่ทำงานไม่มี WebKit ติดตั้ง จึงยังไม่ได้รัน WebKit จริง · boss ตรวจบน iPhone หลัง merge · CHANGELOG `[0.10.1]` หัวข้อ Fixed ยังเป็นข้อความที่ยังไม่ได้ยืนยันบนเครื่องจริง (Lead ตัดสิน)
+**เกณฑ์ที่ยังไม่ยืนยัน:** ข้อ 5 (แถบวันที่บน WebKit/iPhone) — เครื่องที่ทำงานไม่มี WebKit ติดตั้ง จึงยังไม่ได้รัน WebKit จริง · รอ boss ตรวจบน iPhone (production `v0.10.1`) · CHANGELOG `[0.10.1]` หัวข้อ Fixed ยังเป็นข้อความที่ยังไม่ได้ยืนยันบนเครื่องจริง (Lead ตัดสิน)
 
 **ข้อกำหนดที่คงไว้:** ทศนิยมการวัด (cm/in) ยัง 2 ตำแหน่งตามขอบเขต · ไม่ rollback production กลับ `v0.10.0` หลังมีคนบันทึก Abdo Fat (D3)
 
