@@ -288,8 +288,8 @@ function HistorySetRowImpl({
                 isActive ? "border-ink bg-surface-3" : bad ? "border-warn bg-surface-2" : "border-line bg-surface-2",
               )}
             >
-              <span className={cx("block w-full min-w-0 whitespace-nowrap rounded-box px-0.5 text-center", isActive && pad?.fresh && "bg-surface-2")}>
-                {display === "" ? "\u00a0" : display}
+              <span className="block w-full min-w-0 text-left">
+                <span className={cx("relative left-1/2 inline-block -translate-x-1/2 whitespace-nowrap rounded-box px-0.5 text-left", isActive && pad?.fresh && "bg-surface-2")}>{display === "" ? "\u00a0" : display}</span>
               </span>
             </button>
           );

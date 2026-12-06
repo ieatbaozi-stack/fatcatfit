@@ -447,8 +447,8 @@ function BodyFormBody({
             on ? "border-ink bg-surface-3" : showErr ? "border-warn bg-paper-2" : "border-line bg-paper-2",
           )}
         >
-          <span className={cx("whitespace-nowrap rounded-box px-0.5", on && activePad.fresh && "bg-surface-2")}>
-            {displayText === "" ? "\u00a0" : displayText}
+          <span className="block w-full text-left">
+            <span className={cx("relative left-1/2 inline-block -translate-x-1/2 whitespace-nowrap rounded-box px-0.5 text-left", on && activePad.fresh && "bg-surface-2")}>{displayText === "" ? "\u00a0" : displayText}</span>
           </span>
         </button>
         {showErr && err ? (

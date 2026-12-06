@@ -286,7 +286,10 @@ function SetRowImpl({
           on ? "border-ink" : bad ? "border-warn" : "border-transparent",
         )}
       >
-        <span className={cx("block w-full min-w-0 whitespace-nowrap rounded-box px-0.5 text-center", on && pad.fresh && "bg-surface-2")}>{text === "" ? "\u00a0" : text}</span>
+        {/* ตำแหน่ง layout ของข้อความคงที่ แล้วจัดกลางด้วย transform → ความยาวเปลี่ยนไม่เกิด layout shift (CLS=0) */}
+        <span className="block w-full min-w-0 text-left">
+          <span className={cx("relative left-1/2 inline-block -translate-x-1/2 whitespace-nowrap rounded-box px-0.5 text-left", on && pad.fresh && "bg-surface-2")}>{text === "" ? "\u00a0" : text}</span>
+        </span>
       </button>
     );
   };

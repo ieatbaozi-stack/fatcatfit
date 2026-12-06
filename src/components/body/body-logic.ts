@@ -207,13 +207,6 @@ export function buildBodyFormInitial(
   };
 }
 
-export function hasAnyBodyDetails(
-  v: Pick<BodyFormValues, "body_fat_pct" | "muscle" | "measurements"> & { visceral_fat?: number | null },
-): boolean {
-  if (v.body_fat_pct !== null || v.muscle !== null || (v.visceral_fat ?? null) !== null) return true;
-  return BODY_SITES.some((s) => v.measurements[s] !== null);
-}
-
 export function isBodyDateValid(localDate: string): boolean {
   return isRealCalendarDate(localDate) && localDate >= BODY_RANGES.localDateMin;
 }

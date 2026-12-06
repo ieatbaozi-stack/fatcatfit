@@ -66,8 +66,10 @@ describe("SetRow (CR6.1)", () => {
     expect(cells[0].textContent).toBe("2200");
     for (const c of cells) {
       expect(c.className).toContain("text-center");
-      expect(c.querySelector("span")?.className).not.toContain("truncate");
-      expect(c.querySelector("span")?.className).toContain("whitespace-nowrap");
+      expect(c.querySelector("span span")?.className).not.toContain("truncate");
+      // R4.1 CLS=0: ข้อความตำแหน่ง layout คงที่ จัดกลางด้วย transform
+      expect(c.querySelector("span span")?.className).toContain("whitespace-nowrap");
+      expect(c.querySelector("span span")?.className).toContain("-translate-x-1/2");
     }
     cleanup();
     row({ set: dset("s1", { weight_input: 888.88, weight_unit: "kg", reps: 8 }) });
