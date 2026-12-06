@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WireTemplate } from "@/lib/data/shared/template";
 import type { WireSession } from "@/lib/data/shared/workout";
@@ -267,8 +267,18 @@ describe("HomeTemplates (R4 UX 21.1)", () => {
     expect(allLink.getAttribute("href")).toBe("/me/templates");
     expect(allLink.className).toContain("min-h-11");
 
+    // R4.1 D7: ยืนยันก่อน · ยกเลิก = ไม่สร้างเซสชัน
+    fireEvent.click(screen.getByRole("button", { name: /Push A/ }));
+    const dlg = screen.getByRole("dialog");
+    expect(dlg.textContent).toContain("เริ่ม Push A?");
+    expect(dlg.textContent).toContain("เวลาจะเริ่มนับทันที");
+    fireEvent.click(within(dlg).getByRole("button", { name: "ยกเลิก" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(m.startSessionFromSeed).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /Push A/ }));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Push A/ }));
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "เริ่มเลย" }));
     });
     expect(m.startSessionFromSeed).toHaveBeenCalledWith({
       kind: "template",
@@ -276,6 +286,26 @@ describe("HomeTemplates (R4 UX 21.1)", () => {
       place: expect.objectContaining({ id: "p1", name: "ยิมใกล้บ้าน" }),
     });
     expect(m.queueFlash).toHaveBeenCalledWith(expect.objectContaining({ text: "ข้าม 2 ท่าที่ถูกลบไปแล้ว" }));
+    expect(m.push).toHaveBeenCalledWith("/log");
+  });
+
+  it("repeat card asks to confirm first (R4.1 D7): cancel creates nothing, ok starts from the last session", async () => {
+    m.view = baseView({ recentSessions: [makeSession()] });
+    m.startSessionFromSeed.mockResolvedValueOnce({ ok: true, draft: {}, skippedDeletedCount: 0 });
+    renderWithIntl(<HomeTemplates />);
+
+    fireEvent.click(screen.getByRole("button", { name: /อก/ }));
+    const dlg = screen.getByRole("dialog");
+    expect(dlg.textContent).toContain("ทำซ้ำครั้งก่อนที่ ยิมใกล้บ้าน?");
+    expect(dlg.textContent).toContain("เวลาจะเริ่มนับทันที");
+    fireEvent.click(within(dlg).getByRole("button", { name: "ยกเลิก" }));
+    expect(m.startSessionFromSeed).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /อก/ }));
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "เริ่มเลย" }));
+    });
+    expect(m.startSessionFromSeed).toHaveBeenCalledWith(expect.objectContaining({ kind: "repeat" }));
     expect(m.push).toHaveBeenCalledWith("/log");
   });
 

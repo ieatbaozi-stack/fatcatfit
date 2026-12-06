@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PAD_SPACE_CLASS } from "@/components/log/num-pad";
 import { ProgressScreen } from "@/components/progress/progress-screen";
 import type { WireBodyEntry } from "@/lib/data/shared/body";
+import type { SaveBodyEntryInput } from "@/lib/offline/body";
 import type { LocalView } from "@/lib/offline/client";
 import { renderWithIntl } from "../test-utils";
 import { BodyFormScreen } from "./body-form-screen";
@@ -13,7 +14,7 @@ import { BodyTab } from "./body-tab";
 const m = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
-  saveBodyEntry: vi.fn(async () => ({ ok: true, id: "be1", result: "queued" })),
+  saveBodyEntry: vi.fn(async (input: SaveBodyEntryInput) => ({ ok: true, id: input.id ?? "be1", result: "queued" })),
   deleteBodyEntry: vi.fn(async () => ({ ok: true, result: "queued" })),
   view: null as unknown as LocalView,
 }));
@@ -77,6 +78,7 @@ function sampleEntry(over: Partial<WireBodyEntry> = {}): WireBodyEntry {
     body_fat_pct: 18.5,
     muscle_kg: 33,
     muscle_input: 33,
+    visceral_fat: null,
     created_at: "2026-12-01T08:00:00Z",
     updated_at: "2026-12-01T08:00:00Z",
     client_updated_at: "2026-12-01T08:00:00Z",
@@ -160,6 +162,7 @@ function baseView(over: Partial<LocalView> = {}): LocalView {
 }
 
 beforeEach(() => {
+  m.saveBodyEntry.mockClear();
   window.history.replaceState({}, "", "/progress");
   m.view = baseView();
 });
@@ -194,9 +197,11 @@ describe("body-logic pure helpers", () => {
       weight: 70,
       body_fat_pct: null,
       muscle: null,
+      visceral_fat: null,
       measurements: { waist: null, chest: null, hip: null, arm: null, thigh: null, neck: null },
     };
     expect(isBodyFormDirty(base, base)).toBe(false);
+    expect(isBodyFormDirty(base, { ...base, visceral_fat: 9.5 })).toBe(true);
     expect(isBodyFormDirty(base, { ...base, weight: 70.5 })).toBe(true);
   });
 });
@@ -239,7 +244,7 @@ describe("ProgressScreen & BodyTab (/progress)", () => {
 });
 
 describe("BodyFormScreen (/progress/body)", () => {
-  it("uses zero <input type='number'>, opens NumPad, prefills latest weight on create, collapses details by default, validates out-of-range", async () => {
+  it("uses zero <input type='number'>, opens NumPad, prefills latest weight on create, details open by default, validates out-of-range", async () => {
     window.history.replaceState({}, "", "/progress/body");
     m.view = baseView({ recentBodyEntries: [sampleEntry({ weight_input: 72.5, weight_kg: 72.5 })] });
 
@@ -247,22 +252,24 @@ describe("BodyFormScreen (/progress/body)", () => {
     expect(document.querySelectorAll('input[type="number"]')).toHaveLength(0);
     expect(container.querySelector("[data-page-root]")?.className).toContain(PAD_SPACE_CLASS);
 
-    // Collapsible details closed by default on create
+    // R4.1 (UX 22.6.3): details open by default on create, two groups, still collapsible
     const toggle = screen.getByRole("button", { name: "เพิ่มรายละเอียด" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("textbox", { name: /ไขมัน/ })).toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("heading", { name: "องค์ประกอบร่างกาย" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "สัดส่วนรอบวง" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: /ไขมันร่างกาย/ })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: /เอว/ })).toBeTruthy();
+    // Date input: iOS overflow fix classes
+    const date = container.querySelector('input[type="date"]') as HTMLInputElement;
+    for (const c of ["appearance-none", "block", "min-w-0", "max-w-full"]) expect(date.className).toContain(c);
 
-    // Weight prefilled with 72.5; +0.5 nudge -> 73
+    // Weight prefilled with 72.5; +0.5 nudge -> 73 · centered, w-24
     const weightCell = screen.getByRole("textbox", { name: /น้ำหนัก \(kg\)/ });
     expect(weightCell.textContent?.trim()).toBe("72.5");
+    expect(weightCell.className).toContain("text-center");
+    expect(weightCell.className).toContain("w-24");
     fireEvent.click(screen.getByRole("button", { name: "เพิ่ม" }));
     expect(weightCell.textContent?.trim()).toBe("73");
-
-    // Expand details -> 8 more NumPad fields visible (fat, muscle, 6 sites)
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByRole("textbox", { name: /ไขมัน/ })).toBeTruthy();
-    expect(screen.getByRole("textbox", { name: /เอว/ })).toBeTruthy();
 
     // Open NumPad on weight, enter 999 (out of range) -> inline error + Save disabled
     fireEvent.click(weightCell);
@@ -274,7 +281,69 @@ describe("BodyFormScreen (/progress/body)", () => {
     expect((screen.getByRole("button", { name: "บันทึก" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("edit mode auto-expands details when present, supports delete ConfirmDialog & dirty back guard", async () => {
+  it("Abdo Fat: hint, 1-59 with at most 1 decimal, saved as visceral_fat; Neck hidden on new entries (D1 D2)", async () => {
+    window.history.replaceState({}, "", "/progress/body");
+    m.view = baseView({ recentBodyEntries: [sampleEntry({ weight_input: 72.5, weight_kg: 72.5 })] });
+    renderWithIntl(<BodyFormScreen />);
+
+    expect(screen.getByText("Visceral Fat Level")).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: /คอ/ })).toBeNull();
+
+    const abdo = screen.getByRole("textbox", { name: /ไขมันช่องท้อง/ });
+    fireEvent.click(abdo);
+    const pad = document.querySelector("[data-num-pad]") as HTMLElement;
+    // 60 -> out of range
+    for (const d of ["6", "0"]) fireEvent.click(within(pad).getByRole("button", { name: d }));
+    fireEvent.click(within(pad).getByRole("button", { name: "ซ่อนแป้นตัวเลข" }));
+    expect(screen.getByRole("alert").textContent).toContain("59");
+    expect((screen.getByRole("button", { name: "บันทึก" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // 9.55 -> second decimal is not accepted by the pad (stays 9.5)
+    fireEvent.click(abdo);
+    for (const d of ["9", "จุดทศนิยม", "5", "5"]) fireEvent.click(within(pad).getByRole("button", { name: d }));
+    fireEvent.click(within(pad).getByRole("button", { name: "ซ่อนแป้นตัวเลข" }));
+    expect(abdo.textContent?.trim()).toBe("9.5");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "บันทึก" }));
+    });
+    expect(m.saveBodyEntry).toHaveBeenCalledTimes(1);
+    const arg = m.saveBodyEntry.mock.calls[0][0];
+    expect(arg.visceral_fat).toBe(9.5);
+    expect(arg.measurements.map((x) => x.site)).toEqual(["waist", "hip", "chest", "arm", "thigh"]);
+  });
+
+  it("old entry with Neck: shows Neck + note, Clear sends neck null (delete); untouched Neck stays in the payload (D2)", async () => {
+    window.history.replaceState({}, "", "/progress/body?id=be1");
+    const neck = {
+      id: "bm2",
+      body_entry_id: "be1",
+      site: "neck" as const,
+      value_m: 0.385,
+      value_input: 38.5,
+      value_unit: "cm" as const,
+      created_at: "2026-12-01T08:00:00Z",
+      updated_at: "2026-12-01T08:00:00Z",
+      client_updated_at: "2026-12-01T08:00:00Z",
+    };
+    const e = sampleEntry();
+    m.view = baseView({ recentBodyEntries: [{ ...e, measurements: [...e.measurements, neck] }] });
+    renderWithIntl(<BodyFormScreen />);
+
+    expect(screen.getByRole("textbox", { name: /คอ/ }).textContent?.trim()).toBe("38.5");
+    expect(screen.getByText("ฟอร์มใหม่ไม่มีช่องนี้แล้ว · ค่าเดิมเก็บไว้ให้")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "ลบค่าคอ" }));
+    expect(screen.getByRole("textbox", { name: /คอ/ }).textContent?.trim()).toBe("");
+    // the field stays until saved (clearing by mistake is recoverable)
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "บันทึก" }));
+    });
+    const arg = m.saveBodyEntry.mock.calls[0][0];
+    const sent = arg.measurements.find((x) => x.site === "neck");
+    expect(sent?.value_input).toBeNull();
+  });
+
+  it("edit mode keeps details open, supports delete ConfirmDialog & dirty back guard", async () => {
     window.history.replaceState({}, "", "/progress/body?id=be1");
     m.view = baseView({ recentBodyEntries: [sampleEntry()] });
 
@@ -306,9 +375,9 @@ describe("BodyFormScreen (/progress/body)", () => {
 
     renderWithIntl(<BodyFormScreen />);
     const toggle = screen.getByRole("button", { name: "เพิ่มรายละเอียด" });
-    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
 
-    const fatCell = screen.getByRole("textbox", { name: /ไขมัน/ });
+    const fatCell = screen.getByRole("textbox", { name: /ไขมันร่างกาย/ });
     fireEvent.click(fatCell);
     const pad = document.querySelector("[data-num-pad]") as HTMLElement;
     for (const d of ["9", "9"]) fireEvent.click(within(pad).getByRole("button", { name: d }));
@@ -316,7 +385,7 @@ describe("BodyFormScreen (/progress/body)", () => {
 
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.getByRole("alert").textContent).toContain("ไขมัน (%)");
+    expect(screen.getByRole("alert").textContent).toContain("ไขมันร่างกาย (%)");
     expect((screen.getByRole("button", { name: "บันทึก" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

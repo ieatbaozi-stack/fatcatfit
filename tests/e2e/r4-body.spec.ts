@@ -30,7 +30,8 @@ type Result = { op_id: string | null; status: "applied" | "stale" | "rejected"; 
 
 const H = 3600_000;
 const DAY = 24 * H;
-const BODY_SITES = ["waist", "chest", "hip", "arm", "thigh", "neck"] as const;
+/** R4.1 (D2): ช่องสัดส่วนของฟอร์มใหม่ (ไม่มีคอ) ตามลำดับที่แสดง */
+const FORM_SITES = ["waist", "hip", "chest", "arm", "thigh"] as const;
 
 async function push(u: TestUser, ops: Op[]): Promise<Result[]> {
   const body = {
@@ -247,8 +248,11 @@ test.describe("R4 /progress & /progress/body: D5 tabs, NumPad, CLS=0, validation
     // Prefilled weight from onboarding (70)
     await expect(bodyCell(page, "weight")).toContainText("70");
 
-    // Details collapsed by default
+    // R4.1 (UX 22.6.3): details expanded by default · still collapsible
     const detailsToggle = page.getByRole("button", { name: msg(l, "body.addDetails") });
+    await expect(detailsToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(bodyCell(page, "body_fat_pct")).toBeVisible();
+    await detailsToggle.click();
     await expect(detailsToggle).toHaveAttribute("aria-expanded", "false");
     await expect(bodyCell(page, "body_fat_pct")).toHaveCount(0);
 
@@ -283,14 +287,16 @@ test.describe("R4 /progress & /progress/body: D5 tabs, NumPad, CLS=0, validation
     await expect(page.locator('p[role="alert"]')).toHaveCount(0);
     await expect(saveBtn).toBeEnabled();
 
-    // Expand "เพิ่มรายละเอียด" -> fat, muscle, and all 6 BODY_SITES visible
+    // Expand "เพิ่มรายละเอียด" -> fat, muscle, Abdo Fat and the 5 form sites visible (R4.1 D2: no Neck in a new entry)
     await detailsToggle.click();
     await expect(detailsToggle).toHaveAttribute("aria-expanded", "true");
     await expect(bodyCell(page, "body_fat_pct")).toBeVisible();
     await expect(bodyCell(page, "muscle")).toBeVisible();
-    for (const site of BODY_SITES) {
+    await expect(bodyCell(page, "visceral_fat")).toBeVisible();
+    for (const site of FORM_SITES) {
       await expect(bodyCell(page, site)).toBeVisible();
     }
+    await expect(bodyCell(page, "neck")).toHaveCount(0);
 
     // Out-of-range detail (body_fat_pct = 99) keeps Save disabled even if details collapsed
     await enterBodyValue(page, l, "body_fat_pct", "99");
@@ -300,7 +306,7 @@ test.describe("R4 /progress & /progress/body: D5 tabs, NumPad, CLS=0, validation
     await expect(page.locator('p[role="alert"]')).toBeVisible();
     await expect(saveBtn).toBeDisabled();
 
-    // Re-expand, fix body_fat_pct -> 18.5, step with Next through muscle -> waist -> ... -> neck with 0 CLS
+    // Re-expand, fix body_fat_pct -> 18.5, step with Next through waist -> hip -> chest -> arm -> thigh (R4.1 order) with 0 CLS
     await detailsToggle.click();
     await enterBodyValue(page, l, "body_fat_pct", "18.5");
     await enterBodyValue(page, l, "muscle", "33");
@@ -310,15 +316,13 @@ test.describe("R4 /progress & /progress/body: D5 tabs, NumPad, CLS=0, validation
     await padKey(page, l, "8").click();
     await padKey(page, l, "2").click();
     await padKey(page, l, "next").click();
-    await expect(bodyCell(page, "chest")).toHaveAttribute("data-active", "1");
-    await padKey(page, l, "next").click();
     await expect(bodyCell(page, "hip")).toHaveAttribute("data-active", "1");
+    await padKey(page, l, "next").click();
+    await expect(bodyCell(page, "chest")).toHaveAttribute("data-active", "1");
     await padKey(page, l, "next").click();
     await expect(bodyCell(page, "arm")).toHaveAttribute("data-active", "1");
     await padKey(page, l, "next").click();
     await expect(bodyCell(page, "thigh")).toHaveAttribute("data-active", "1");
-    await padKey(page, l, "next").click();
-    await expect(bodyCell(page, "neck")).toHaveAttribute("data-active", "1");
     await padKey(page, l, "3").click();
     await padKey(page, l, "8").click();
     await hidePad(page, l);
@@ -448,7 +452,7 @@ test.describe("R4 Body >60d pagination, edit >60d entry, Soft Delete, and Offlin
     expect(formRes?.status()).toBe(200);
     await waitAppReady(page);
     await enterBodyValue(page, l, "weight", "71.5");
-    await page.getByRole("button", { name: msg(l, "body.addDetails") }).click();
+    await expect(page.getByRole("button", { name: msg(l, "body.addDetails") })).toHaveAttribute("aria-expanded", "true"); // R4.1: expanded by default
     await enterBodyValue(page, l, "body_fat_pct", "17.5");
     await enterBodyValue(page, l, "waist", "80");
     await page.getByRole("button", { name: msg(l, "body.save"), exact: true }).click();
@@ -547,7 +551,7 @@ test.describe("R4 Body DESIGN.md 360px Light/Dark TH/EN audit", () => {
         await page.getByRole("link", { name: new RegExp(msg(l, "body.logWeight")) }).click();
         await expect(page).toHaveURL(/\/progress\/body$/);
         await expect(page.locator('input[type="number"]')).toHaveCount(0);
-        await page.getByRole("button", { name: msg(l, "body.addDetails") }).click();
+        await expect(page.getByRole("button", { name: msg(l, "body.addDetails") })).toHaveAttribute("aria-expanded", "true"); // R4.1: expanded by default
         await bodyCell(page, "weight").click();
         await expect(page.locator('[data-num-pad][data-open="1"]')).toBeVisible();
         await check("progress-body-create-numpad");

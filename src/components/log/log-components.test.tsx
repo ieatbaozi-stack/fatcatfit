@@ -60,6 +60,42 @@ describe("SetRow (CR6.1)", () => {
     fireEvent.click(cells[1]);
     expect(p.onPad).toHaveBeenCalledWith("e1", "s1", "reps");
   });
+  it("R4.1: ไม่มี truncate ในช่องตัวเลข · เลขชิดกลาง · ค่ายาวเกิน 6 ตัวอักษรย่อเป็น 14px ไม่ตัด", () => {
+    row({ set: dset("s1", { weight_input: 2200, weight_unit: "lb", reps: 888 }), weightUnit: "lb" });
+    const cells = document.querySelectorAll<HTMLElement>("button[data-pad-cell]");
+    expect(cells[0].textContent).toBe("2200");
+    for (const c of cells) {
+      expect(c.className).toContain("text-center");
+      expect(c.querySelector("span span")?.className).not.toContain("truncate");
+      // R4.1 CLS=0: ข้อความตำแหน่ง layout คงที่ จัดกลางด้วย transform
+      expect(c.querySelector("span span")?.className).toContain("whitespace-nowrap");
+      expect(c.querySelector("span span")?.className).toContain("-translate-x-1/2");
+    }
+    cleanup();
+    row({ set: dset("s1", { weight_input: 888.88, weight_unit: "kg", reps: 8 }) });
+    const w = document.querySelectorAll<HTMLElement>("button[data-pad-cell]")[0];
+    expect(w.textContent).toBe("888.88");
+    expect(w.className).toContain("text-body");
+    cleanup();
+    row({ set: dset("s1", { weight_input: 2200.5, weight_unit: "lb", reps: 8 }), weightUnit: "lb" });
+    const big = document.querySelectorAll<HTMLElement>("button[data-pad-cell]")[0];
+    expect(big.textContent).toBe("2200.5");
+    cleanup();
+    row({ set: dset("s1", { weight_input: 1102.55, weight_unit: "lb", reps: 8 }), weightUnit: "lb" });
+    const wide = document.querySelectorAll<HTMLElement>("button[data-pad-cell]")[0];
+    expect(wide.textContent).toBe("1102.55");
+    expect(wide.className).toContain("text-caption");
+  });
+  it("R4.1 D5: ช่องเวลาว่างแสดง 0:00:00 สีจาง อ่านว่า ว่าง · ค่าแสดง H:MM:SS เสมอ", () => {
+    row({ ex: { ...ex(), track_type: "duration" }, model: { prev: null, ghost: EMPTY_SET_VALUES, effective: EMPTY_SET_VALUES } });
+    const cell = document.querySelector<HTMLElement>('button[data-field="duration"]')!;
+    expect(cell.textContent).toBe("0:00:00");
+    expect(cell.className).toContain("text-ink-3");
+    expect(cell.getAttribute("aria-label")).toContain("ว่าง");
+    cleanup();
+    row({ ex: { ...ex(), track_type: "duration" }, set: dset("s1", { duration_s: 1800 }), model: { prev: null, ghost: EMPTY_SET_VALUES, effective: EMPTY_SET_VALUES } });
+    expect(document.querySelector<HTMLElement>('button[data-field="duration"]')!.textContent).toBe("0:30:00");
+  });
   it("ตัวจางแสดงเป็นค่าแนะนำ · กด ✓ แถวตาถัดไปใช้ตัวจางเป็นค่าจริง", () => {
     const p = row();
     expect(screen.getByRole("button", { name: /ค่าแนะนำ 50/ })).toBeTruthy();

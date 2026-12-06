@@ -136,6 +136,8 @@ export const bodyEntry = pgTable(
     bodyFatPct: doublePrecision("body_fat_pct"),
     muscleKg: doublePrecision("muscle_kg"),
     muscleInput: doublePrecision("muscle_input"),
+    // R4.1 (migration 0009): Abdo Fat / Visceral Fat Level — ตัวเลขไม่มีหน่วย 1–59
+    visceralFat: doublePrecision("visceral_fat"),
     createdAt: instant("created_at").notNull(),
     updatedAt: instant("updated_at").notNull(),
     clientUpdatedAt: instant("client_updated_at").notNull(),
@@ -163,6 +165,10 @@ export const bodyEntry = pgTable(
       sql`${t.muscleInput} IS NULL OR (${t.weightUnit} = 'kg' AND ${t.muscleInput} BETWEEN ${num(BODY_RANGES.muscle.kg.min)} AND ${num(BODY_RANGES.muscle.kg.max)}) OR (${t.weightUnit} = 'lb' AND ${t.muscleInput} BETWEEN ${num(BODY_RANGES.muscle.lb.min)} AND ${num(BODY_RANGES.muscle.lb.max)})`,
     ),
     check("body_entry_local_date_check", sql`${t.localDate} >= '${sql.raw(BODY_RANGES.localDateMin)}'`),
+    check(
+      "body_entry_visceral_fat_check",
+      sql`${t.visceralFat} IS NULL OR ${t.visceralFat} BETWEEN ${num(BODY_RANGES.visceralFat.min)} AND ${num(BODY_RANGES.visceralFat.max)}`,
+    ),
   ],
 );
 

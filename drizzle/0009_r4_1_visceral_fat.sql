@@ -1,0 +1,2 @@
+ALTER TABLE "body_entry" ADD COLUMN "visceral_fat" double precision;--> statement-breakpoint
+ALTER TABLE "body_entry" ADD CONSTRAINT "body_entry_visceral_fat_check" CHECK ("body_entry"."visceral_fat" IS NULL OR "body_entry"."visceral_fat" BETWEEN 1 AND 59);

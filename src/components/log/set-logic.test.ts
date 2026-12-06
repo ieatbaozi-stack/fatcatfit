@@ -14,6 +14,7 @@ import {
   hasRequired,
   limitsOf,
   paceOf,
+  padTimeText,
   setField,
   setLabels,
   stepOf,
@@ -368,5 +369,15 @@ describe("padScrollDelta (เลื่อนครั้งเดียว)", ()
   it("ถูกแป้นบัง = เลื่อนลงให้พ้นแป้น 16 · อยู่ใต้แถบบน = เลื่อนขึ้น", () => {
     expect(padScrollDelta({ top: 480, bottom: 536 }, view)).toBe(52);
     expect(padScrollDelta({ top: 60, bottom: 116 }, view)).toBe(-56);
+  });
+});
+
+describe("padTimeText (R4.1 D5)", () => {
+  it("แป้นแสดงเวลา H:MM:SS เสมอ", () => {
+    expect(padTimeText("duration", null)).toBe("0:00:00");
+    expect(padTimeText("duration", "")).toBe("0:00:00");
+    expect(padTimeText("duration", "3")).toBe("0:00:03");
+    expect(padTimeText("duration", "300")).toBe("0:03:00");
+    expect(padTimeText("duration", "13000")).toBe("1:30:00");
   });
 });

@@ -41,6 +41,12 @@ async function push(u: TestUser, ops: Op[]): Promise<Result[]> {
   return ((await res.json()) as { results: Result[] }).results;
 }
 
+/** R4.1 (D7 · UX 22.5): การ์ดทำซ้ำครั้งก่อน / เทมเพลต เปิดกล่องยืนยันก่อน → "เริ่มเลย" */
+async function confirmStartOk(page: Page, l: L) {
+  await expect(confirmBox(page)).toBeVisible();
+  await confirmBox(page).getByRole("button", { name: msg(l, "log.repeatConfirm.ok"), exact: true }).click();
+}
+
 async function catalogId(sourceRef: string): Promise<string> {
   const rows = await sql<{ id: string }>("select id from exercise where source_ref = $1 and owner_user_id is null", [sourceRef]);
   expect(rows.length, `catalog ${sourceRef}`).toBe(1);
@@ -273,8 +279,9 @@ test.describe("R4 Home: empty state -> Repeat Last & noTemplatesHint -> SummaryV
     await expect(hintLink).toBeVisible();
     await expect(hintLink).toHaveAttribute("href", "/me/templates");
 
-    // 3. Do 2nd workout via Repeat Last (1-tap!) -> tick set -> save as template from SummaryView <Sheet>
+    // 3. Do 2nd workout via Repeat Last (tap + confirm, R4.1 D7) -> tick set -> save as template from SummaryView <Sheet>
     await page.getByRole("button", { name: new RegExp(msg(l, "exercise.category.chest")) }).click();
+    await confirmStartOk(page, l); // R4.1 D7: ยืนยันก่อนเริ่มจับเวลา
     await expect(page).toHaveURL(/\/log$/);
     await enterValue(page, l, cell(page, l, "weight").last(), "42.5");
     await enterValue(page, l, cell(page, l, "reps").last(), "10");
@@ -426,8 +433,9 @@ test.describe("R4 1-tap start (D1/D3/D4) & Post-Workout Routine Sync (D2)", () =
     await waitAppReady(page);
     await waitLocalReady(page, id);
 
-    // 1. D4: Repeat Last -> 1 tap directly to /log, 3 unchecked rows preserving W / 1 / 2
+    // 1. D4: Repeat Last -> confirm (R4.1 D7) -> /log, 3 unchecked rows preserving W / 1 / 2
     await page.getByRole("button", { name: new RegExp(msg(l, "exercise.category.chest")) }).click();
+    await confirmStartOk(page, l); // R4.1 D7: ยืนยันก่อนเริ่มจับเวลา
     await expect(page).toHaveURL(/\/log$/);
     const sec = page.locator("section").first();
     await expect(sec.locator("[data-set-wrap]")).toHaveCount(3);
@@ -443,6 +451,7 @@ test.describe("R4 1-tap start (D1/D3/D4) & Post-Workout Routine Sync (D2)", () =
 
     // 2. D1 + D3: 1-tap start from template with deleted exercise -> skips deleted exercise + toast
     await page.getByRole("button", { name: /Push With Deleted/ }).click();
+    await confirmStartOk(page, l); // R4.1 D7: ยืนยันก่อนเริ่มจับเวลา
     await expect(page).toHaveURL(/\/log$/);
     await expect(
       page.getByRole("status").filter({ hasText: msg(l, "templates.skippedDeletedToast").replace("{count}", "1") }),
@@ -487,6 +496,7 @@ test.describe("R4 1-tap start (D1/D3/D4) & Post-Workout Routine Sync (D2)", () =
 
     // 3. D2: Adding ONLY a warmup set (3 working sets unchanged) does NOT show Routine Sync
     await page.getByRole("button", { name: /Push With Deleted/ }).click();
+    await confirmStartOk(page, l); // R4.1 D7: ยืนยันก่อนเริ่มจับเวลา
     await expect(page).toHaveURL(/\/log$/);
     const sec2 = page.locator("section").first();
     // Change set 0 to warmup, then add a 4th set so there are 1 warmup + 3 normal
@@ -506,6 +516,7 @@ test.describe("R4 1-tap start (D1/D3/D4) & Post-Workout Routine Sync (D2)", () =
 
     // 4. Routine Sync -> Save as new template
     await page.getByRole("button", { name: /Push With Deleted/ }).click();
+    await confirmStartOk(page, l); // R4.1 D7: ยืนยันก่อนเริ่มจับเวลา
     await expect(page).toHaveURL(/\/log$/);
     const sec3 = page.locator("section").first();
     await enterValue(page, l, cell(sec3, l, "weight").nth(0), "55");
@@ -808,6 +819,7 @@ test.describe("R4 Templates DESIGN.md 360px Light/Dark TH/EN audit", () => {
         await page.goto("/");
         await waitAppReady(page);
         await page.getByRole("button", { name: /Upper Routine/ }).click();
+        await confirmStartOk(page, l); // R4.1 D7: ยืนยันก่อนเริ่มจับเวลา
         await expect(page).toHaveURL(/\/log$/);
         const sec = page.locator("section").first();
         await enterValue(page, l, cell(sec, l, "weight").nth(0), "35");

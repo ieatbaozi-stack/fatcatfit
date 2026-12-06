@@ -130,7 +130,7 @@ $b = New-Object byte[] 32
 
 ### 2.3 วิธีเปิดใช้ (ใช้แล้วกับ v0.2.0 ตอน deploy 2026-11-19 — ตั้งตัวแปร**ก่อน** merge pull request ที่มี migration)
 
-migration บน production รันแล้วตั้งแต่ v0.2.0 (`0001` · 2026-11-19) ถึง v0.8.0 (`0007` · 2026-11-29 · ผ่าน `MIGRATE_ON_DEPLOY=1` · Lead ตรวจ `/api/health` แล้ว) · ปัจจุบัน `drizzle/` มี `0000`–`0008` (R0–R4; `0008_r4_templates_body.sql` รอ merge R4 `v0.10.0` เพื่อรันบน production) · ฐาน dev ไม่รันอัตโนมัติ (Lead รัน `npm run db:migrate` เองเมื่อมี migration ใหม่) · ก่อน merge PR ที่มี migration ใหม่ทุกครั้ง ให้ boss ตรวจว่า `MIGRATE_ON_DEPLOY` = `1` ยังตั้งอยู่ใน Vercel → Settings → Environment Variables (ติ๊กเฉพาะ Production) ตามขั้นตอนด้านล่าง
+migration บน production รันแล้วตั้งแต่ v0.2.0 (`0001` · 2026-11-19) ถึง v0.10.0 (`0008_r4_templates_body.sql` · รันกับ merge R4) · ปัจจุบัน `drizzle/` มี `0000`–`0009` (R0–R4.1; `0009_r4_1_visceral_fat.sql` เพิ่มคอลัมน์ไขมันช่องท้อง รอ merge R4.1 `v0.10.1` เพื่อรันบน production · ฐาน dev Lead รัน migrate ถึง `0009` แล้วเมื่อ 2026-12-06 · `MIGRATE_ON_DEPLOY` ต้องยัง = `1` บน Production ก่อน merge) · ฐาน dev ไม่รันอัตโนมัติ (Lead รัน `npm run db:migrate` เองเมื่อมี migration ใหม่) · ก่อน merge PR ที่มี migration ใหม่ทุกครั้ง ให้ boss ตรวจว่า `MIGRATE_ON_DEPLOY` = `1` ยังตั้งอยู่ใน Vercel → Settings → Environment Variables (ติ๊กเฉพาะ Production) ตามขั้นตอนด้านล่าง
 
 เมื่อ Lead แจ้งว่าถึงเวลา (migration ครั้งถัดไป):
 1. Vercel → โปรเจกต์ → **Settings → Environment Variables → Add**

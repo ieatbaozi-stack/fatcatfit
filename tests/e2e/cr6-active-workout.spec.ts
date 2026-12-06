@@ -254,19 +254,19 @@ test.describe("CR6 โครงจอ · ปุ่มไม่ลอย (เก�
     // CR6.1 K1: ไม่มีช่องพิมพ์ในตารางเซ็ต (เดิมตรวจ inputmode decimal/numeric ของ <input>)
     expect(await page.locator("[data-set-wrap] input").count()).toBe(0);
     const expected: Record<string, { head: RegExp; fields: [string, "decimal" | "numeric"][]; play?: boolean }> = {
-      weight_reps: { head: /^Set\s*Previous\s*KG\s*Reps/, fields: [["weight", "decimal"], ["reps", "numeric"]] },
-      reps_only: { head: /^Set\s*Previous\s*Reps/, fields: [["reps", "numeric"]] },
-      duration: { head: /^Set\s*Previous\s*Time/, fields: [["duration", "numeric"]], play: true },
-      distance_duration: { head: /^Set\s*Previous\s*KM\s*Time/, fields: [["distance", "decimal"], ["duration", "numeric"]] },
-      weight_duration: { head: /^Set\s*Previous\s*KG\s*Time/, fields: [["weight", "decimal"], ["duration", "numeric"]] },
-      incline_speed_duration: { head: /^Set\s*KM\/H\s*Incline %\s*Time/, fields: [["speed", "decimal"], ["incline", "decimal"], ["duration", "numeric"]] },
+      weight_reps: { head: /^Set\s*Last\s*KG\s*Reps/, fields: [["weight", "decimal"], ["reps", "numeric"]] },
+      reps_only: { head: /^Set\s*Last\s*Reps/, fields: [["reps", "numeric"]] },
+      duration: { head: /^Set\s*Last\s*Time/, fields: [["duration", "numeric"]], play: true },
+      distance_duration: { head: /^Set\s*Last\s*KM\s*Time/, fields: [["distance", "decimal"], ["duration", "numeric"]] },
+      weight_duration: { head: /^Set\s*Last\s*KG\s*Time/, fields: [["weight", "decimal"], ["duration", "numeric"]] },
+      incline_speed_duration: { head: /^Set\s*KM\/H\s*Inc. %\s*Time/, fields: [["speed", "decimal"], ["incline", "decimal"], ["duration", "numeric"]] },
     };
     for (const [track, e] of Object.entries(ex)) {
       const sec = region(page, e.name);
       const exp = expected[track];
       const head = (await sec.locator("div.grid.h-11").first().innerText()).replace(/\s+/g, " ").trim();
       expect(head, `${track} columns`).toMatch(exp.head);
-      if (track === "incline_speed_duration") expect(head, "ลู่วิ่งไม่มีคอลัมน์ครั้งก่อน (D3 ก)").not.toContain("Previous");
+      if (track === "incline_speed_duration") expect(head, "ลู่วิ่งไม่มีคอลัมน์ครั้งก่อน (D3 ก)").not.toContain("Last");
       for (const [f, mode] of exp.fields) {
         const box = input(sec, l, f).first();
         await expect(box, `${track}.${f}`).toBeVisible();

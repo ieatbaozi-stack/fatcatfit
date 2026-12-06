@@ -36,6 +36,7 @@ export function buildWireBodyEntries(
     body_fat_pct: e.bodyFatPct,
     muscle_kg: e.muscleKg,
     muscle_input: e.muscleInput,
+    visceral_fat: e.visceralFat,
     created_at: iso(e.createdAt),
     updated_at: iso(e.updatedAt),
     client_updated_at: iso(e.clientUpdatedAt),

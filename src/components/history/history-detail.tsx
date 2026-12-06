@@ -9,6 +9,7 @@ import {
   fieldKey,
   getField,
   isTimeField,
+  padTimeText,
   limitsOf,
   nudgedValue,
   onlyColumns,
@@ -410,7 +411,7 @@ export function HistoryDetail({
         canMinus: baseNum > Math.max(0, lim.min),
         canPlus: baseNum < lim.max,
         canDot: !isTimeField(f) && decimalsOfField(f) > 0,
-        typed: activePad.text === null ? "" : isTimeField(f) ? formatClock(padValue(f, activePad.text) ?? 0) : activePad.text,
+        typed: isTimeField(f) ? padTimeText(f, activePad.text) : (activePad.text ?? ""),
       };
     }
   }
@@ -642,7 +643,7 @@ export function HistoryDetail({
             const labels = labelsByExercise.get(ex.id) ?? new Map<string, string>();
 
             return (
-              <section key={ex.id} className="rounded-card border border-line bg-paper-2 p-4">
+              <section key={ex.id} className="rounded-card border border-line bg-paper-2 p-3 min-[360px]:p-4">
                 <div className="pb-2">
                   <SessionExName ex={ex} locale={locale} large />
                 </div>

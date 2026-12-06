@@ -64,6 +64,15 @@ export function formatClock(totalS: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
+/** R4.1 (D5 · UX 22.4): เวลาในช่องกรอก `H:MM:SS` เสมอ (`0:30:00` · ว่าง = `0:00:00`) ให้ตำแหน่งตัวเลขนิ่ง */
+export function formatClockFull(totalS: number): string {
+  const s = Math.max(0, Math.floor(totalS));
+  const h = Math.floor(s / 3600);
+  const m = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+  const ss = String(s % 60).padStart(2, "0");
+  return `${h}:${m}:${ss}`;
+}
+
 /**
  * เรียก onWake เมื่อหน้ากลับมาให้เห็น/ได้ focus — ให้ผู้ใช้วาดเวลาใหม่ทันที
  * ฟังทั้ง visibilitychange, pageshow, focus เพราะ iOS ไม่การันตี visibilitychange ตอนล็อกจอ (research ข้อ 5b)

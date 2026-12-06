@@ -73,6 +73,7 @@ import {
   fillFrom,
   getField,
   isTimeField,
+  padTimeText,
   limitsOf,
   nextPadTarget,
   onlyColumns,
@@ -531,7 +532,7 @@ export function LogScreen() {
       canMinus: base > Math.max(0, lim.min),
       canPlus: base < lim.max,
       canDot: !isTimeField(f) && decimalsOfField(f) > 0,
-      typed: text === null ? "" : isTimeField(f) ? formatClock(padValue(f, text) ?? 0) : text,
+      typed: isTimeField(f) ? padTimeText(f, text) : (text ?? ""),
     };
   }
 

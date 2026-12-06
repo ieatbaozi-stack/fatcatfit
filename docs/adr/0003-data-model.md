@@ -64,7 +64,7 @@ PRD ข้อ 5/7: เก็บหน่วยมาตรฐาน (kg/เม�
 | `consent_record` | R1 | `notice_version` · `accepted_at` · `locale` (ไม่มีคอลัมน์ sync) | → `user` CASCADE |
 | `profile` | R1 | PK = `user_id` · `locale` · `weight_unit` `length_unit` `distance_unit` · `theme` · `rest_seconds` (90) · `birth_year` · `height_m/_input/_unit` · `goals` (JSON array) · `experience` · `onboarded_at` · `client_updated_at` | 1:1 `user` CASCADE |
 | `place` | R1 | `name` · `map_url` (CR3: ลิงก์ Google Maps 1–500 ตัว หรือ null · migration 0004) · `last_used_at` · `archived_at` | → `user` |
-| `body_entry` | R1 (น้ำหนัก) · R4 (0008: ไขมัน/กล้ามเนื้อ) | `measured_at` · `local_date` · `weight_kg/_input/_unit` ● · R4: `body_fat_pct` · `muscle_kg/_input` (ใช้ `weight_unit` เดียวกัน) — ข้อ 3.4 | → `user` · วันละหลายแถวได้ กราฟใช้แถวล่าสุดของวัน |
+| `body_entry` | R1 (น้ำหนัก) · R4 (0008: ไขมัน/กล้ามเนื้อ) · R4.1 (0009: ไขมันช่องท้อง) | `measured_at` · `local_date` · `weight_kg/_input/_unit` ● · R4: `body_fat_pct` · `muscle_kg/_input` (ใช้ `weight_unit` เดียวกัน) — ข้อ 3.4 | → `user` · วันละหลายแถวได้ กราฟใช้แถวล่าสุดของวัน |
 | `body_measurement` | R4 (0008) | `body_entry_id` · `site` (`waist` `chest` `hip` `arm` `thigh` `neck`) · `value_m/_input/_unit` (`cm`/`in`) — ข้อ 3.4 | composite → `body_entry` CASCADE · partial unique `(body_entry_id, site)` |
 | `exercise` | R2 · CR5 | `owner_user_id` (null = คลังกลาง · **ใช้แทน `user_id`**) · `name` · `name_th` · `search_terms` · `track_type` · `load_mode` · `is_unilateral` · `category` · `equipment` · `movement_pattern` · `primary_muscles` · `secondary_muscles` · `popularity_rank` · `default_unit` · `parent_exercise_id` (CR5) · `source_dataset` `source_ref` `license` `attribution` · `met` · `archived_at` — ชนิดและ CHECK ในข้อ 3.1 | ท่าเอง → `user` CASCADE · `parent_exercise_id` → `exercise` SET NULL · คลังกลางไม่มีเจ้าของ |
 | `workout_session` | R3 · R4 (`template_id`) | `place_id` · `started_at` · `ended_at` (null = ยังเล่นอยู่) · `local_date` · `time_zone` · `template_id` (R4: รับ UUID v4 nullable ของ `:me` ยอมรับแถวที่ tombstone · ไม่มี FK) — ชนิดและ CHECK ในข้อ 3.2 | `place_id` composite → `place` |
@@ -178,6 +178,45 @@ Index เพิ่ม: `session_exercise(session_id)` · `set_record(user_id, co
 
 - ค่าคงที่ช่วงและเพดานอยู่ `src/lib/data/shared/template.ts` และ `src/lib/data/shared/body.ts` ที่เดียว · Soft Delete ด้วย `deleted_at`: ลบ `workout_template` tombstone ลูก `template_exercise` ใน transaction เดียว · ลบ `body_entry` tombstone ลูก `body_measurement` ใน transaction เดียว · `workout_session.template_id` รับ UUID v4/null ใน R4 (ตรวจสิทธิ์ของ `:me` ในโค้ด ยอมรับเทมเพลตที่ tombstone แล้ว)
 
+### 3.5 R4.1 — Abdo Fat · เลิกใช้ Neck ในฟอร์ม · จัดกลุ่ม (migration `0009` · **อนุมัติ boss 2026-12-06 ตาม `R4_1_FEEDBACK_CONTRACT.md` D1–D10 · ทำแล้วใน `v0.10.1`**)
+
+**(1) Abdo Fat = คอลัมน์ใหม่ใน `body_entry`** (ไม่ใช่ `site` ใหม่ใน `body_measurement`)
+- ทางเลือก ก. คอลัมน์ `body_entry.visceral_fat` — ค่าเดียวต่อบันทึก ไม่มีหน่วยเหมือน `body_fat_pct` · ไม่ต้องมี `_input/_unit/SI` · เพิ่มแบบ additive
+- ทางเลือก ข. `site = 'visceral'` ใน `body_measurement` — ผิดความหมาย (ตารางนี้บังคับ `value_unit` `cm|in` + `value_m` + ช่วง 10–300 cm) ต้องรื้อ CHECK 3 ตัว · ไคลเอนต์ `v0.10.0` จะเจอ site ที่ไม่รู้จักใน bootstrap → **ไม่เลือก**
+- ชื่อคอลัมน์ `visceral_fat` double precision null (ระดับไขมันช่องท้อง ไม่มีหน่วย) · ป้ายบนจอ "Abdo Fat" / "ไขมันช่องท้อง" อยู่ใน i18n ไม่ผูกกับชื่อคอลัมน์
+- ช่วงเป็นค่าคงที่ `BODY_RANGES.visceralFat = { min, max, decimals }` ใน `src/lib/data/shared/body.ts` ที่เดียว (CHECK ใน schema สร้างจากค่าคงที่นี้) · **ค่าตั้งต้นที่เสนอ `1–59`, ≤ 1 ทศนิยม** (ครอบสเกลที่ step 0.5 และสเกลจำนวนเต็ม 1–30/1–20) · **ต้องให้ researcher ยืนยัน**: ค่าต่ำสุด (1 หรือ 0.5) · ค่าสูงสุด (59/30/60) · step (0.5 หรือ 1) — ล็อกก่อนสร้าง migration · ขยายช่วงทีหลัง = migration แก้ CHECK (ถูก) · บีบช่วงทีหลัง = เสี่ยงชนข้อมูลเดิม (แพง) จึงเริ่มกว้าง
+- ไม่ตรวจ "ต้องเป็นทวีคูณของ 0.5" ที่เซิร์ฟเวอร์ (ปุ่ม −/+ ของ UI ใช้ step ได้เอง)
+- **migration `0009_r4_1_visceral_fat.sql`** (drizzle-kit generate): `ALTER TABLE body_entry ADD COLUMN visceral_fat double precision;` + `ADD CONSTRAINT body_entry_visceral_fat_check CHECK (visceral_fat IS NULL OR visceral_fat BETWEEN <min> AND <max>)` · ไม่มี default · ไม่แตะ `body_measurement` · additive ล้วน: โค้ด `v0.10.0` ทำงานกับฐานที่ migrate แล้วได้ (insert ไม่ระบุคอลัมน์ = null)
+- บนสาย: `bodyEntryDataSchema` เพิ่ม `visceral_fat: number.nullable().optional()` (ตรวจช่วง+ทศนิยม) · `WireBodyEntry.visceral_fat: number | null` (bootstrap `recent_body_entries[]` + `GET /api/body-entries`) · **กติกา push ของคอลัมน์นี้ดู ADR 0004 ข้อ 4 R4.1** (ไม่มี key = คงค่าเดิม)
+
+**(2) Neck — เก็บข้อมูลไว้ทั้งหมด ซ่อนจากฟอร์มบันทึกใหม่**
+- คง `neck` ใน `BODY_SITES`, CHECK, zod, sync, bootstrap ตามเดิม (ไม่มี migration) · เหตุ: คิวออฟไลน์ของเครื่อง `v0.10.0` อาจมี op `site = neck` ค้าง — ถ้าเลิกรับจะกลายเป็น `rejected` ถาวร · ข้อมูลสุขภาพที่ผู้ใช้จดไว้ห้ามทำลายโดยไม่มีความยินยอม
+- ฟอร์มแสดงช่องตาม `BODY_MEASUREMENT_SITES_UI` (ไม่มี neck) **∪ site ที่บันทึกนั้นมีค่าอยู่แล้ว** → บันทึกเก่าที่มีค่าคอยังเห็นและล้างเองได้ · บันทึกใหม่ไม่มีช่องคอ
+- กันลบโดยไม่ตั้งใจ: `planBodyEntrySave` ส่ง delete เฉพาะ site ที่อยู่ในรายการช่องที่ฟอร์มแสดงเท่านั้น (site อื่นที่มีอยู่คงไว้)
+- R5 CSV ส่งออกต้องมีคอลัมน์ neck (ข้อมูลของผู้ใช้ทั้งหมด)
+- ไม่เลือก: soft-delete แถว neck ด้วย migration (ทำลายข้อมูล ต้องขอ boss + ผู้ใช้) · เอา neck ออกจาก CHECK (ต้องลบแถวเดิมก่อน + op ค้างถูกปฏิเสธ)
+
+**(3) จัดกลุ่มเป็นเรื่อง UI ล้วน** — Body Composition = `body_fat_pct`, `muscle_*`, `visceral_fat` (คอลัมน์ของ `body_entry`) · Body Measurements = `waist hip chest arm thigh` (แถว `body_measurement`) · ลำดับบนจอใช้ค่าคงที่ฝั่ง UI แยก (`body-logic.ts`) · **ห้ามเรียงใหม่หรือเปลี่ยนชื่อค่าใน `BODY_SITES`** เพราะ CHECK สร้างจากลิสต์นี้ — เปลี่ยนลำดับ = drizzle-kit สร้าง migration โดยไม่จำเป็น · ค่าใน DB คงเอกพจน์ (`hip` `arm` `thigh`) ป้าย "Hips/Arms/Thighs" อยู่ใน i18n
+
+**(4) งบตัวเลขของช่องกรอก vs ช่วงที่เซิร์ฟเวอร์รับ (ตรวจ `SET_RANGES` และ CHECK ของ `set_record` วันที่ 2026-12-06)**
+
+| ช่อง | ช่วงที่รับตอนนี้ | ความยาวสูงสุดจริง | งบของ boss |
+|---|---|---|---|
+| น้ำหนักเซ็ต | 0–1,000 kg · 0–2,200 lb · ≤ 2 ทศนิยม | `1000.00` / `2200.00` (7 ตัว) | `XXX.XX` |
+| ครั้ง | 1–1,000 (CHECK) | `1000` (4 ตัว) | `XXX` |
+| ระยะ | 0.01–1,000 km · 0.01–620 mi | `1000.00` | `XXX.XX` |
+| เวลา | 1–86,400 วิ (CHECK · ≤ 24 ชม.) | `24:00:00` | `XX:XX:XX` ✓ |
+| น้ำหนักตัว | 20–500 kg · 44–1,103 lb | `1103.00` | `XXX.XX` |
+| กล้ามเนื้อ / สัดส่วน / ไขมัน | ≤ 660 lb · ≤ 300 cm · ≤ 75 % | `660.00` · `300.00` · `75.0` | ✓ |
+
+- เวลาไม่ต้องรองรับเกิน `99:59:59` เพราะเซิร์ฟเวอร์รับไม่เกิน 24 ชม. อยู่แล้ว · **ไม่ต้องแก้เซิร์ฟเวอร์** — เสนอให้ UI ถือ `XXX.XX`/`XXX` เป็นขนาดปกติ และค่าที่ยาว 4 หลัก (พบยาก เช่น leg press ≥ 1,000 lb) ต้องแสดงครบโดยไม่ตัด `…` (เช่น ย่อขนาดตัวอักษร — ux-brand เลือกวิธี) · ทางเลือกลดเพดานเป็น `999.99`/`999` ต้องแก้ CHECK + ข้อมูลเดิมอาจชน + op ค้างถูกปฏิเสธ → ไม่แนะนำ
+
+**ข้อสังเกต (ไม่อยู่ใน R4.1) — "ป้ายวัน" push/pull/legs/upper/lower**
+- ป้ายที่ท่า: คลังมี `movement_pattern` (15 ค่า) + `primary_muscles` อยู่แล้ว (ADR 0003 ข้อ 3.1) → push/pull/legs/upper/lower **คำนวณได้จากข้อมูลเดิม** ด้วยตารางแมปฝั่งโค้ด ไม่ต้องเพิ่มคอลัมน์ · ป้ายที่ผู้ใช้กรอกเองต่อท่าซ้ำซ้อนและต้องดูแล 1,164 ท่า
+- ป้ายที่เทมเพลต: ชื่อเทมเพลตทำหน้าที่นี้อยู่แล้ว ("Push Day") · ถ้าต้องกรองจริงเพิ่ม `workout_template.tag` text null แบบ additive ได้ภายหลัง
+- ป้ายที่เซสชัน: ได้ผ่าน `workout_session.template_id` แล้ว · เซสชันที่ไม่ได้มาจากเทมเพลตใช้การแมปจากท่าแทน
+- แนะนำ: **ไม่เพิ่มคอลัมน์** · ถ้า R5 อยากมีตัวกรอง ให้ใช้กลุ่มที่คำนวณจาก `movement_pattern`/`primary_muscles` (ต้นทุนแค่โค้ด) · ป้ายที่ผู้ใช้ตั้งเอง = P2
+
 ### 4. สถิติ (PR) — คำนวณ ไม่เก็บ
 
 - นิยามอยู่ในฟังก์ชันบริสุทธิ์ `src/lib/stats/**` ใช้ร่วมไคลเอนต์/เซิร์ฟเวอร์ · ไม่นับ `warmup` และแถวที่มี `deleted_at`
@@ -235,3 +274,4 @@ RPE → `set_record.rpe` · ~~drop set → เพิ่มค่าใน `set_k
 | 2026-11-28 | ข้อ 3, 3.1, 3.2 (migration `0006`): เพิ่มคอลัมน์ใน `exercise` (`movement_pattern` 15 ค่า, `primary_muscles`/`secondary_muscles` คั่น `\|` 17 มัด, `popularity_rank` 0–100 default 50, `default_unit` `kg`/`lb`/null, `parent_exercise_id` self-FK SET NULL) · เพิ่ม `equipment = 'smith_machine'` · ขยาย `exercise.name`/`name_th` และ `session_exercise.exercise_name`/`exercise_name_th` จาก 60 → 80 ตัวอักษร · กติกาการลบเป็น Soft Delete มาตรฐานเดียว (ลบท่าของฉันและสถานที่ได้แม้มีประวัติ คงล็อกสถานที่ ≥ 1 แห่ง/ห้ามลบสถานที่ที่เล่นอยู่/ล็อกแก้ `track_type`/`load_mode`) | CR5 contract ที่ boss อนุมัติ 2026-11-28 (D2 D3 D4 D7) · ADR 0004, ADR 0008 | **ใช่ บางส่วน** — เปลี่ยนกติกาข้อ 3.2 จาก "ลบท่า/สถานที่ที่มีประวัติไม่ได้" เป็น Soft Delete มาตรฐานเดียวด้วย `deleted_at` · โครง tombstone และกติกาข้อ 1–2 คงเดิม |
 | 2026-11-29 | ข้อ 2, 3.2 (migration `0007`): `set_kind` เพิ่ม `drop` `failure` · ข้อ 3 + ข้อ 3.3 ใหม่: ตาราง `user_exercise_pref` (`weight_unit` kg/lb/null · `note` 1–200 · unique บางส่วนบนแถวที่ใช้งาน · เพดาน 5,000 นับที่ลบ) · ลำดับเลือกหน่วย D7 · สลับหน่วยกลางเซสชัน D8 · ข้อ 4: เซ็ตทำงาน = ไม่ใช่ `warmup` (D4) · `last_sets` ใช้ `set_kind` จับคู่ D2 · ข้อ 6: drop set ทำแล้ว | CR6 contract ที่ boss อนุมัติ 2026-11-29 (D2 D4 D6 D7 D8 D9) · ADR 0004 | ไม่ — ตาราง/ค่าเพิ่มแบบ migration ตามข้อ 6 · กติกาข้อ 1–2 คงเดิม · **ต่างจากคำใน contract 1 จุด**: contract เขียน `UNIQUE (user_id, exercise_id)` เต็ม → ADR ใช้ unique บางส่วน `WHERE deleted_at IS NULL` เพราะ UNIQUE เต็ม + "ลบชนะเสมอ" ทำให้ท่าที่ลบ pref แล้วตั้งค่าใหม่ไม่ได้อีกเลย (และ contract นับแถวที่ลบในเพดาน ซึ่งมีความหมายเฉพาะเมื่อสร้างแถวใหม่หลังลบได้) |
 | 2026-12-02 | ข้อ 3 + ข้อ 3.4 ใหม่ (migration `0008`): เพิ่ม `workout_template` `template_exercise` `body_measurement` และขยาย `body_entry` (`body_fat_pct`, `muscle_kg/_input`) · เปิดรับ `workout_session.template_id` · partial unique `body_measurement(body_entry_id, site) WHERE deleted_at IS NULL` · เพดานกันสแปม | R4 (`v0.10.0` · `R4_CONTRACT.md`) · ADR 0004 | ไม่ — ตาราง/คอลัมน์เพิ่มแบบ migration ตามข้อ 6 · กติกาข้อ 1–2 คงเดิม |
+| 2026-12-06 | ข้อ 3.5 ใหม่ (R4.1 อนุมัติ 2026-12-06 · migration `0009`): `body_entry.visceral_fat` · neck เก็บไว้แต่ซ่อนจากฟอร์มใหม่ · จัดกลุ่มเป็น UI ล้วน · ตารางงบตัวเลข vs ช่วงที่รับ · ข้อสังเกตป้ายวัน | boss feedback หลังทดสอบ `v0.10.0` (`docs/reports/2026-12-02.md` 18:25) · ADR 0004 | ไม่ — คอลัมน์เพิ่มแบบ migration ตามข้อ 6 · ช่วงของ `visceral_fat` รอ researcher ยืนยัน |

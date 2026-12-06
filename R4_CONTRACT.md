@@ -1,6 +1,6 @@
 # R4_CONTRACT.md — เทมเพลตการฝึก + บันทึกร่างกาย (`v0.10.0`)
 
-> ร่าง 1 · 2026-12-02 · ผู้เขียน: Lead (ร่วมกับ `architect` และ `ux-brand`) · สถานะ: **boss อนุมัติ 2026-12-02 (D1–D9) · ตรวจครบทุกบทบาท + Security PASS + QA E2E PASS (`676 passed, 150 skipped, 0 failed`) + `db:migrate` ฐาน dev (`0008`) ผ่าน → รอ merge (`v0.10.0` บน `ag/r4-contract`)**
+> ร่าง 1 · 2026-12-02 · ผู้เขียน: Lead (ร่วมกับ `architect` และ `ux-brand`) · สถานะ: **ปิดแล้ว (`v0.10.0` · PR #36 merged `53e0f7f` · 2026-12-02)** *(feedback หลังใช้งานบันทึกสำหรับรอบ `R4.1` ใน [docs/reports/2026-12-02.md](docs/reports/2026-12-02.md))*
 > ต่อจาก [R3B_1_HISTORY_NUMPAD_CONTRACT.md](R3B_1_HISTORY_NUMPAD_CONTRACT.md) (`v0.9.1` · PR #35 merged `987e838`)
 > เอกสารอ้างอิง: [PRD.md](docs/prd/PRD.md) (E4) · [DESIGN.md](docs/design/DESIGN.md) · [UX.md](docs/design/UX.md) ข้อ 21 · [ARCHITECTURE.md](docs/design/ARCHITECTURE.md) · [ADR 0003](docs/adr/0003-data-model.md) ข้อ 3.4 · [ADR 0004](docs/adr/0004-offline-sync.md)
 
@@ -122,4 +122,4 @@
 
 ## 9. สถานะ
 
-draft → boss อนุมัติ 2026-12-02 (D1–D9) → ทำครบ → ตรวจ (Security PASS · unit 1,603 · E2E `676 passed, 150 skipped, 0 failed` · `db:migrate` dev `0008`) → **รอ merge (`v0.10.0` บน `ag/r4-contract`)** → ปิด
+draft → boss อนุมัติ 2026-12-02 (D1–D9) → ทำครบ → ตรวจ (Security PASS · unit 1,603 · E2E `676 passed, 150 skipped, 0 failed` · `db:migrate` dev `0008`) → รอ merge → **ปิด (`v0.10.0` · PR #36 merged `53e0f7f`)**

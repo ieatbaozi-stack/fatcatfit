@@ -16,7 +16,7 @@ import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/icon";
 import { TickButton } from "@/components/ui/tick-button";
 import type { ActiveSessionDraft, DraftExercise, DraftSet, SetValues } from "@/lib/offline/session";
-import { formatClock, stopwatchElapsedS } from "@/lib/offline/timer";
+import { formatClockFull, stopwatchElapsedS } from "@/lib/offline/timer";
 import { SwipeRow } from "./swipe-row";
 import {
   canTick,
@@ -51,15 +51,32 @@ import {
 import { PAD_ID } from "./num-pad";
 import { useNow } from "./use-now";
 
-/** คอลัมน์ต่อชนิดการจดที่ 320px (UX 15.3 · D3): เซ็ต 44 · ครั้งก่อน ยืด · ช่องกรอก · [▶ 44] · ✓ 56 */
+/**
+ * คอลัมน์ต่อชนิดการจด (R4.1 · UX 22.2): เซ็ต 44 · [ครั้งก่อน ยืด] · ช่องกรอก · [▶ 44] · ✓ 56
+ * - ที่ < 360 ซ่อนคอลัมน์ครั้งก่อน (ยกเว้น reps_only · D6) · ความกว้างช่องกรอก = ข้อความยาวสุด + 2 + chrome 8
+ *   เวลา 74 (4.625rem) · น้ำหนัก/ระยะ 60 (3.75rem) · ครั้ง 56 (3.5rem) · ชัน/ความเร็ว 44 (2.75rem)
+ * - ค่าที่กำหนดเป็น minmax(…,1fr) รับส่วนที่เหลือ · หัวคอลัมน์ใน exercise-block ใช้ค่าเดียวกัน
+ */
 export const GRID: Record<TrackType, string> = {
-  weight_reps: "grid-cols-[2.75rem_minmax(3.5rem,1fr)_4.5rem_3.75rem_3.5rem]",
-  reps_only: "grid-cols-[2.75rem_minmax(3.5rem,1fr)_4.5rem_3.5rem]",
-  duration: "grid-cols-[2.75rem_minmax(3.5rem,1fr)_4.75rem_2.75rem_3.5rem]",
-  distance_duration: "grid-cols-[2.75rem_minmax(3.5rem,1fr)_3.75rem_4.5rem_3.5rem]",
-  weight_duration: "grid-cols-[2.75rem_minmax(3.5rem,1fr)_3.75rem_4.5rem_3.5rem]",
-  incline_speed_duration: "grid-cols-[2.75rem_minmax(3.75rem,1fr)_minmax(3.25rem,1fr)_minmax(4.5rem,1fr)_3.5rem]",
+  weight_reps:
+    "grid-cols-[2.75rem_minmax(3.75rem,1fr)_minmax(3.5rem,1fr)_3.5rem] min-[360px]:grid-cols-[2.75rem_minmax(3.5rem,1fr)_3.875rem_3.5rem_3.5rem]",
+  reps_only: "grid-cols-[2.75rem_minmax(3.5rem,1fr)_3.5rem_3.5rem]",
+  duration:
+    "grid-cols-[2.75rem_minmax(4.625rem,1fr)_2.75rem_3.5rem] min-[360px]:grid-cols-[2.75rem_minmax(3.5rem,1fr)_4.625rem_2.75rem_3.5rem]",
+  distance_duration:
+    "grid-cols-[2.75rem_minmax(3.75rem,1fr)_minmax(4.625rem,1fr)_3.5rem] min-[360px]:grid-cols-[2.75rem_minmax(3.5rem,1fr)_3.75rem_4.625rem_3.5rem]",
+  weight_duration:
+    "grid-cols-[2.75rem_minmax(3.75rem,1fr)_minmax(4.625rem,1fr)_3.5rem] min-[360px]:grid-cols-[2.75rem_minmax(3.5rem,1fr)_3.75rem_4.625rem_3.5rem]",
+  incline_speed_duration: "grid-cols-[2.75rem_minmax(2.75rem,1fr)_minmax(2.75rem,1fr)_minmax(4.625rem,1fr)_3.5rem]",
 };
+
+/** ระยะห่างคอลัมน์ของแถวและหัว (UX 22.2) */
+export const GRID_GAP = "gap-0.5 min-[360px]:gap-1";
+
+/** คอลัมน์ครั้งก่อน: ซ่อนที่ < 360 ยกเว้น reps_only (D6) */
+export function prevColumnClass(track: TrackType): string {
+  return track === "reps_only" ? "" : "hidden min-[360px]:flex";
+}
 
 /** ปลายทางที่แป้นตัวเลขเรียกใช้เพื่อเขียนค่าลงแถว (ผ่านการตรวจช่วงค่าเดียวกับตอนติ๊ก) */
 export type RowApi = { change: (f: SetField, n: number | null) => void; nudge: (f: SetField, dir: 1 | -1) => void };
@@ -220,15 +237,13 @@ function SetRowImpl({
 
   const kindName = set.set_kind === "warmup" ? t("setType.warmup") : set.set_kind === "drop" ? t("setType.drop") : set.set_kind === "failure" ? t("setType.failure") : t("setLabelN", { n: label });
   const headOf = (f: SetField) => t(`field.${fieldKey(f, ex.load_mode)}`);
-  const textOf = (n: number | null, f: SetField): string => (n === null ? "" : f === "duration" ? formatClock(n) : formatNumber(n, decimalsOfField(f)));
+  const textOf = (n: number | null, f: SetField): string => (n === null ? "" : f === "duration" ? formatClockFull(n) : formatNumber(n, decimalsOfField(f)));
 
-  // ช่องแคบ 60/52/72 (UX 15.3): ระยะในเหลือ 4 เพื่อให้ค่ายาวสุด (12.5 · 1:30:00 · 100.5) แสดงเต็ม ไม่ถูกตัดเป็น …
-  const compact = track === "distance_duration" || track === "weight_duration" || track === "incline_speed_duration";
   const cell = (f: SetField): ReactNode => {
     if (f === "duration" && running) {
       return (
         <span key={f} className="num flex h-11 items-center justify-center rounded-hand border-2 border-ink text-body" aria-live="off">
-          {formatClock(elapsed)}
+          {formatClockFull(elapsed)}
         </span>
       );
     }
@@ -240,9 +255,11 @@ function SetRowImpl({
     const on = pad?.field === f;
     const typing = pad?.field === f && pad.text !== null;
     const value = getField(own, f);
-    const typed = typing ? (isTimeField(f) ? formatClock(durationFromDigits(pad.text ?? "") ?? 0) : (pad.text ?? "")) : textOf(value, f);
+    const typed = typing ? (isTimeField(f) ? formatClockFull(durationFromDigits(pad.text ?? "") ?? 0) : (pad.text ?? "")) : textOf(value, f);
     const isGhost = !typing && value === null && ghostText !== "";
-    const text = typing || value !== null ? typed : isGhost ? ghostText : required ? "" : "–";
+    // UX 22.4: ช่องเวลาว่างและไม่มีตัวจาง = `0:00:00` สีจาง (ภาพเท่านั้น · ไม่ใช่ค่า)
+    const emptyTime = f === "duration" && !typing && value === null && !isGhost;
+    const text = typing || value !== null ? typed : isGhost ? ghostText : emptyTime ? formatClockFull(0) : required ? "" : "–";
     const spoken = typing || value !== null ? (typed === "" ? t("pad.empty") : typed) : isGhost ? t("ghost", { value: ghostText }) : t("pad.empty");
     return (
       <button
@@ -259,16 +276,20 @@ function SetRowImpl({
         aria-describedby={bad ? `${set.id}-err` : undefined}
         onClick={() => onPad(ex.id, set.id, f)}
         className={cx(
-          "num grid h-11 w-full min-w-0 cursor-pointer place-items-center rounded-hand border-2 text-center text-body",
-          compact ? "px-0" : "px-1",
+          // chrome 8 (UX 22.1): border-2 (4) + span px-0.5 (4) · ไม่มี truncate · ค่ายาวเกินงบย่อ 14px
+          "num grid h-11 w-full min-w-0 cursor-pointer place-items-center rounded-hand border-2 px-0 text-center",
+          f !== "duration" && text.length > 6 ? "text-caption" : "text-body",
           // เลือกอยู่ (พื้นไฮไลต์) ใช้ ink-2 ขึ้นไปเพื่อคอนทราสต์ ≥ 4.5:1 · ตัวจางปกติ ink-3
-          isGhost || text === "–" ? (on ? "font-normal text-ink-2" : "font-normal text-ink-3") : "font-semibold text-ink",
+          isGhost || emptyTime || text === "–" ? (on ? "font-normal text-ink-2" : "font-normal text-ink-3") : "font-semibold text-ink",
           // ติ๊กแล้ว: ช่องไม่มีพื้น (อ่านจาก ✓ ส้ม + ค่าหนา) · ยังไม่ติ๊ก: พื้น surface-2 · กำลังแก้: ขอบ ink 2px พื้น surface-3
           on ? "bg-surface-3" : checked ? "bg-transparent" : "bg-surface-2",
           on ? "border-ink" : bad ? "border-warn" : "border-transparent",
         )}
       >
-        <span className={cx("block w-full min-w-0 truncate rounded-box text-left", compact ? "px-1" : "px-2", on && pad.fresh && "bg-surface-2")}>{text === "" ? "\u00a0" : text}</span>
+        {/* ตำแหน่ง layout ของข้อความคงที่ แล้วจัดกลางด้วย transform → ความยาวเปลี่ยนไม่เกิด layout shift (CLS=0) */}
+        <span className="block w-full min-w-0 text-left">
+          <span className={cx("relative left-1/2 inline-block -translate-x-1/2 whitespace-nowrap rounded-box px-0.5 text-left", on && pad.fresh && "bg-surface-2")}>{text === "" ? "\u00a0" : text}</span>
+        </span>
       </button>
     );
   };
@@ -282,7 +303,7 @@ function SetRowImpl({
   return (
     <div data-set-wrap={set.id} data-next={isNext && !checked ? "1" : undefined} aria-current={isNext && !checked ? "step" : undefined}>
       <SwipeRow rowId={set.id} onDelete={() => onDelete(ex.id, set)} done={checked} onDoneBlocked={() => onGate(t("swipe.doneBlocked"))} bg={!checked && isNext ? "bg-paper-2" : "bg-paper"}>
-        <div className={cx("grid h-14 items-center gap-1", GRID[track])}>
+        <div className={cx("grid h-14 items-center", GRID_GAP, GRID[track])}>
           <button
             type="button"
             aria-haspopup="menu"
@@ -301,7 +322,7 @@ function SetRowImpl({
           {hasPrev ? (
             <span
               aria-label={model.prev ? t("prev", { value: prevLines.join(" ") }) : t("prevNone")}
-              className="flex min-w-0 flex-col items-center justify-center text-center text-caption leading-tight text-ink-3 tabular-nums"
+              className={cx("min-w-0 flex-col items-center justify-center text-center text-caption leading-tight text-ink-3 tabular-nums", prevColumnClass(track) || "flex")}
             >
               {prevLines.length > 0 ? prevLines.map((l, i) => <span key={i}>{l}</span>) : <span>–</span>}
             </span>

@@ -30,10 +30,35 @@ export type SaveBodyEntryInput = {
   weight_unit: WeightUnit;
   body_fat_pct: number | null;
   muscle_input: number | null;
+  /**
+   * R4.1 (D3): Abdo Fat — **ต้องส่งทุกครั้ง** (ค่า หรือ null = ล้าง) · ไคลเอนต์รุ่นนี้ส่ง key นี้ใน op เสมอ
+   * (op ที่ไม่มี key = เซิร์ฟเวอร์คงค่าเดิม ใช้กับ op ค้างจาก `v0.10.0` เท่านั้น)
+   */
+  visceral_fat: number | null;
+  /**
+   * สัดส่วนของ **site ที่ฟอร์มแสดง** เท่านั้น (ดู `bodyFormSites`) · ช่องที่แสดงแต่ว่าง → `value_input: null` = ลบ
+   * site ที่ไม่อยู่ในรายการนี้จะไม่ถูกแตะ (R4.1 D2: Neck เดิมไม่ถูกลบเพราะฟอร์มไม่แสดง)
+   */
   measurements: readonly BodyMeasurementInput[];
   /** กรณีแก้รายการเก่ากว่า 60 วันที่โหลดออนไลน์ (ไม่อยู่ใน recentBodyEntries) */
   existingMeasurements?: readonly Pick<WireBodyMeasurement, "id" | "site" | "value_input" | "value_unit">[];
 };
+
+/** R4.1 (D2): ช่องสัดส่วนของฟอร์มใหม่ ตามลำดับที่แสดง (Waist · Hips · Chest · Arms · Thighs) — ไม่มี Neck */
+export const FORM_BODY_SITES = ["waist", "hip", "chest", "arm", "thigh"] as const satisfies readonly BodySite[];
+
+/**
+ * R4.1 (D2): site ที่ฟอร์มต้องแสดงสำหรับบันทึกนี้ = `FORM_BODY_SITES` + Neck เมื่อบันทึกเดิมมีค่าคอ
+ * ฟอร์มควรคำนวณจากบันทึก **ตอนเปิดฟอร์ม** (ไม่ใช่ค่าที่กำลังพิมพ์) เพื่อให้ผู้ใช้ล้างช่องคอแล้วยังส่ง `null` = ลบได้
+ * แล้วส่ง `measurements` ให้ `saveBodyEntry` ครบทุก site ที่คืนจากฟังก์ชันนี้
+ */
+export function bodyFormSites(
+  entry: { measurements: readonly Pick<WireBodyMeasurement, "site">[] } | undefined | null,
+): BodySite[] {
+  const sites: BodySite[] = [...FORM_BODY_SITES];
+  if (entry?.measurements.some((m) => m.site === "neck")) sites.push("neck");
+  return sites;
+}
 
 const cmpStr = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const parseMs = (iso: string): number => {
@@ -68,7 +93,8 @@ export function overlayBodyEntries(snapshotEntries: readonly WireBodyEntry[], op
   const byId = new Map<string, WireBodyEntry>();
   const snapMeasId = new Map<string, string>();
   for (const e of snapshotEntries) {
-    byId.set(e.id, { ...e, measurements: e.measurements.map((m) => ({ ...m })) });
+    // R4.1: snapshot เก่าใน IndexedDB (ก่อน v0.10.1) ไม่มี visceral_fat → อ่านเป็น null จนกว่า bootstrap ใหม่แทนทั้งก้อน
+    byId.set(e.id, { ...e, visceral_fat: e.visceral_fat ?? null, measurements: e.measurements.map((m) => ({ ...m })) });
     for (const m of e.measurements) {
       snapMeasId.set(measKey(e.id, m.site), m.id);
     }
@@ -89,6 +115,8 @@ export function overlayBodyEntries(snapshotEntries: readonly WireBodyEntry[], op
         const weight_unit = isWeightUnit(d.weight_unit) ? d.weight_unit : (base?.weight_unit ?? "kg");
         const body_fat_pct = optNum(d, "body_fat_pct", base?.body_fat_pct ?? null);
         const muscle_input = optNum(d, "muscle_input", base?.muscle_input ?? null);
+        // R4.1 (D3): op จาก v0.10.0 ไม่มี key → คงค่าเดิม (ตรงกับกติกาเซิร์ฟเวอร์)
+        const visceral_fat = optNum(d, "visceral_fat", base?.visceral_fat ?? null);
         const derived = computeBodyEntryDerived({ weight_input, weight_unit, muscle_input });
         const measured_at = typeof d.measured_at === "string" ? d.measured_at : (base?.measured_at ?? op.client_updated_at);
         const local_date = typeof d.local_date === "string" ? d.local_date : (base?.local_date ?? measured_at.slice(0, 10));
@@ -102,6 +130,7 @@ export function overlayBodyEntries(snapshotEntries: readonly WireBodyEntry[], op
           body_fat_pct,
           muscle_kg: derived.muscle_kg,
           muscle_input,
+          visceral_fat,
           created_at: base?.created_at ?? op.client_updated_at,
           updated_at: op.client_updated_at,
           client_updated_at: op.client_updated_at,
@@ -160,7 +189,11 @@ export function overlayBodyEntries(snapshotEntries: readonly WireBodyEntry[], op
   return sortBodyEntries([...byId.values()].map((e) => ({ ...e, measurements: sortMeasurements(e.measurements) })));
 }
 
-/** วางแผนเขียนบันทึกร่างกาย + สัดส่วน (ตรวจ zod · คง id ของ `(body_entry_id, site)` · ลบ site ที่ล้างออก) */
+/**
+ * วางแผนเขียนบันทึกร่างกาย + สัดส่วน (ตรวจ zod · คง id ของ `(body_entry_id, site)` · ลบ site ที่ล้างออก)
+ * - op `body_entry` มี key `visceral_fat` เสมอ (R4.1 D3)
+ * - ส่ง delete เฉพาะ site ที่อยู่ใน `input.measurements` และเป็น `null` — site ที่ฟอร์มไม่แสดงไม่ถูกลบ (R4.1 D2)
+ */
 export function planBodyEntrySave(p: {
   input: SaveBodyEntryInput;
   existing: WireBodyEntry | undefined;
@@ -178,6 +211,7 @@ export function planBodyEntrySave(p: {
     weight_unit: input.weight_unit,
     body_fat_pct: input.body_fat_pct,
     muscle_input: input.muscle_input,
+    visceral_fat: input.visceral_fat ?? null,
   });
   if (!entryParsed.success) return { ok: false, reason: "invalid" };
 
@@ -213,7 +247,8 @@ export function planBodyEntrySave(p: {
 
   for (const prev of prevList) {
     const next = bySite.get(prev.site);
-    if (!next || next.value_input === null) {
+    // ไม่อยู่ในฟอร์ม = ไม่แตะ (R4.1 D2) · อยู่ในฟอร์มแต่ว่าง = ผู้ใช้ล้างเอง → ลบ
+    if (next && next.value_input === null) {
       writes.push({
         entity: "body_measurement",
         id: prev.id,

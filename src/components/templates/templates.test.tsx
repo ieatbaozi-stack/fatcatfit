@@ -300,6 +300,28 @@ describe("TemplatesScreen (/me/templates)", () => {
   });
 });
 
+describe("TemplatesScreen Start confirm (R4.1 D7)", () => {
+  it("asks before starting: cancel creates nothing, ok starts the template", async () => {
+    m.view = baseView({ templates: [sampleTemplate()] });
+    m.startSessionFromSeed.mockClear();
+    renderWithIntl(<TemplatesScreen />);
+
+    fireEvent.click(screen.getByRole("button", { name: "เริ่ม" }));
+    const dlg = screen.getByRole("dialog");
+    expect(dlg.textContent).toContain("เริ่ม Push Day?");
+    expect(dlg.textContent).toContain("เวลาจะเริ่มนับทันที");
+    fireEvent.click(within(dlg).getByRole("button", { name: "ยกเลิก" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(m.startSessionFromSeed).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "เริ่ม" }));
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "เริ่มเลย" }));
+    });
+    expect(m.startSessionFromSeed).toHaveBeenCalledWith(expect.objectContaining({ kind: "template", templateId: "t1" }));
+  });
+});
+
 describe("TemplateEditScreen (/me/templates/edit)", () => {
   it("uses zero <input type='number'>, opens NumPad (canDot=false), shows deletedBadge, supports ConfirmDialog delete & dirty back guard", async () => {
     window.history.replaceState({}, "", "/me/templates/edit?id=t1");

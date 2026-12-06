@@ -512,7 +512,7 @@ test.describe("CR6.1 แป้นตัวเลขของแอป (เกณ
     await hidePad(page, l);
   });
 
-  test("ช่องเวลา mm:ss กรอกไล่จากขวา: 1 → 0:01 · 1 3 → 0:13 · 1 3 0 → 1:30 · 1 9 0 → 2:30 · 6 หลัก · ⌫ · ขั้น 0:15 (ท่าเวลา) / 1:00 (ระยะ)", async ({ page, baseURL }) => {
+  test("ช่องเวลา H:MM:SS (R4.1 D5) กรอกไล่จากขวา: 1 → 0:00:01 · 1 3 → 0:00:13 · 1 3 0 → 0:01:30 · 1 9 0 → 0:02:30 · 6 หลัก · ⌫ · ขั้น 0:15 (ท่าเวลา) / 1:00 (ระยะ)", async ({ page, baseURL }) => {
     const l: L = "th";
     const { u, id } = await asUser(page, baseURL!, l);
     await ensurePlace(u);
@@ -525,24 +525,24 @@ test.describe("CR6.1 แป้นตัวเลขของแอป (เกณ
     const t = cell(sd, l, "duration").first();
     await t.click();
     await padKey(page, l, "1").click();
-    expect(await cellText(t)).toBe("0:01");
+    expect(await cellText(t)).toBe("0:00:01");
     await padKey(page, l, "3").click();
-    expect(await cellText(t)).toBe("0:13");
+    expect(await cellText(t)).toBe("0:00:13");
     await padKey(page, l, "0").click();
-    expect(await cellText(t)).toBe("1:30");
-    await expect(page.locator("[data-num-pad] [role=status]")).toHaveText(msg(l, "log.pad.typed").replace("{value}", "1:30"));
+    expect(await cellText(t)).toBe("0:01:30");
+    await expect(page.locator("[data-num-pad] [role=status]")).toHaveText(msg(l, "log.pad.typed").replace("{value}", "0:01:30"));
     await padKey(page, l, "del").click();
-    expect(await cellText(t)).toBe("0:13");
+    expect(await cellText(t)).toBe("0:00:13");
     await padKey(page, l, "del").click();
     for (const k of ["9", "0"]) await padKey(page, l, k).click();
     await hidePad(page, l);
-    expect(await cellText(t), "190 = 1 นาที 90 วิ → 2:30").toBe("2:30");
+    expect(await cellText(t), "190 = 1 นาที 90 วิ → 2:30").toBe("0:02:30");
     // −/+ 0:15
     await t.click();
     await padKey(page, l, "plus", "0:15").click();
-    expect(await cellText(t)).toBe("2:45");
+    expect(await cellText(t)).toBe("0:02:45");
     await padKey(page, l, "minus", "0:15").click();
-    expect(await cellText(t)).toBe("2:30");
+    expect(await cellText(t)).toBe("0:02:30");
     // 6 หลัก = 1:30:00 · หลักที่ 7 ไม่รับ
     for (const k of ["1", "3", "0", "0", "0", "0", "9"]) await padKey(page, l, k).click();
     expect(await cellText(t)).toBe("13:00:00");
@@ -552,7 +552,7 @@ test.describe("CR6.1 แป้นตัวเลขของแอป (เกณ
     await cell(st, l, "duration").first().click();
     await expect(pad(page, l).locator("xpath=..")).toContainText(msg(l, "log.pad.step").replace("{step}", "1:00"));
     await padKey(page, l, "plus", "1:00").click();
-    expect(await cellText(cell(st, l, "duration").first())).toBe("1:00");
+    expect(await cellText(cell(st, l, "duration").first())).toBe("0:01:00");
     await hidePad(page, l);
   });
 

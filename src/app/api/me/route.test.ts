@@ -152,8 +152,8 @@ describe("GET /api/me", () => {
     expect(rows.map((r) => r.noticeVersion).sort()).toEqual(["2000-01-01", PRIVACY_NOTICE_VERSION].sort());
   });
 
-  it("เวอร์ชันประกาศเป็นวันที่ 2026-12-02 (R4 D9)", () => {
-    expect(PRIVACY_NOTICE_VERSION).toBe("2026-12-02");
+  it("เวอร์ชันประกาศเป็นวันที่ 2026-12-06 (R4.1 D9)", () => {
+    expect(PRIVACY_NOTICE_VERSION).toBe("2026-12-06");
   });
 });
 
@@ -681,6 +681,7 @@ describe("DELETE /api/me", () => {
         weightInput: 72,
         weightUnit: "kg",
         bodyFatPct: 18.5,
+        visceralFat: 12.5,
         muscleKg: 32,
         muscleInput: 32,
         createdAt: now,
