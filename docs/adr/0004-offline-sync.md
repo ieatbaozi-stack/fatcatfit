@@ -153,6 +153,10 @@ type OutboxOp = {
 - `neck`: เซิร์ฟเวอร์ยังรับ/ส่ง `site = neck` ตามเดิม (op ค้างจาก `v0.10.0` ไม่ถูกปฏิเสธ) · `planBodyEntrySave` ส่ง delete เฉพาะ site ที่ฟอร์มแสดง
 - ข้อควรระวัง: ห้าม rollback โค้ด production กลับไป `v0.10.0` หลังมีเครื่องรุ่นใหม่ส่ง op แล้ว — `strictObject` เดิมจะปฏิเสธ op ที่มี `visceral_fat` เป็น `rejected` ถาวร (ถ้าต้อง rollback ให้ hotfix รับ key นี้แทน)
 
+**R5 (ร่าง · รอ boss อนุมัติใน `R5_CONTRACT.md` · รายละเอียดใน [ADR 0009](0009-progress-stats.md) และ [ADR 0010](0010-data-export.md))** — ไม่มี entity ใหม่ในคิว · ไม่เปลี่ยน push/LWW/tombstone
+- `GET /api/bootstrap` เพิ่ม `recent_since: "YYYY-MM-DD"` (additive) · สรุป/กราฟช่วงที่เริ่ม ≥ `recent_since` คิดในเครื่องจาก snapshot ⊕ คิว (ออฟไลน์ได้) · ช่วงเก่ากว่านั้นเรียก `GET /api/stats/*` (ออนไลน์เท่านั้น ไม่ผ่านคิว ไม่ cache)
+- `GET /api/me/export` ออนไลน์เท่านั้น · ไฟล์ไม่เก็บใน IndexedDB/cache · ก่อนส่งออกสั่ง sync และเตือนถ้ายังมีรายการค้าง
+
 ### 5. จังหวะ sync
 
 push เมื่อ: เปิดแอป · `online` · `visibilitychange` → visible · หลังเขียนลงคิว (หน่วง 1.5 วิ รวมหลายเซ็ต) · ทุก 60 วิ ขณะแอปเปิดและมีคิวค้าง · ก่อนออกจากระบบ
@@ -219,3 +223,4 @@ push เมื่อ: เปิดแอป · `online` · `visibilitychange` �
 | 2026-12-01 | ข้อ 4 และข้อ 8: เพิ่ม "ส่วนที่ทำใน R3b (`v0.9.0`)" — `profile` push (4 ช่อง `strictObject` คู่ metric/imperial `id === :me`), `GET /api/history` (`requireUser`+`requireConsent`, `no-store`, ขยายขอบวันเดียวกัน, ปฏิเสธปี `0000` ด้วย 400), `overlayProfile`/`overlayRecentSessions`/`overlayActiveSessions`, `onDrained` auto-bootstrap, `/me/units` `/me/rest` ใน `R3_OFFLINE_PAGES`, และล้าง `fcf:rest-sound` ใน `resetDeviceAfterSignOut` | R3b (`v0.9.0`) ตาม contract R3 · `2e644b2` `33fa8db` `dbc1403` `fef591e` `2b8cb94` | ไม่ — ทำตามรูปแบบคิว/LWW/API เดิมที่อนุมัติแล้ว |
 | 2026-12-02 | ข้อ 2 (`snapshot`), ข้อ 3 (`descendantOps` + `hasPendingReference`), ข้อ 4: เพิ่ม "ส่วนที่ทำใน R4 (`v0.10.0`)" — `workout_template`, `template_exercise`, `body_entry`, `body_measurement`, `workout_session.template_id`, `bootstrap` (`templates[]`, `recent_body_entries[]`), `GET /api/body-entries`, Routine Sync FIFO, `R4_OFFLINE_PAGES` | R4 (`v0.10.0` · `R4_CONTRACT.md`) · ADR 0003 ข้อ 3.4 | ไม่ — รูปแบบคิว/LWW/tombstone/active-unique merge เดิมทุกประการ |
 | 2026-12-06 | ข้อ 4: เพิ่ม "R4.1 (อนุมัติ 2026-12-06)" — `visceral_fat` ไม่มี key = คงค่าเดิม · ไคลเอนต์ใหม่ส่ง key ทุกครั้ง · neck ยังรับ/ส่ง · delete เฉพาะ site ที่ฟอร์มแสดง · ห้าม rollback ข้าม `0009` | boss feedback `v0.10.0` · ADR 0003 ข้อ 3.5 | ใช่ บางส่วน — ข้อยกเว้นของ upsert ทั้งแถว เฉพาะคอลัมน์ใหม่ที่เครื่องรุ่นเก่าไม่รู้จัก |
+| 2026-12-06 | ข้อ 4: เพิ่มส่วน "R5 (ร่าง)" — `bootstrap.recent_since` · สรุป/กราฟแบบผสมในเครื่อง+API · ส่งออกออนไลน์เท่านั้น | เตรียม `R5_CONTRACT.md` · ADR 0009/0010 | ไม่ — ยังเป็นข้อเสนอ · ไม่มี entity/กติกา sync ใหม่ |
