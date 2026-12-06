@@ -54,7 +54,12 @@ export const OFFLINE_FALLBACK_PATHS = [APP_SHELL_PATH, WELCOME_PATH] as const;
 export const TAB_PAGES = ["/", "/history", "/progress", "/me"] as const;
 export const R3_OFFLINE_PAGES = ["/log", "/me/exercises", "/me/exercises/new", EXERCISE_EDIT_PATH, "/me/places", "/me/credits", "/me/units", "/me/rest"] as const;
 export const R4_OFFLINE_PAGES = ["/me/templates", "/me/templates/edit", "/progress/body"] as const;
-export const OFFLINE_PAGES = [...TAB_PAGES, WELCOME_PATH, ...R3_OFFLINE_PAGES, ...R4_OFFLINE_PAGES] as const;
+/**
+ * R5 (UX 23.11): กราฟรายท่า (id อยู่ใน query `?id=` — page-fetch ถอยไป path ที่ไม่มี query ได้) · หน้าส่งออก
+ * (ออฟไลน์ต้องแสดงสถานะออฟไลน์ของหน้า ไม่ใช่หน้าเบราว์เซอร์ล่ม)
+ */
+export const R5_OFFLINE_PAGES = ["/progress/exercise", "/me/export"] as const;
+export const OFFLINE_PAGES = [...TAB_PAGES, WELCOME_PATH, ...R3_OFFLINE_PAGES, ...R4_OFFLINE_PAGES, ...R5_OFFLINE_PAGES] as const;
 
 /** URL เต็มของ OFFLINE_PAGES */
 export function offlinePageUrls(origin: string): string[] {

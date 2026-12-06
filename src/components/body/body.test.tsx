@@ -207,19 +207,20 @@ describe("body-logic pure helpers", () => {
 });
 
 describe("ProgressScreen & BodyTab (/progress)", () => {
-  it("defaults to Body tab (D5), shows scale EmptyState when empty, and coming-soon lying on Summary/Exercises", () => {
+  it("R5 D6: defaults to Summary tab, tab kept in ?tab=, Body tab shows scale EmptyState when empty", () => {
+    window.history.replaceState(null, "", "/progress");
     const { container } = renderWithIntl(<ProgressScreen />);
-    const bodyChip = screen.getByRole("button", { name: "ร่างกาย" });
-    expect(bodyChip.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "สรุป" }).getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "ร่างกาย" }));
+    expect(window.location.search).toBe("?tab=body");
+    expect(screen.getByRole("button", { name: "ร่างกาย" }).getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector('svg[data-pose="scale"]')).not.toBeNull();
     expect(screen.getByRole("link", { name: "+ จดน้ำหนัก" }).getAttribute("href")).toBe("/progress/body");
 
-    fireEvent.click(screen.getByRole("button", { name: "สรุป" }));
-    expect(container.querySelector('svg[data-pose="lying"]')).not.toBeNull();
-    expect(screen.getByText("สรุปและกราฟรายท่าจะมาในรุ่นถัดไป")).toBeTruthy();
-
     fireEvent.click(screen.getByRole("button", { name: "รายท่า" }));
-    expect(container.querySelector('svg[data-pose="lying"]')).not.toBeNull();
+    expect(window.location.search).toBe("?tab=exercise");
+    window.history.replaceState(null, "", "/");
   });
 
   it("renders latest weight card (no orange, no arrows) and loads older entries on demand", async () => {

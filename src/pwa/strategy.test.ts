@@ -7,6 +7,7 @@ import {
   EXERCISE_EDIT_PATH,
   R3_OFFLINE_PAGES,
   R4_OFFLINE_PAGES,
+  R5_OFFLINE_PAGES,
   OFFLINE_FALLBACK_PATHS,
   OFFLINE_PAGES,
   WELCOME_PATH,
@@ -194,8 +195,13 @@ describe("หน้าที่ต้องเปิดได้ตอนออ�
     expect(OFFLINE_PAGES).toContain(WELCOME_PATH);
   });
 
-  it("นอกจากแท็บแล้วมีแค่ /welcome + หน้าของ R3 + หน้าของ R4 (หน้าที่เพิ่มต้องตั้งใจเพิ่ม)", () => {
-    expect([...OFFLINE_PAGES].sort()).toEqual([...TABS.map((t) => t.href), WELCOME_PATH, ...R3_OFFLINE_PAGES, ...R4_OFFLINE_PAGES].sort());
+  it("นอกจากแท็บแล้วมีแค่ /welcome + หน้าของ R3 + R4 + R5 (หน้าที่เพิ่มต้องตั้งใจเพิ่ม)", () => {
+    expect([...OFFLINE_PAGES].sort()).toEqual([...TABS.map((t) => t.href), WELCOME_PATH, ...R3_OFFLINE_PAGES, ...R4_OFFLINE_PAGES, ...R5_OFFLINE_PAGES].sort());
+  });
+
+  it("R5 (UX 23.11): กราฟรายท่า (/progress/exercise) และส่งออก (/me/export) เปิดได้ออฟไลน์", () => {
+    expect(R5_OFFLINE_PAGES).toEqual(["/progress/exercise", "/me/export"]);
+    for (const p of R5_OFFLINE_PAGES) expect(OFFLINE_PAGES).toContain(p);
   });
 
   it("R4: เทมเพลต (/me/templates, /me/templates/edit) และร่างกาย (/progress/body) เปิดได้ออฟไลน์", () => {
@@ -240,6 +246,8 @@ describe("หน้าที่ต้องเปิดได้ตอนออ�
       `${ORIGIN}/me/templates`,
       `${ORIGIN}/me/templates/edit`,
       `${ORIGIN}/progress/body`,
+      `${ORIGIN}/progress/exercise`,
+      `${ORIGIN}/me/export`,
     ]);
   });
 
@@ -251,9 +259,9 @@ describe("หน้าที่ต้องเปิดได้ตอนออ�
 });
 
 const u = (p: string) => `${ORIGIN}${p}`;
-// ทุกหน้าใน OFFLINE_PAGES (4 แท็บ + /welcome + หน้าของ R3 + หน้าของ R4)
+// ทุกหน้าใน OFFLINE_PAGES (4 แท็บ + /welcome + หน้าของ R3 + R4 + R5)
 const ALL_TABS = OFFLINE_PAGES.map(u);
-const EXTRA = [...R3_OFFLINE_PAGES, ...R4_OFFLINE_PAGES].map(u);
+const EXTRA = [...R3_OFFLINE_PAGES, ...R4_OFFLINE_PAGES, ...R5_OFFLINE_PAGES].map(u);
 const FIRST5 = ["/", "/history", "/progress", "/me", "/welcome"].map(u);
 
 describe("pagesToStage — SW ใหม่ดึงอะไรตอน install", () => {
