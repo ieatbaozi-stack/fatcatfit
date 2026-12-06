@@ -4,15 +4,15 @@
 
 ## สถานะตอนนี้ (Lead อัปเดตเมื่อสถานะเปลี่ยน)
 
-- รุ่นล่าสุดบน production: **v0.10.0** (R4 เทมเพลต + ร่างกาย · PR #36 merged 2026-12-02 · `53e0f7f` · tag + Release `v0.10.0` · contract: [R4_CONTRACT.md](../R4_CONTRACT.md))
-- **รอบล่าสุด (รอ PR): R4.1 (patch หลัง R4 · `v0.10.1`)** — boss ส่ง feedback 4 ข้อหลังทดสอบ `v0.10.0` (บันทึกใน [docs/reports/2026-12-02.md](reports/2026-12-02.md) · ทำครบแล้วบน branch `r4-1-feedback` · ผลเกตดู [R4_1_FEEDBACK_CONTRACT.md](../R4_1_FEEDBACK_CONTRACT.md) §9):
+- รุ่นล่าสุดบน production: **v0.10.1** (R4.1 แก้ตาม feedback · PR #37 merged 2026-12-06 · `069e8da` · tag + Release `v0.10.1` · `/api/health` ok · contract: [R4_1_FEEDBACK_CONTRACT.md](../R4_1_FEEDBACK_CONTRACT.md))
+- **รอบล่าสุด (ปิดแล้ว): R4.1 (patch หลัง R4 · `v0.10.1`)** — boss ส่ง feedback 4 ข้อหลังทดสอบ `v0.10.0` (บันทึกใน [docs/reports/2026-12-02.md](reports/2026-12-02.md) · ผลเกตดู [R4_1_FEEDBACK_CONTRACT.md](../R4_1_FEEDBACK_CONTRACT.md) §9):
   1. `/progress/body`: แก้บาร์วันที่ล้นขวา · กาง `"เพิ่มรายละเอียด"` แต่แรก · ช่องน้ำหนักสั้นพอดี `XXX.XX` + จัดกึ่งกลาง · แบ่งหมวด **องค์ประกอบร่างกาย** (`Body Fat %`, `Muscle Mass`, เพิ่ม `Abdo Fat`) และ **สัดส่วนรอบวง** (`Waist`, `Hips`, `Chest`, `Arms`, `Thighs` — ตัด `Neck`) + ขนาดช่องกระชับไม่ขึ้น `...`
   2. หน้าหลัก: เพิ่ม `<ConfirmDialog>` ยืนยันเริ่มนับเวลาเมื่อกด **`ทำซ้ำครั้งก่อน`** พร้อมคำอธิบายว่าอ้างอิงข้อมูลครั้งก่อน
   3. ทุกหน้าที่มีเวลา: แสดง **`0:00:00`** + **`(hr : min : sec)`** ชัดตั้งแต่แรก และแก้ไม่ให้ `11:11:11` ตกเป็น `11:11:...`
   4. ทุกหน้าที่มีตัวเลข (`Reps`, `KM`, `KG`/`LB`): ปรับขนาด/padding ช่องไม่ให้ตัด `...` (`XXX.XX` / `XXX` / `XX:XX:XX`)
-- **สถานะงานตอนนี้:** boss อนุมัติ [R4_1_FEEDBACK_CONTRACT.md](../R4_1_FEEDBACK_CONTRACT.md) D1–D10 แล้ว 2026-12-06 · โค้ดและเกตครบบน branch `r4-1-feedback` (`983549b`) · รอ Lead เปิด PR · boss ทดสอบ iPhone หลัง merge · **ห้ามแตะ** `/progress/body`, `set-row`, `exercise-block`, `history-set-row`, `history-detail`, `home-templates`, body schema/sync/offline (`src/db/schema/**`, `drizzle/0009*`, `src/lib/data/shared/body.ts`, `src/lib/offline/body.ts`), `messages/*` จนกว่า R4.1 merge
-- ก่อนหน้า: v0.9.1 (R3b.1 · PR #35 · `987e838`) · v0.9.0 (R3b · PR #34 · `f6b62c9`) · v0.8.3 (CR6.3 · PR #33) · v0.8.2 (CR6.2 · PR #31 + PR #32) · v0.8.1 (CR6.1 · PR #29) · v0.8.0 (CR6 · PR #27 · migration `0007`) · v0.7.0 (CR5 · PR #26) · v0.6.0 (R3a · PR #24)
-- ถัดไปหลังปิด R4.1: **R5 (`v0.11.0`)** ความคืบหน้า → **R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
+- **สถานะงานตอนนี้:** R4.1 merge แล้ว (PR #37 · 2026-12-06) · รอ boss ทดสอบบน iPhone (ยินยอมใหม่ · แถบวันที่ · Abdo Fat · กล่องยืนยันเริ่ม · เวลา `11:11:11`) · ยังไม่เริ่ม R5 (ยังไม่มี contract) · ไม่มีไฟล์ห้ามแตะเฉพาะรอบตอนนี้ (ดูรายการห้ามแตะทั่วไปด้านล่าง) · หน้าจอ R4/R4.1 (`/progress/body`, เทมเพลต, ช่องตัวเลข) แก้บั๊กเล็กได้หลัง boss ทดสอบ iPhone เสร็จ
+- ก่อนหน้า: v0.10.0 (R4 · PR #36 · `53e0f7f`) · v0.9.1 (R3b.1 · PR #35 · `987e838`) · v0.9.0 (R3b · PR #34 · `f6b62c9`) · v0.8.3 (CR6.3 · PR #33) · v0.8.2 (CR6.2 · PR #31 + PR #32) · v0.8.1 (CR6.1 · PR #29) · v0.8.0 (CR6 · PR #27 · migration `0007`) · v0.7.0 (CR5 · PR #26) · v0.6.0 (R3a · PR #24)
+- ถัดไป: **R5 (`v0.11.0`)** ความคืบหน้า → **R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
 - Thin wrappers ของ Antigravity subagents อยู่ที่ `.agents/agents/*.md` และตาราง routing อยู่ที่ [.agents/MODEL_ROUTING.md](../.agents/MODEL_ROUTING.md)
 
 ## งานที่ทำใน Antigravity ได้
