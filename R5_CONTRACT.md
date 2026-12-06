@@ -120,6 +120,6 @@
 
 ## 9. สถานะ
 
-ร่าง 1 (2026-12-06) → **boss อนุมัติ D1–D16 ตามที่เสนอ (2026-12-07)** → ux-brand ต้นแบบ ∥ platform (กำลังทำ)
+ร่าง 1 (2026-12-06) → **boss อนุมัติ D1–D16 ตามที่เสนอ (2026-12-07)** → ux-brand ต้นแบบ ✅ (`docs/design/prototypes/r5.html` · boss อนุมัติบน iPhone 2026-12-07 · ส่งออกจริงยังทดสอบในต้นแบบไม่ได้ ทดสอบกับแอปจริงแทน) ∥ platform ✅ (`056e480`) → pwa-offline (กำลังทำ) → frontend
 
 ผลเตรียมงาน: researcher ✅ ([research](docs/research/2026-12-06-r5-charts-and-csv.md)) · architect ✅ (ADR 0009, 0010 ร่าง · ADR 0003/0004 ปรับ) · ux-brand ✅ (UX.md ข้อ 23 ร่าง)
