@@ -1,6 +1,6 @@
 # ADR 0010 — ส่งออกข้อมูลของฉัน (R5 · US-5.3): ZIP ของ CSV ต่อตาราง สร้างที่เซิร์ฟเวอร์
 
-- สถานะ: **เสนอ — รอ boss อนุมัติผ่าน `R5_CONTRACT.md`** (ข้อที่ขึ้นต้น `E` = ข้อตัดสินใจที่เสนอ ให้ Lead ใส่เป็น D-item) · วันที่ 2026-12-06 · ผู้เขียน: architect
+- สถานะ: **อนุมัติโดย boss 2026-12-07** ผ่าน [R5_CONTRACT.md](../../R5_CONTRACT.md) D1–D16 ตามที่เสนอ (ข้อ `E*` ตรงกับ D-item ใน contract) · วันที่ 2026-12-06 · ผู้เขียน: architect
 - ขึ้นกับ: ADR 0003 (ตาราง คอลัมน์ หน่วย เวลา tombstone · ข้อ 3.5 neck) · ADR 0002 (ตาราง auth, `auth_throttle`) · ADR 0005 (SW ไม่ cache `/api/**`) · คู่กับ [ADR 0009](0009-progress-stats.md)
 - แหล่งที่เปิด 2026-12-06: [รายงาน researcher R5](../research/2026-12-06-r5-charts-and-csv.md) ข้อ B, D (BOM, OWASP CSV injection, RFC 4180, client-zip/fflate, WebKit bug 290847, PDPA ม.31 คำแปลไม่ทางการ) · [Vercel Functions Limits](https://vercel.com/docs/functions/limitations) (หน้าระบุอัปเดต 2026-08-24): Hobby ระยะเวลาสูงสุด 300 วิ · หน่วยความจำ 2 GB · **คำตอบไม่ stream จำกัด 4.5 MB "except for streamed responses"** · [fflate README](https://github.com/101arrowz/fflate): ใช้ได้ทั้ง browser และ Node.js · มี `Zip` + `ZipDeflate`/`ZipPassThrough` แบบ stream และ `zipSync` · MIT
 

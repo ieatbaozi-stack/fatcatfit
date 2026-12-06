@@ -1,6 +1,6 @@
 # ADR 0009 — ความคืบหน้า (R5): สรุปสัปดาห์/เดือน · กราฟรายท่า · กราฟร่างกาย
 
-- สถานะ: **เสนอ — รอ boss อนุมัติผ่าน `R5_CONTRACT.md`** (ข้อที่ขึ้นต้น `P` = ข้อตัดสินใจที่เสนอ ให้ Lead ใส่เป็น D-item) · วันที่ 2026-12-06 · ผู้เขียน: architect
+- สถานะ: **อนุมัติโดย boss 2026-12-07** ผ่าน [R5_CONTRACT.md](../../R5_CONTRACT.md) D1–D16 ตามที่เสนอ (ข้อ `P*` ตรงกับ D-item ใน contract) · วันที่ 2026-12-06 · ผู้เขียน: architect
 - ขึ้นกับ: ADR 0003 (local_date, หน่วย, ข้อ 4 สถิติ, ข้อ 3.3 `resolveWeightUnit`) · ADR 0004 (snapshot 60 วัน, overlay คิว) · คู่กับ [ADR 0010](0010-data-export.md) (ส่งออก) · PRD US-5.1 US-5.2 · UX ข้อ E5 + ข้อ 21.5
 - แหล่งที่เปิด 2026-12-06: [รายงาน researcher R5](../research/2026-12-06-r5-charts-and-csv.md) (กราฟ, เมตริกของ Hevy/JEFIT, e1RM) · โค้ด `src/lib/data/server/bootstrap.ts` (`RECENT_DAYS = 60`, cutoff = วันที่ UTC ของ `now − 61 วัน`)
 
