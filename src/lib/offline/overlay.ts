@@ -194,7 +194,8 @@ export function overlayProfile(base: WireProfile | null, ops: readonly OutboxOp[
   return cur;
 }
 
-function overlayWireSet(st: WireSet, d: Record<string, unknown>, at: string): WireSet {
+/** ทับค่าเซ็ตด้วย data ของ op `set_record` (คำนวณ SI ใหม่ด้วย computeSetDerived) · ใช้ร่วมกับสถิติในเครื่อง (progress.ts) */
+export function overlayWireSet(st: WireSet, d: Record<string, unknown>, at: string): WireSet {
   const weight_input = optFiniteNum(d, "weight_input", st.weight_input);
   const weight_unit = optUnit(d, "weight_unit", WEIGHT_UNITS, st.weight_unit);
   const distance_input = optFiniteNum(d, "distance_input", st.distance_input);

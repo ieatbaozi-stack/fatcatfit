@@ -122,6 +122,11 @@ export type LocalView = {
   templates: WireTemplate[];
   /** R4: บันทึกร่างกาย = snapshot.recent_body_entries ทับคิว */
   recentBodyEntries: WireBodyEntry[];
+  /**
+   * R5: รายการที่ใช้ทับ snapshot = settled (ส่งแล้ว รอ bootstrap) ⊕ คิว เรียงตาม seq — สถิติในเครื่อง (progress.ts) ใช้ตัวนี้
+   * optional เพื่อให้ fixture เดิมของหน้าจอไม่ต้องแก้ · ไม่มี = ใช้ `ops`
+   */
+  overlayOps?: OutboxOp[];
   activeSession: ActiveSessionDraft | null;
 };
 
@@ -140,6 +145,7 @@ const EMPTY_VIEW: LocalView = {
   activeServerSessions: [],
   templates: [],
   recentBodyEntries: [],
+  overlayOps: [],
   activeSession: null,
 };
 
@@ -264,6 +270,7 @@ function rebuild(c: Ctx, patch: Partial<LocalView>) {
     v.activeServerSessions = overlayActiveSessions(v.snapshot?.active_sessions ?? [], ops);
     v.templates = overlayTemplates(v.snapshot?.templates ?? [], ops, v.catalog, v.myExercises);
     v.recentBodyEntries = overlayBodyEntries(v.snapshot?.recent_body_entries ?? [], ops);
+    v.overlayOps = ops;
   } else if ("catalog" in patch) {
     const ops = c.settled.length > 0 ? [...c.settled, ...v.ops] : v.ops;
     v.templates = overlayTemplates(v.snapshot?.templates ?? [], ops, v.catalog, v.myExercises);
