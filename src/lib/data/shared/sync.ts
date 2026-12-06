@@ -228,6 +228,13 @@ export type BootstrapResponse = {
   templates: WireTemplate[];
   /** R4: บันทึกร่างกาย 60 วันล่าสุด (หรือล่าสุด 1 แถวถ้า 60 วันว่าง) พร้อมสัดส่วนที่ยังไม่ถูกลบ */
   recent_body_entries: WireBodyEntry[];
+  /**
+   * R5: วันแรก (local_date YYYY-MM-DD) ที่ `recent_sessions` และ `recent_body_entries` ครบ — cutoff ตัวเดียวกันทั้งสองรายการ
+   * ช่วงที่เริ่ม ≥ ค่านี้คิดในเครื่องจาก snapshot ⊕ คิว · เริ่มก่อนค่านี้ถามเซิร์ฟเวอร์ (/api/stats/*)
+   * optional เพราะ snapshot เก่าใน IndexedDB ไม่มีฟิลด์นี้ (ไคลเอนต์ถือว่าไม่มีข้อมูลช่วงเก่าในเครื่อง)
+   * หมายเหตุ: เมื่อ 60 วันล่าสุดไม่มีบันทึกร่างกายเลย `recent_body_entries` มีแถวล่าสุด 1 แถวที่เก่ากว่าค่านี้ (ไว้เติมฟอร์ม) — ไม่ได้แปลว่าช่วงก่อนหน้านั้นครบ
+   */
+  recent_since?: string;
   catalog_version: string;
   server_time: string;
 };

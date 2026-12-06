@@ -22,6 +22,9 @@ export const INVITE_IP_RULE: ThrottleRule = { windowS: 600, max: 10 };
 /** ออกโค้ดเชิญจากหน้าแอดมิน (ADR 0007 ข้อ 3): 20 ครั้ง/วัน ต่อแอดมิน */
 export const ADMIN_INVITE_RULE: ThrottleRule = { windowS: 86400, max: 20 };
 
+/** ส่งออกข้อมูลของฉัน (ADR 0010 ข้อ 1 · R5 D14): 5 ครั้ง/ชม. ต่อผู้ใช้ */
+export const EXPORT_RULE: ThrottleRule = { windowS: 3600, max: 5 };
+
 export const OTP_EMAIL_RULE_NAMES = Object.keys(OTP_EMAIL_RULES) as (keyof typeof OTP_EMAIL_RULES)[];
 
 /** ตัวระบุ OTP ของปลั๊กอิน email-otp: "<type>-otp-<email ตัวพิมพ์เล็ก>" (plugins/email-otp/utils.mjs) */
@@ -61,6 +64,10 @@ export function inviteIpKey(ip: string | null): string {
 
 export function adminInviteKey(userId: string): string {
   return `admin-invite:${sha256Hex(userId)}`;
+}
+
+export function exportKey(userId: string): string {
+  return `export:${sha256Hex(userId)}`;
 }
 
 /**

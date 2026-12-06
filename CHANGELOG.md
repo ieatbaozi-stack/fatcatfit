@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- หลังบ้านความคืบหน้า (R5): `GET /api/stats/summary` (สรุปสัปดาห์เริ่มจันทร์/เดือน · จำนวนเซสชัน · ปริมาณรวม) · `GET /api/stats/exercise/:id` (จุดกราฟรายท่า · e1RM Epley) · `GET /api/stats/body` · `/api/bootstrap` เพิ่ม `recent_since` · ฟังก์ชันสถิติชุดเดียวใช้สองฝั่งใน `src/lib/stats`
+- `GET /api/me/export`: ส่งออกข้อมูลของฉันเป็น ZIP ของ CSV ทุกตาราง + README ไทย/อังกฤษ (stream · จำกัด 5 ครั้ง/ชม. · ลบบัญชีล้างตัวนับ) · dependency ใหม่ `fflate`
+
 ## [0.10.1] - 2026-12-06
 
 ### Added
