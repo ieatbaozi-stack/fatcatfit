@@ -1,6 +1,6 @@
 # R6_CONTRACT.md — พร้อมเปิดใช้: สำรองข้อมูล · แบนเนอร์ติดตั้ง · ประสิทธิภาพ · เครื่องจริง (`v0.12.0`)
 
-> ร่าง 1 · 2026-12-08 · ผู้เขียน: Lead (ร่วมกับ `researcher`) · สถานะ: **รอ boss อนุมัติ D1–D12**
+> ร่าง 1 · 2026-12-08 · ผู้เขียน: Lead (ร่วมกับ `researcher`) · สถานะ: **boss อนุมัติ D1–D12 ตามที่เสนอ 2026-12-08** (รวมดาวน์โหลด WebKit ของ Playwright ใน D11 ข)
 > ต่อจาก [R5_CONTRACT.md](R5_CONTRACT.md) (`v0.11.0` · PR #39 merged `81c6be6`)
 > ขอบเขตจาก: [PRD](docs/prd/PRD.md) หัวข้อ "E6 พร้อมเปิดใช้" · [PROCESS.md](PROCESS.md) แถว R6 + เกต "ประสิทธิภาพ" · [OPERATIONS.md](docs/OPERATIONS.md) ข้อ 7 (backup/restore, แผนรับมือข้อมูลรั่ว, health check, นโยบาย log)
 > เอกสารอ้างอิง: [research 2026-12-08](docs/research/2026-12-08-r6-launch-readiness.md)
@@ -107,4 +107,5 @@
 
 ## 9. สถานะ
 
-- 2026-12-08: ร่าง 1 · research `docs/research/2026-12-08-r6-launch-readiness.md` · รอ boss อนุมัติ D1–D12
+- 2026-12-08: ร่าง 1 · research `docs/research/2026-12-08-r6-launch-readiness.md`
+- 2026-12-08: **boss อนุมัติ D1–D12 ตามที่เสนอ** · เริ่มขั้น 2 (ux-brand ∥ ops-release ∥ researcher → security-privacy ∥ qa-test)
