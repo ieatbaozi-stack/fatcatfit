@@ -219,7 +219,7 @@ migration บน production รันแล้วตั้งแต่ v0.2.0 (`
 
 | ค่าที่หลุด | ทำที่ไหน | ขั้นตอน | หลังหมุน |
 |---|---|---|---|
-| **รหัสผ่านฐานข้อมูล** (ใน `DATABASE_URL*`) | Neon Console | เลือกโปรเจกต์ → เลือก **Branch** ที่หลุด → เมนูซ้าย **Roles** → เมนูของ role → **Reset password** → กด **Reset** → คัดลอกรหัสใหม่ (แล้วทำซ้ำในทุก branch ที่ใช้ role นั้น — การรีเซ็ตผูกกับ branch) · [Neon — Roles](https://neon.com/docs/manage/roles), เปิดดู 2026-11-17 | หา connection string ใหม่ตามข้อ 1.3 → แก้ในตัวแปร `DATABASE_URL` และ `DATABASE_URL_UNPOOLED` ของ environment นั้นบน Vercel (และ `.env.local` ของ Lead) → **Redeploy** · รหัสเก่าใช้ไม่ได้ในการเชื่อมต่อครั้งถัดไป |
+| **รหัสผ่านฐานข้อมูล** (ใน `DATABASE_URL*`) | Neon Console | เลือกโปรเจกต์ → เลือก **Branch** ที่หลุด → เมนูซ้าย **Roles** → เมนูของ role → **Reset password** → กด **Reset** → คัดลอกรหัสใหม่ (แล้วทำซ้ำในทุก branch ที่ใช้ role นั้น — การรีเซ็ตผูกกับ branch) · [Neon — Roles](https://neon.com/docs/manage/roles), เปิดดู 2026-11-17 | หา connection string ใหม่ตามข้อ 1.3 → แก้ในตัวแปร `DATABASE_URL` และ `DATABASE_URL_UNPOOLED` ของ environment นั้นบน Vercel (และ `.env.local` ของ Lead) → **อัปเดต secret `BACKUP_DATABASE_URL` ใน GitHub** (Settings → Secrets and variables → Actions → `BACKUP_DATABASE_URL` → Update · ข้อ 9.2 ขั้น 2 — ไม่งั้น backup สัปดาห์ถัดไปล้ม) → **Redeploy** · รหัสเก่าใช้ไม่ได้ในการเชื่อมต่อครั้งถัดไป |
 | **`BETTER_AUTH_SECRET`** | เครื่องของ boss | สร้างค่าใหม่ตามข้อ 1.4 | แก้ตัวแปรบน Vercel → Redeploy · ผลต่อผู้ใช้ที่ล็อกอินอยู่: **[ยืนยันไม่ได้]** เอกสารไม่ระบุตรงๆ ว่า session เดิมใช้ต่อได้ไหม — เตรียมใจว่าทุกคนอาจต้องล็อกอินใหม่ · Better Auth มี `BETTER_AUTH_SECRETS` (พหูพจน์) สำหรับหมุนค่าโดยไม่ทำให้ข้อมูลเดิมใช้ไม่ได้ — ให้ Lead/security-privacy ศึกษาก่อนใช้ในรอบ R1 |
 | **Google OAuth client secret** (R1) | Google Cloud Console → APIs & Services → Credentials → OAuth client ของแอป | สร้าง/รีเซ็ต secret ใหม่ (ชื่อปุ่มตามหน้าจอ Google ณ ตอนนั้น) | แก้ `GOOGLE_CLIENT_SECRET` บน Vercel → Redeploy |
 | **รหัสผ่านแอป Gmail** (`SMTP_PASS`, R1) | บัญชี Google ของแอป → Security → App passwords | ลบรหัสผ่านแอปเก่า สร้างใหม่ | แก้ `SMTP_PASS` บน Vercel → Redeploy |
@@ -715,7 +715,7 @@ $b = [byte[]]::new(30); [Security.Cryptography.RandomNumberGenerator]::Create().
 1. เปิดเทอร์มินัลในโฟลเดอร์โปรเจกต์ (โฟลเดอร์เดียวกับที่ใช้ `npm` ปกติ) · ถ้ายังไม่เคยลงแพ็กเกจ: `npm ci`
 2. พิมพ์ `npm run backup:keygen` แล้วกด Enter
 3. จอจะบอกที่เก็บไฟล์กุญแจ (`fatcatfit-backup-key.txt` ในโฟลเดอร์บ้านของ Windows) และพิมพ์ **PUBLIC KEY** (ขึ้นต้น `age1` ยาว 62 ตัว) · สคริปต์ไม่แสดง private key บนจอและไม่ทับไฟล์เดิมถ้ามีอยู่
-4. **เก็บไฟล์กุญแจ**: เปิดไฟล์ด้วย Notepad → คัดลอกทั้งไฟล์ไปเก็บใน password manager เป็นบันทึกชื่อ "Fat Cat Fit backup key" (หรืออัปโหลดไฟล์แนบ) → ทำสำเนาอีก 1 ที่ → แล้วลบไฟล์ในโฟลเดอร์บ้านทิ้ง
+4. **เก็บไฟล์กุญแจ**: เปิดไฟล์ด้วย Notepad → คัดลอกทั้งไฟล์ไปเก็บใน password manager เป็นบันทึกชื่อ "Fat Cat Fit backup key" (หรืออัปโหลดไฟล์แนบ) → ทำสำเนาอีก 1 ที่ → แล้วลบไฟล์ในโฟลเดอร์บ้านทิ้งด้วย **Shift+Delete** (ลบถาวร ไม่เข้าถังขยะ) · **ห้ามย้ายไฟล์ไป Desktop/Documents/Downloads** — โฟลเดอร์เหล่านั้นอาจซิงก์ขึ้น OneDrive · ถ้าเคยเปิดหรือคัดลอกไฟล์ไปที่อื่น ให้ตรวจถังรีไซเคิลของ OneDrive และลบทิ้งถาวรด้วย
 5. ส่ง **PUBLIC KEY เท่านั้น** (บรรทัดที่ขึ้นต้น `age1`) ให้ Lead ในแชท → Lead ใส่ลงไฟล์ `scripts/backup/age-recipient.txt` ใน pull request (public key ใส่ใน repo ได้ เพราะใช้เข้ารหัสอย่างเดียว) · **ห้ามส่งบรรทัดที่ขึ้นต้น `AGE-SECRET-KEY`**
 6. ก่อนที่ public key จริงจะอยู่ใน repo workflow จะล้มพร้อมข้อความ "ยังเป็น placeholder" โดยตั้งใจ
 
@@ -725,7 +725,7 @@ $b = [byte[]]::new(30); [Security.Cryptography.RandomNumberGenerator]::Create().
    - ถ้า Neon ให้สร้าง role แบบอ่านอย่างเดียวได้ ให้สร้างไว้ใช้กับ backup โดยเฉพาะ จะปลอดภัยกว่า (ถ้าไม่ได้ ใช้ role เดิมไปก่อน) **[ยืนยันไม่ได้]** ว่าแผนฟรีสร้าง role อ่านอย่างเดียวได้หรือไม่
 2. GitHub → repo → **Settings** → **Secrets and variables** → **Actions** → แท็บ **Secrets** → **New repository secret**
 3. ช่อง Name: `BACKUP_DATABASE_URL` · ช่อง Secret: วางสตริงที่คัดลอก → **Add secret**
-4. อย่าวางสตริงนี้ในแชทหรือไฟล์ใดๆ
+4. อย่าวางสตริงนี้ในแชท ไฟล์ หรือคำสั่งในเทอร์มินัล (ช่องของ GitHub วางได้ปกติ) · **หลักเดียวกันทั้งข้อ 9:** ค่าลับในเทอร์มินัลให้ใส่ผ่าน `Read-Host` เท่านั้น ไม่พิมพ์เป็นตัวอักษรในคำสั่ง (PowerShell เก็บคำสั่งไว้ในประวัติ)
 
 **ขั้น 3: กดรันครั้งแรกหลัง merge**
 
@@ -747,18 +747,19 @@ $b = [byte[]]::new(30); [Security.Cryptography.RandomNumberGenerator]::Create().
 
 เตรียมเครื่อง (ครั้งแรกครั้งเดียว): ติดตั้ง Node ตามที่ใช้พัฒนาอยู่แล้ว + **PostgreSQL client รุ่นเดียวกับฐาน** (ดูรุ่นของฐานใน Neon Console → Settings · หรือรัน workflow backup แล้วดูว่าติดตั้ง `postgresql-client-<รุ่น>`) · Windows: ตัวติดตั้งจาก postgresql.org เลือกเฉพาะ **Command Line Tools** · จดโฟลเดอร์ `bin` (เช่น `C:\Program Files\PostgreSQL\18\bin`)
 
-1. **สร้างฐานว่างใหม่** ใน Neon (ฐานใหม่ในโปรเจกต์เดิม หรือโปรเจกต์ใหม่) · **ห้ามกู้ทับฐานเดิม** (สคริปต์ปฏิเสธเองถ้าฐานปลายทางไม่ว่างหรือเป็นฐานเดียวกับ `DATABASE_URL`) · คัดลอก connection string แบบ unpooled ของฐานใหม่
+1. **สร้างฐานว่างใหม่** ใน Neon (ฐานใหม่ในโปรเจกต์เดิม หรือโปรเจกต์ใหม่) · **ห้ามกู้ทับฐานเดิม** (ตัวกันจริงคือ **ฐานปลายทางต้องว่าง** — สคริปต์ปฏิเสธเมื่อมีตารางอยู่แล้ว · และปฏิเสธเมื่อชี้ฐานเดียวกับ `DATABASE_URL`/`DATABASE_URL_UNPOOLED`/`BACKUP_DATABASE_URL` **ที่ตั้งไว้ในเทอร์มินัลนั้น** ซึ่งปกติไม่ได้ตั้งไว้ เพราะ `tsx` ไม่โหลด `.env.local` จึงอย่าพึ่งข้อนี้) · คัดลอก connection string แบบ unpooled ของฐานใหม่
 2. **โหลดไฟล์สำรองล่าสุดที่ดี**: GitHub → Actions → backup → เลือกรันล่าสุดที่เขียว → Artifacts → โหลด zip → แตกไฟล์ได้ `fatcatfit-<เวลา>.age`
 3. **เปิดเทอร์มินัลในโฟลเดอร์โปรเจกต์ (PowerShell)** แล้วตั้งค่าชั่วคราว (หายเมื่อปิดหน้าต่าง · ไม่เขียนลงไฟล์):
    ```
-   $env:RESTORE_DATABASE_URL = "<connection string ของฐานว่างใหม่>"
+   $env:RESTORE_DATABASE_URL = Read-Host "วาง connection string ของฐานว่างใหม่"
    $env:PG_BIN_DIR = "<โฟลเดอร์ bin ของ PostgreSQL client>"
    ```
-4. **กู้**: เอากุญแจจาก password manager ไปไว้เป็นไฟล์ชั่วคราว (เช่น `key.txt` บน Desktop) แล้วรัน
+   (บรรทัดแรกจะรอให้วางสตริงแล้วกด Enter · **ห้ามพิมพ์สตริงเป็นตัวอักษรในคำสั่ง** เพราะติดประวัติคำสั่งของ PowerShell)
+4. **กู้**: เอากุญแจจาก password manager ไปไว้เป็นไฟล์ชั่วคราวชื่อ `key.txt` ใน **โฟลเดอร์บ้าน `C:\Users\<ชื่อ>\`** (ที่เดียวกับที่ `backup:keygen` ใช้) — **ไม่ใช่ Desktop/Documents** เพราะอาจซิงก์ขึ้น OneDrive — แล้วรัน
    ```
    npm run backup:restore -- --file "<path ของไฟล์ .age>" --identity "<path ของ key.txt>"
    ```
-   สำเร็จจะขึ้น `restore ok` · ล้มจะขึ้นข้อความสาเหตุ (กุญแจไม่ตรง / ฐานไม่ว่าง / รุ่น client ไม่ตรง) และฐานใหม่ยังว่างอยู่ (กู้แบบทั้งก้อนหรือไม่เลย) · **ลบ `key.txt` ทิ้งทันทีหลังเสร็จ**
+   สำเร็จจะขึ้น `restore ok` · ล้มจะขึ้นข้อความสาเหตุ (กุญแจไม่ตรง / ฐานไม่ว่าง / รุ่น client ไม่ตรง) และฐานใหม่ยังว่างอยู่ (กู้แบบทั้งก้อนหรือไม่เลย) · **ลบ `key.txt` ทิ้งทันทีหลังเสร็จด้วย Shift+Delete** (ไม่เข้าถังขยะ) แล้วล้างค่าในเทอร์มินัล: `Remove-Item Env:RESTORE_DATABASE_URL` · ตรวจถังรีไซเคิลของ OneDrive ว่าไม่มีไฟล์กุญแจหลุดไป
 5. **ตรวจ**: `npm run backup:counts -- RESTORE_DATABASE_URL` พิมพ์จำนวนแถวต่อตาราง (เช่น user, workout_session) ต้องไม่ใช่ศูนย์ทั้งหมด และสมเหตุสมผลกับที่คาดว่ามี
 6. **สลับให้แอปใช้ฐานใหม่**: Vercel → Settings → Environment Variables → แก้ `DATABASE_URL` และ `DATABASE_URL_UNPOOLED` (Production) เป็นสตริงของฐานใหม่ (แบบ pooled และ unpooled ตามลำดับ · ข้อ 1.3) → Redeploy · เปิดแอป ล็อกอิน เห็นข้อมูลครบ
 7. ผู้ใช้ที่จดข้อมูลหลัง backup ล่าสุด: ข้อมูลที่ยังอยู่ในเครื่องมือถือ (คิวออฟไลน์/IndexedDB) จะซิงก์ขึ้นเองเมื่อเปิดแอป · แจ้งเพื่อนในกลุ่มว่าข้อมูลช่วงสั้นๆ ก่อนเกิดเหตุอาจต้องจดซ้ำ

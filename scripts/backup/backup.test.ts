@@ -6,7 +6,7 @@ import {
   BackupError, assertSameMajor, collect, decryptStream, encryptStream, failureMessage, guardDump, loadRecipient, looksLikeAge,
   majorFromClientVersion, majorFromVersionNum, parseIdentity, parseRecipient, redact,
 } from "./lib";
-import { diffCounts, serverMajor } from "./pg-tools";
+import { diffCounts, sameDatabase, serverMajor } from "./pg-tools";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const bytesStream = (b: Uint8Array) => new Blob([b as BlobPart]).stream();
@@ -96,6 +96,20 @@ describe("ไม่ log ความลับ", () => {
   it("diffCounts ชี้ตารางที่ไม่ตรง", () => {
     expect(diffCounts({ "public.a": 1, "public.b": 2 }, { "public.a": 1, "public.b": 3, "public.c": 0 })).toHaveLength(2);
     expect(diffCounts({ x: 1 }, { x: 1 })).toEqual([]);
+  });
+});
+
+describe("sameDatabase (กันกู้ทับฐานจริง)", () => {
+  const a = "postgresql://u:p@ep-cool-name-123456.region.aws.example.tech/db?sslmode=require";
+  it("pooled กับ unpooled ของ endpoint เดียวกันคือฐานเดียวกัน", () => {
+    const b = "postgresql://u:p@ep-cool-name-123456-pooler.region.aws.example.tech/db?sslmode=require";
+    expect(sameDatabase(a, b)).toBe(true);
+    expect(sameDatabase(b, a)).toBe(true);
+    expect(sameDatabase(a, a)).toBe(true);
+  });
+  it("คนละ endpoint หรือคนละชื่อฐานไม่ใช่ฐานเดียวกัน", () => {
+    expect(sameDatabase(a, "postgresql://u:p@ep-other-name-654321.region.aws.example.tech/db")).toBe(false);
+    expect(sameDatabase(a, "postgresql://u:p@ep-cool-name-123456.region.aws.example.tech/other")).toBe(false);
   });
 });
 

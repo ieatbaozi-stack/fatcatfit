@@ -99,11 +99,13 @@ export async function runBackup(opts: { url: string; outFile: string; recipient:
   }
 }
 
-function sameDatabase(a: string, b: string): boolean {
+export function sameDatabase(a: string, b: string): boolean {
   try {
     const x = new URL(a);
     const y = new URL(b);
-    return x.hostname === y.hostname && x.port === y.port && x.pathname === y.pathname;
+    // Neon: โฮสต์ pooled ต่างจาก unpooled แค่ "-pooler" ท้ายชื่อ endpoint — ถือเป็นฐานเดียวกัน
+    const host = (h: string) => h.toLowerCase().replace(/-pooler(?=\.)/, "");
+    return host(x.hostname) === host(y.hostname) && x.port === y.port && x.pathname === y.pathname;
   } catch {
     return a === b;
   }
