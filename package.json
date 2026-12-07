@@ -22,7 +22,8 @@
     "backup:rehearse": "tsx scripts/backup/rehearse.ts",
     "perf:budget": "tsx scripts/perf/budget.ts",
     "perf:lighthouse": "tsx scripts/perf/lighthouse.ts",
-    "backup:keygen": "tsx scripts/backup/keygen.ts"
+    "backup:keygen": "tsx scripts/backup/keygen.ts",
+    "credits:generate": "tsx scripts/credits/generate.ts"
   },
   "engines": {
     "node": "26.x"
