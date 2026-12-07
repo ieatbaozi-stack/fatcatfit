@@ -1,0 +1,8 @@
+{
+  "route": "/log",
+  "next": "16.4.6",
+  "measuredAt": "2026-12-08",
+  "bytes": 1331686,
+  "compressedBytes": 398802,
+  "tolerance": 0.1
+}

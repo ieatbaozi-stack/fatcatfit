@@ -1,0 +1,4 @@
+# age public key สำหรับเข้ารหัสไฟล์สำรอง (public key ใส่ใน repo ได้ — ใช้เข้ารหัสอย่างเดียว เปิดไฟล์ไม่ได้)
+# ตอนนี้ยังเป็น placeholder: workflow สำรองข้อมูลจะล้มพร้อมข้อความชัดเจนจนกว่าจะแทนบรรทัดล่างด้วย public key จริงของ boss
+# (ขั้นตอนสร้างกุญแจ: docs/OPERATIONS.md หัวข้อ "สำรองข้อมูลและกู้คืน") — ห้ามใส่ private key (ตัวที่ขึ้นต้น AGE-SECRET) ที่นี่เด็ดขาด
+age1REPLACE-WITH-REAL-PUBLIC-KEY

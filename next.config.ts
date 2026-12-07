@@ -51,6 +51,8 @@ export function buildSecurityHeaders(isDev: boolean): Array<{ key: string; value
 // ---- security headers (จบ) -------------------------------------------------
 
 const nextConfig: NextConfig = {
+  // ค่าเริ่มต้น .next เหมือนเดิม · scripts/perf ตั้ง NEXT_DIST_DIR เพื่อ build แยกโฟลเดอร์ ไม่ชน e2e ที่รันขนานกัน
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   poweredByHeader: false,
   async headers() {
     return [

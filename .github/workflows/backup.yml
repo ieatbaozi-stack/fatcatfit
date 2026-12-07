@@ -1,0 +1,86 @@
+# สำรองฐานข้อมูล (R6 D1) · เจ้าของ: ops-release · ขั้นตอนของ boss: docs/OPERATIONS.md หัวข้อ "สำรองข้อมูลและกู้คืน"
+# pg_dump (รุ่นตรงกับฐาน) → เข้ารหัส age ด้วย public key → artifact 90 วัน เฉพาะไฟล์ .age
+# repo นี้อาจเป็นสาธารณะ: ถือว่าใครก็โหลด artifact ได้ → ไม่มีไฟล์ดิบออกจาก runner (สตรีมเข้าตัวเข้ารหัสโดยตรง)
+# trigger: schedule + workflow_dispatch เท่านั้น — ห้ามเพิ่ม pull_request / pull_request_target (มี secret ฐานข้อมูล)
+# ห้ามใส่ continue-on-error · ห้ามพิมพ์ env/connection string ลง log
+name: backup
+
+on:
+  schedule:
+    # วันอาทิตย์ 20:17 UTC (= 03:17 วันจันทร์ เวลาไทย) · สัปดาห์ละครั้ง · GitHub อาจเลื่อนเวลาได้
+    - cron: "17 20 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  backup:
+    name: backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.x
+          cache: npm
+
+      - name: Install (ไม่รัน lifecycle script ของ dependency)
+        run: npm ci --ignore-scripts
+
+      # ล้มเร็วพร้อมข้อความชัดเมื่อ public key ยังเป็น placeholder
+      - name: Check age public key is set
+        run: npx tsx scripts/backup/check-recipient.ts
+
+      # secret อยู่เฉพาะขั้นที่ต้องใช้ (2 ขั้น) · log ไม่มีค่าของมัน
+      - name: Detect Postgres major version
+        id: pg
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+        run: npx tsx scripts/backup/pg-version.ts >> "$GITHUB_OUTPUT"
+
+      - name: Install matching PostgreSQL client
+        env:
+          PG_MAJOR: ${{ steps.pg.outputs.major }}
+        run: |
+          [[ "$PG_MAJOR" =~ ^[0-9]{2}$ ]] || { echo "bad major version"; exit 1; }
+          sudo apt-get install -y -q postgresql-common ca-certificates
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get update -q
+          sudo apt-get install -y -q "postgresql-client-${PG_MAJOR}"
+
+      # สคริปต์ตรวจรุ่นของ pg_dump กับฐานอีกรอบ — ไม่ตรง = ล้ม
+      - name: Dump and encrypt
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          PG_BIN_DIR: /usr/lib/postgresql/${{ steps.pg.outputs.major }}/bin
+        run: |
+          mkdir -p "$RUNNER_TEMP/backup"
+          npx tsx scripts/backup/backup.ts --out "$RUNNER_TEMP/backup/fatcatfit-$(date -u +%Y%m%dT%H%M%SZ).age"
+
+      # ในโฟลเดอร์ต้องมีแต่ไฟล์ .age เท่านั้น (กัน .partial หรือไฟล์ดิบหลุดเข้า artifact)
+      - name: Verify only encrypted files
+        run: |
+          cd "$RUNNER_TEMP/backup"
+          test "$(ls -A | wc -l)" -ge 1
+          test "$(ls -A | grep -vc '\.age$')" -eq 0
+
+      - name: Upload encrypted backup
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/backup/*.age
+          retention-days: 90
+          if-no-files-found: error
+          compression-level: 0

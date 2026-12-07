@@ -73,3 +73,5 @@ desktop.ini
 .vscode/*
 !.vscode/extensions.json
 .neon
+.next-perf/
+.lighthouseci/
