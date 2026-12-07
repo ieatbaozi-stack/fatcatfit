@@ -64,7 +64,7 @@ security-privacy พบ (H1) ว่า backup ทำให้ประกาศ�
 
 ## 4. ข้อมูลและ API
 
-- **ไม่มี migration · ไม่มี API ใหม่** ฝั่งผู้ใช้
+- **migration 0010** (D14 · ตาราง `deleted_account` เก็บ hash ทางเดียวของรหัสบัญชีที่ลบ + เวลา · ไม่มีข้อมูลส่วนตัว · ไม่อยู่ในไฟล์ส่งออก) · ไม่มี API ใหม่ฝั่งผู้ใช้ · ประกาศความเป็นส่วนตัวรุ่น `2026-12-08` (D13 · ทุกคนยินยอมใหม่)
 - workflow ใหม่ `.github/workflows/backup.yml`: `on: schedule` + `workflow_dispatch` เท่านั้น (**ห้าม** `pull_request`/`pull_request_target`) · `permissions: contents: read` · action ของบุคคลที่สามระบุด้วย commit SHA · ใช้ secret `BACKUP_DATABASE_URL` (unpooled, สิทธิ์อ่านอย่างเดียวถ้าทำได้) · ติดตั้ง `pg_dump` ให้ตรงรุ่น Postgres ของ Neon (ตรวจรุ่นก่อน dump ไม่ตรง = ล้มดังๆ) · เข้ารหัสด้วย `age` ก่อนแตะดิสก์ถาวร · ไฟล์ดิบไม่ถูก upload · log ของ job ไม่พิมพ์ข้อมูล
 - schedule บน repo สาธารณะถูกปิดเองเมื่อไม่มีกิจกรรม 60 วัน → OPERATIONS บอกวิธีดู/เปิดใหม่ และ job ล้ม = GitHub ส่งอีเมลแจ้ง boss
 - localStorage key ใหม่ 1 ตัวสำหรับ "ปิดแบนเนอร์เมื่อ" (ขึ้นต้น `fcf.` จึงถูกล้างตอนออกจากระบบตามกติกา R5 เดิม)
