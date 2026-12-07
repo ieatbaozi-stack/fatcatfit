@@ -44,7 +44,7 @@ async function withClient<T>(url: string, fn: (c: pg.Client) => Promise<T>): Pro
 
 export async function serverMajor(url: string): Promise<number> {
   return withClient(url, async (c) => {
-    const r = await c.query<{ v: string }>("show server_version_num");
+    const r = await c.query<{ v: string }>("select current_setting('server_version_num') as v");
     return majorFromVersionNum(Number(r.rows[0]!.v));
   });
 }

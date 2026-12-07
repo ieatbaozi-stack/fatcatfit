@@ -1,5 +1,5 @@
 # สำรองฐานข้อมูล (R6 D1) · เจ้าของ: ops-release · ขั้นตอนของ boss: docs/OPERATIONS.md หัวข้อ "สำรองข้อมูลและกู้คืน"
-# pg_dump (รุ่นตรงกับฐาน) → เข้ารหัส age ด้วย public key → artifact 90 วัน เฉพาะไฟล์ .age
+# pg_dump (รุ่นตรงกับฐาน) → เข้ารหัส age ด้วย public key → artifact 30 วัน เฉพาะไฟล์ .age
 # repo นี้อาจเป็นสาธารณะ: ถือว่าใครก็โหลด artifact ได้ → ไม่มีไฟล์ดิบออกจาก runner (สตรีมเข้าตัวเข้ารหัสโดยตรง)
 # trigger: schedule + workflow_dispatch เท่านั้น — ห้ามเพิ่ม pull_request / pull_request_target (มี secret ฐานข้อมูล)
 # ห้ามใส่ continue-on-error · ห้ามพิมพ์ env/connection string ลง log
@@ -81,6 +81,6 @@ jobs:
         with:
           name: backup-${{ github.run_id }}
           path: ${{ runner.temp }}/backup/*.age
-          retention-days: 90
+          retention-days: 30
           if-no-files-found: error
           compression-level: 0

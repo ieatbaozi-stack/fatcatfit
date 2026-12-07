@@ -136,9 +136,9 @@ describe("workflow backup.yml (ตรวจรูปแบบ)", () => {
     expect(uses.length).toBeGreaterThan(0);
     for (const u of uses) expect(u).toMatch(/@[0-9a-f]{40}$/);
   });
-  it("upload เฉพาะ .age อายุ 90 วัน และ secret อยู่ในแค่ 2 ขั้น", () => {
+  it("upload เฉพาะ .age อายุ 30 วัน และ secret อยู่ในแค่ 2 ขั้น", () => {
     expect(code).toMatch(/path: \$\{\{ runner\.temp \}\}\/backup\/\*\.age/);
-    expect(code).toMatch(/retention-days: 90/);
+    expect(code).toMatch(/retention-days: 30/);
     expect(code.match(/secrets\.BACKUP_DATABASE_URL/g)).toHaveLength(2);
     expect(code).not.toMatch(/echo[^\n]*\$\{\{\s*secrets/);
   });
