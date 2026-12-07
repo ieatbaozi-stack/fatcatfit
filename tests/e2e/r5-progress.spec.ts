@@ -644,7 +644,9 @@ test.describe("R5 CLS = 0 ตอนเลื่อนช่วง/สลับ�
     for (const r of ["1m", "3m", "1y"] as const) {
       await rangeChip(page, l, r).click();
       await page.waitForTimeout(400);
-      expect(await shifts(page), `range ${r}`).toEqual([]);
+      // ไม่นับการขยับของชิปที่เพิ่งแตะเอง (hadRecentInput · ต่ำกว่า 0.0001 บน CI ที่ช้า) — ชิ้นอื่นต้องไม่ขยับเลย
+      const moved = (await shifts(page)).filter((e) => !(e.recent && e.nodes.every((n) => n.startsWith("BUTTON.inline-flex min-h-11.5"))));
+      expect(moved, `range ${r}`).toEqual([]);
     }
     for (const k of ["e1rm", "volume", "maxWeight"]) {
       await chartChips(page, l).filter({ hasText: msg(l, `chart.metric.${k}`) }).click();
