@@ -224,8 +224,13 @@ test.describe("R5 แท็บสรุป (เกณฑ์ 1–2 · UX 23.2)", 
     // › ปิดที่ช่วงปัจจุบัน · ‹ ย้อนไปสัปดาห์ก่อน
     const next = page.getByRole("button", { name: msg(l, "progress.summary.next"), exact: true });
     const prev = page.getByRole("button", { name: msg(l, "progress.summary.prev"), exact: true });
+    // UX 23.2: › ปิด (aria-disabled) ที่ช่วงปัจจุบัน · กดด้วยแป้นพิมพ์แล้วต้องไม่ไปอนาคต
     await expect(next).toHaveAttribute("aria-disabled", "true");
-    await next.click();
+    const rangeLabel = await page.locator("p[aria-live=polite]").first().textContent();
+    await next.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(300);
+    await expect(page.locator("p[aria-live=polite]").first()).toHaveText(rangeLabel!);
     await expect.poll(async () => squish(await tile(page, l, "sessions").textContent())).toBe("เซสชัน2");
     await prev.click();
     await expect.poll(async () => squish(await tile(page, l, "sessions").textContent())).toBe("เซสชัน1");
@@ -386,9 +391,24 @@ test.describe("R5 แท็บรายท่า + กราฟท่า (เก
     await chartChips(page, l).filter({ hasText: msg(l, "chart.metric.volume") }).click();
     await expect(readout(page)).toHaveText(`${(80 * 5 + 100 * 12).toLocaleString("en-US")} kg`);
 
+    // ★ = ดีกว่าทุกจุดก่อนหน้าใน "ประวัติทั้งหมด" (UX 23 M.isRecord) ไม่ขึ้นกับช่วงที่ดู:
+    // ปริมาณ 1,600 ของครั้งล่าสุดชนะ 500 (100 วันก่อน) → ★ · หนักสุด 70 และ 100 ไม่ชนะ 100 kg เมื่อ 100 วันก่อน → ไม่มี ★ ในช่วง 1 ด.
+    const histRows = page.locator("section").filter({ has: page.getByRole("heading", { name: new RegExp(`^${esc(msg(l, "chart.history").split("(")[0].trim())}`) }) }).getByRole("link");
+    await expect(histRows.first()).toContainText(`★ ${msg(l, "chart.record")}`);
+    await expect(slider(page)).toHaveAttribute("aria-valuetext", new RegExp(`${msg(l, "chart.record")}$`));
+    await chartChips(page, l).filter({ hasText: msg(l, "chart.metric.maxWeight") }).click();
+
     // ช่วงเวลา: 1 ด. = 4 · ทั้งหมด = 5 (จุดเก่าจาก API) · 1 ปี = 5
     await rangeChip(page, l, "1m").click();
     await expect(historyHeading(page, l, 4)).toBeVisible();
+    await expect(page.locator("main").getByText("★")).toHaveCount(0);
+    for (const key of ["Home", "ArrowRight", "ArrowRight", "End"]) {
+      await slider(page).focus();
+      await page.keyboard.press(key);
+      await expect(slider(page)).not.toHaveAttribute("aria-valuetext", new RegExp(msg(l, "chart.record")));
+    }
+    // ส่วน "สถิติ" = ค่าดีสุดตลอดกาล (100 kg) แม้ดูช่วง 1 ด.
+    await expect(page.locator("section", { has: page.getByRole("heading", { name: msg(l, "chart.records"), exact: true }) })).toContainText("100 kg");
     await rangeChip(page, l, "all").click();
     await expect(historyHeading(page, l, 5)).toBeVisible();
     await expect(slider(page)).toHaveAttribute("aria-valuemax", "5");
@@ -405,7 +425,7 @@ test.describe("R5 แท็บรายท่า + กราฟท่า (เก
     await expect(rows.first()).toHaveAttribute("href", /^\/history\?id=/);
 
     // กลับ → แท็บรายท่ายังอยู่ (D6)
-    await page.getByRole("button", { name: msg(l, "me.back") }).click();
+    await page.getByRole("button", { name: msg(l, "chart.backToList"), exact: true }).click();
     await expect(page).toHaveURL(/\/progress\?tab=exercise$/);
     await expect(tabChip(page, l, "exercise")).toHaveAttribute("aria-pressed", "true");
   });
@@ -452,7 +472,8 @@ test.describe("R5 แท็บรายท่า + กราฟท่า (เก
     await page.locator("section[aria-labelledby=progress-top-heading]").getByRole("link").first().click();
     await expect(page).toHaveURL(new RegExp(`/progress/exercise\\?id=${s.bench.id}&from=summary$`));
     await waitAppReady(page);
-    await page.getByRole("button", { name: msg(l, "me.back") }).click();
+    await expect(page.getByRole("heading", { level: 1, name: s.bench.name_th! })).toBeVisible();
+    await page.getByRole("button", { name: msg(l, "chart.backToSummary"), exact: true }).click();
     await expect(page).toHaveURL(/\/progress\?tab=summary$/);
     await expect(tabChip(page, l, "summary")).toHaveAttribute("aria-pressed", "true");
     // สลับแท็บเขียน ?tab= (replaceState)
@@ -542,7 +563,7 @@ test.describe("R5 เมนู ⋮ 'ดูกราฟ' ในหน้าจด
     await expect(page).toHaveURL(new RegExp(`/progress/exercise\\?id=${squat.id}&from=log$`));
     await waitAppReady(page);
     await expect(page.getByRole("heading", { level: 1, name: squat.name_th! })).toBeVisible();
-    await page.getByRole("button", { name: msg(l, "me.back") }).click();
+    await page.getByRole("button", { name: msg(l, "chart.backToLog"), exact: true }).click();
     await expect(page).toHaveURL(/\/log$/);
     await expect(page.getByRole("region", { name: new RegExp(`^${esc(squat.name_th!)}$`) })).toBeVisible();
   });
