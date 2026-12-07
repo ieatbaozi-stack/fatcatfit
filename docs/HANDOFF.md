@@ -6,9 +6,9 @@
 
 - รุ่นล่าสุดบน production: **v0.11.0** (R5 ความคืบหน้า + ส่งออกข้อมูล · PR #39 merged 2026-12-07 · `81c6be6` · tag + Release `v0.11.0` · ไม่มี migration · contract: [R5_CONTRACT.md](../R5_CONTRACT.md))
 - **รอบล่าสุด (ปิดแล้ว): R5 (`v0.11.0`)** — สรุปสัปดาห์/เดือน · แท็บรายท่า + กราฟรายท่า · กราฟร่างกาย · ส่งออกข้อมูลเป็น ZIP (`/me/export`) · ไม่มี migration · CI e2e แดง 1 ครั้งก่อน merge (เทสต์ CLS ชิปช่วงเวลา) แก้ใน `d08b7b9` แล้ว · ผลเกตและข้อเบี่ยงเบนดู [R5_CONTRACT.md](../R5_CONTRACT.md) §10–§11
-- **สถานะงานตอนนี้:** ไม่มีรอบที่กำลังทำ · รอ boss ทดสอบ `v0.11.0` บน iPhone แบบติดตั้งแอป โดยเฉพาะส่งออกข้อมูล (ผลใช้ตัดสินทางสำรอง D15) · ค้างจาก R4.1: ยืนยัน migration `0009` บน production · R4.1 `v0.10.1` รอ boss ทดสอบบน iPhone
+- **สถานะงานตอนนี้:** R6 (`v0.12.0`) ร่าง contract [R6_CONTRACT.md](../R6_CONTRACT.md) รอ boss อนุมัติ (branch `r6-ready` · ยังไม่มีโค้ด) · รอ boss ทดสอบ `v0.11.0` บน iPhone แบบติดตั้งแอป โดยเฉพาะส่งออกข้อมูล (ผลใช้ตัดสินทางสำรอง D15) · ค้างจาก R4.1: ยืนยัน migration `0009` บน production · R4.1 `v0.10.1` รอ boss ทดสอบบน iPhone
 - ก่อนหน้า: v0.10.1 (R4.1 · PR #37 · `069e8da`) · v0.10.0 (R4 · PR #36 · `53e0f7f`) · v0.9.1 (R3b.1 · PR #35 · `987e838`) · v0.9.0 (R3b · PR #34 · `f6b62c9`) · v0.8.3 (CR6.3 · PR #33) · v0.8.2 (CR6.2 · PR #31 + PR #32) · v0.8.1 (CR6.1 · PR #29) · v0.8.0 (CR6 · PR #27 · migration `0007`) · v0.7.0 (CR5 · PR #26) · v0.6.0 (R3a · PR #24)
-- ถัดไป: **boss ทดสอบ `v0.11.0` บน iPhone (เกณฑ์ 9 ส่งออก) → R6 (`v0.12.0`+ · ยังไม่มี contract · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
+- ถัดไป: **boss ทดสอบ `v0.11.0` บน iPhone (เกณฑ์ 9 ส่งออก) → R6 (`v0.12.0`+ · ร่าง contract รออนุมัติ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
 - Thin wrappers ของ Antigravity subagents อยู่ที่ `.agents/agents/*.md` และตาราง routing อยู่ที่ [.agents/MODEL_ROUTING.md](../.agents/MODEL_ROUTING.md)
 
 ## งานที่ทำใน Antigravity ได้
