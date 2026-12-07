@@ -16,7 +16,7 @@ import { applySession, signUp, sql, userIdOf, type TestUser } from "./support/au
 import { audit, contrast } from "./support/design-audit";
 import { confirmBox, hidePad, padKey } from "./support/log-pad";
 
-// R4 Body Tracking: /progress (default Body tab D5, empty scale cat, coming-soon tabs),
+// R4 Body Tracking: /progress (R5 D6: default Summary tab → tap Body; return from /progress/body keeps ?tab=body), empty scale cat,
 // /progress/body (<NumPad />, 0 input[type=number], CLS=0, collapsible 6 sites + fat/muscle, --warn validation, dirty guard),
 // >60d pagination (GET /api/body-entries) + edit >60d entry, Soft Delete, Offline sync without duplicates, 360px Light/Dark TH/EN audit.
 // Mobile 360px viewport; fresh test user per test with @example.com emails and fictional names.
@@ -171,6 +171,12 @@ const resetShifts = (page: Page) => page.evaluate(() => ((window as unknown as {
 const readShifts = (page: Page) =>
   page.evaluate(() => (window as unknown as { __shifts: { value: number; nodes: string[] }[] }).__shifts);
 
+/** R5 D6: /progress เปิดแท็บสรุปเป็นค่าเริ่ม → แตะแท็บ "ร่างกาย" ก่อน */
+async function openBodyTab(page: Page, l: L) {
+  await page.getByRole("button", { name: msg(l, "progress.tabs.body"), exact: true }).click();
+  await expect(page.getByRole("button", { name: msg(l, "progress.tabs.body"), exact: true })).toHaveAttribute("aria-pressed", "true");
+}
+
 const bodyCell = (page: Page, field: string) => page.locator(`[data-pad-cell][data-body-field="${field}"]`);
 
 async function enterBodyValue(page: Page, l: L, field: string, value: string, keepOpen = false) {
@@ -194,7 +200,7 @@ async function installOffline(page: Page, userId: string) {
 test.describe("R4 /progress & /progress/body: D5 tabs, NumPad, CLS=0, validation, dirty guard, save", () => {
   test.beforeEach(({}, info) => test.skip(info.project.name !== "mobile", "mobile only"));
 
-  test("/progress defaults to Body tab with scale EmptyState when empty; Summary/Exercises show coming-soon", async ({
+  test("/progress defaults to Summary (R5 D6); Body tab shows scale EmptyState when empty; Exercises tab shows its EmptyState", async ({
     page,
     baseURL,
   }) => {
@@ -210,21 +216,23 @@ test.describe("R4 /progress & /progress/body: D5 tabs, NumPad, CLS=0, validation
     const summaryChip = page.getByRole("button", { name: msg(l, "progress.tabs.summary"), exact: true });
     const exerciseChip = page.getByRole("button", { name: msg(l, "progress.tabs.exercise"), exact: true });
 
+    // R5 D6: default tab = Summary · no workouts yet → lying cat + start button
+    await expect(summaryChip).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('svg[data-pose="lying"]')).toBeVisible();
+    await expect(page.getByText(msg(l, "empty.progress"))).toBeVisible();
+
+    await bodyChip.click();
+    await expect(page).toHaveURL(/\/progress\?tab=body$/);
     await expect(bodyChip).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator('svg[data-pose="scale"]')).toBeVisible();
     await expect(page.getByText(msg(l, "empty.body"))).toBeVisible();
     const logLink = page.getByRole("link", { name: new RegExp(msg(l, "body.logWeight")) });
     await expect(logLink).toHaveAttribute("href", "/progress/body");
 
-    await summaryChip.click();
-    await expect(summaryChip).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator('svg[data-pose="lying"]')).toBeVisible();
-    await expect(page.getByText(msg(l, "progress.comingSoonR5"))).toBeVisible();
-
     await exerciseChip.click();
     await expect(exerciseChip).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator('svg[data-pose="lying"]')).toBeVisible();
-    await expect(page.getByText(msg(l, "progress.comingSoonR5"))).toBeVisible();
+    await expect(page.locator('svg[data-pose="peek"]')).toBeVisible();
+    await expect(page.getByText(msg(l, "progress.exercise.emptyAll"))).toBeVisible();
   });
 
   test("/progress/body: 0 input[type=number], NumPad weight + collapsible 6 sites, CLS=0, out-of-range --warn, dirty guard, save", async ({
@@ -238,6 +246,7 @@ test.describe("R4 /progress & /progress/body: D5 tabs, NumPad, CLS=0, validation
     await page.goto("/progress");
     await waitAppReady(page);
     await waitLocalReady(page, id);
+    await openBodyTab(page, l);
 
     await page.getByRole("link", { name: new RegExp(msg(l, "body.logWeight")) }).click();
     await expect(page).toHaveURL(/\/progress\/body$/);
@@ -337,7 +346,7 @@ test.describe("R4 /progress & /progress/body: D5 tabs, NumPad, CLS=0, validation
 
     // Save -> /progress + toast + Latest card (no orange, no arrows)
     await saveBtn.click();
-    await expect(page).toHaveURL(/\/progress$/);
+    await expect(page).toHaveURL(/\/progress\?tab=body$/);
     await expect(page.getByRole("status").filter({ hasText: msg(l, "body.saved") })).toBeVisible();
     const latestCard = page.locator("section").first();
     await expect(latestCard).toContainText("72.5 kg");
@@ -379,6 +388,7 @@ test.describe("R4 Body >60d pagination, edit >60d entry, Soft Delete, and Offlin
     await page.goto("/progress");
     await waitAppReady(page);
     await waitLocalReady(page, id);
+    await openBodyTab(page, l);
 
     // Initially only 1 recent entry (70 kg); click Load more -> fetches >60d entry
     const listButtons = page.locator("main ul li button");
@@ -396,7 +406,7 @@ test.describe("R4 Body >60d pagination, edit >60d entry, Soft Delete, and Offlin
 
     await enterBodyValue(page, l, "weight", "74.5");
     await page.getByRole("button", { name: msg(l, "body.save"), exact: true }).click();
-    await expect(page).toHaveURL(/\/progress$/);
+    await expect(page).toHaveURL(/\/progress\?tab=body$/);
     await expect(page.getByRole("status").filter({ hasText: msg(l, "body.saved") })).toBeVisible();
 
     await expect
@@ -416,7 +426,7 @@ test.describe("R4 Body >60d pagination, edit >60d entry, Soft Delete, and Offlin
     const delDlg = confirmBox(page);
     await expect(delDlg).toContainText(msg(l, "body.deleteConfirm.body"));
     await delDlg.getByRole("button", { name: msg(l, "body.deleteConfirm.ok") }).click();
-    await expect(page).toHaveURL(/\/progress$/);
+    await expect(page).toHaveURL(/\/progress\?tab=body$/);
     await expect(page.getByRole("status").filter({ hasText: msg(l, "body.deleted") })).toBeVisible();
 
     await expect
@@ -446,6 +456,7 @@ test.describe("R4 Body >60d pagination, edit >60d entry, Soft Delete, and Offlin
     const progRes = await page.goto("/progress");
     expect(progRes?.status()).toBe(200);
     await waitAppReady(page);
+    await openBodyTab(page, l);
 
     // /progress/body offline -> 200 -> create entry A (71.5 kg, fat 17.5%, waist 80 cm)
     const formRes = await page.goto("/progress/body");
@@ -456,7 +467,7 @@ test.describe("R4 Body >60d pagination, edit >60d entry, Soft Delete, and Offlin
     await enterBodyValue(page, l, "body_fat_pct", "17.5");
     await enterBodyValue(page, l, "waist", "80");
     await page.getByRole("button", { name: msg(l, "body.save"), exact: true }).click();
-    await expect(page).toHaveURL(/\/progress$/);
+    await expect(page).toHaveURL(/\/progress\?tab=body$/);
     await expect(page.getByText(msg(l, "body.offlineLimit"))).toBeVisible();
     await expect(page.getByRole("button", { name: msg(l, "body.loadMore") })).toHaveCount(0);
     await expect(page.locator("section").first()).toContainText("71.5 kg");
@@ -465,20 +476,20 @@ test.describe("R4 Body >60d pagination, edit >60d entry, Soft Delete, and Offlin
     await page.locator("main ul li button").first().click();
     await enterBodyValue(page, l, "weight", "71");
     await page.getByRole("button", { name: msg(l, "body.save"), exact: true }).click();
-    await expect(page).toHaveURL(/\/progress$/);
+    await expect(page).toHaveURL(/\/progress\?tab=body$/);
     await expect(page.locator("section").first()).toContainText("71 kg");
 
     // Create entry B (68 kg) then delete it offline -> cancelled in outbox
     await page.getByRole("link", { name: new RegExp(msg(l, "body.logWeight")) }).click();
     await enterBodyValue(page, l, "weight", "68");
     await page.getByRole("button", { name: msg(l, "body.save"), exact: true }).click();
-    await expect(page).toHaveURL(/\/progress$/);
+    await expect(page).toHaveURL(/\/progress\?tab=body$/);
 
     const bRow = page.locator("main ul li button").filter({ hasText: "68 kg" }).first();
     await bRow.click();
     await page.getByRole("button", { name: msg(l, "body.delete") }).click();
     await confirmBox(page).getByRole("button", { name: msg(l, "body.deleteConfirm.ok") }).click();
-    await expect(page).toHaveURL(/\/progress$/);
+    await expect(page).toHaveURL(/\/progress\?tab=body$/);
 
     const queued = await outbox(page, id);
     expect(queued.filter((o) => o.entity === "body_entry")).toHaveLength(1);
@@ -536,16 +547,15 @@ test.describe("R4 Body DESIGN.md 360px Light/Dark TH/EN audit", () => {
           expect(a.visibleText, `${where}: forbidden wording`).not.toMatch(/ติ๊ก|\btick\b/i);
         }
 
-        // 1. /progress Body tab (with latest card & history list)
+        // 1. /progress Summary tab (R5 default · no workouts → EmptyState)
         await page.goto("/progress");
         await waitAppReady(page);
         await waitLocalReady(page, id);
-        await check("progress-body-tab");
-
-        // 2. /progress Summary coming-soon tab
-        await page.getByRole("button", { name: msg(l, "progress.tabs.summary"), exact: true }).click();
         await check("progress-summary-tab");
-        await page.getByRole("button", { name: msg(l, "progress.tabs.body"), exact: true }).click();
+
+        // 2. /progress Body tab (with latest card, chart & history list)
+        await openBodyTab(page, l);
+        await check("progress-body-tab");
 
         // 3. /progress/body create mode with details expanded + NumPad open
         await page.getByRole("link", { name: new RegExp(msg(l, "body.logWeight")) }).click();
@@ -559,7 +569,7 @@ test.describe("R4 Body DESIGN.md 360px Light/Dark TH/EN audit", () => {
 
         // 4. /progress/body?id=... edit mode
         await page.getByRole("button", { name: msg(l, "body.back") }).click();
-        await expect(page).toHaveURL(/\/progress$/);
+        await expect(page).toHaveURL(/\/progress\?tab=body$/);
         await page.locator("main ul li button").first().click();
         await expect(page).toHaveURL(/\/progress\/body\?id=/);
         await check("progress-body-edit");
