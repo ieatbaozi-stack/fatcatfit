@@ -110,6 +110,36 @@ describe("auth + headers", () => {
   });
 });
 
+describe("cross-site requests (L1)", () => {
+  it("sec-fetch-site: cross-site is rejected 403 before counting quota; same-origin / none still work", async () => {
+    const u = await readyUser(t, "export-xsite@example.com", routes);
+    const withSite = (site: string) => {
+      const r = req("GET", "/api/me/export", u.c);
+      r.headers.set("sec-fetch-site", site);
+      return r;
+    };
+    for (let i = 0; i < 8; i++) {
+      const res = await exportGet(withSite("cross-site"));
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe("bad_origin");
+    }
+    expect((await t.db.select().from(schema.authThrottle)).some((r) => r.key === exportKey(u.id))).toBe(false);
+    for (const site of ["same-origin", "none"]) {
+      const ok = await exportGet(withSite(site));
+      expect(ok.status, site).toBe(200);
+      await ok.body?.cancel();
+    }
+    // โควตายังเหลือ 3 จาก 5 (นับเฉพาะ 2 ครั้งที่ผ่าน)
+    const row = (await t.db.select().from(schema.authThrottle)).find((r) => r.key === exportKey(u.id));
+    expect(row?.count).toBe(2);
+  });
+  it("cross-site without a session is still 403 (no quota row, no user lookup needed)", async () => {
+    const r = req("GET", "/api/me/export");
+    r.headers.set("sec-fetch-site", "cross-site");
+    expect((await exportGet(r)).status).toBe(403);
+  });
+});
+
 describe("automatic gate: every table/column is exported or explicitly excluded (ADR 0010 ข้อ 2)", () => {
   const tables = Object.values(schema).filter((x) => is(x, PgTable)) as unknown as PgTable[];
 

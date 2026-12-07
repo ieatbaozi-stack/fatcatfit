@@ -70,7 +70,9 @@ export function SummaryTab() {
     setOffset(0);
   }
 
-  if (view.ready && !hasHistory && sum.status === "ready" && sum.data.sessions === 0 && offset === 0) {
+  // ยังไม่เปิดฐานในเครื่อง: ไม่วาดไทล์ (กันกระพริบก่อนขึ้นหน้าว่าง) — LoadingScreen หน่วง 200 ms จึงไม่โผล่ถ้าเร็ว
+  if (!view.ready) return <LoadingScreen active leaveTabs />;
+  if (!hasHistory && offset === 0) {
     return (
       <EmptyState
         pose="lying"
@@ -124,11 +126,9 @@ export function SummaryTab() {
         </button>
         <p aria-live="polite" className="num flex items-center gap-2 text-body font-semibold">
           {rangeLabel}
-          {sum.status === "loading" ? (
-            <span role="status" aria-label={t("loading")}>
-              <Cat pose="running" size={28} motion className="text-ink" />
-            </span>
-          ) : null}
+          <span role="status" aria-label={sum.status === "loading" ? t("loading") : undefined} className="inline-block size-7">
+            {sum.status === "loading" ? <Cat pose="running" size={28} motion className="text-ink" /> : null}
+          </span>
         </p>
         <button
           type="button"
@@ -197,7 +197,7 @@ export function SummaryTab() {
       <div className="grid grid-cols-2 gap-3">
         <Tile label={t("daysActive")}>
           <span className="num">{unknown ? dash : fmtNum(data.days_active, locale, 0)}</span>
-          {unknown ? null : <Unit>{t("daysValue", { n: data.days_active }).replace(/^[d,]+s*/, "")}</Unit>}
+          {unknown ? null : <Unit>{t(data.days_active === 1 ? "daysUnitOne" : "daysUnit")}</Unit>}
         </Tile>
         <Tile label={t("sessions")}>
           <span className="num">{unknown ? dash : fmtNum(data.sessions, locale, 0)}</span>

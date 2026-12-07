@@ -142,7 +142,7 @@ export function BodyChart({ offlineNote, total }: { offlineNote: boolean; total:
           <b className="num text-numeral">{cur ? fmt(valueOf(cur, active, lb) as number) : "–"}</b>
         </div>
         {entry ? (
-          <Link href={`/progress/body?id=${encodeURIComponent(entry.id)}`} className="inline-flex min-h-11 items-center gap-1 text-body text-ink no-underline">
+          <Link href={`/progress/body?id=${encodeURIComponent(entry.id)}`} className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 px-2 text-body text-ink no-underline">
             {t("editEntry")}
             <Icon name="back" size={16} className="rotate-180" />
           </Link>

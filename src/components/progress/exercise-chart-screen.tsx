@@ -4,7 +4,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { LineChart, type XTick } from "@/components/charts/line-chart";
 import { formatAxisValue, yScaleExercise } from "@/components/charts/chart-scale";
@@ -29,24 +29,18 @@ import { readStored, useStoredChoice, writeStored } from "./use-stored-choice";
 const HISTORY_PAGE = 10;
 const DAY_MS = 86_400_000;
 
-function readParams(): { id: string | null; from: string | null } {
-  if (typeof window === "undefined") return { id: null, from: null };
-  const p = new URLSearchParams(window.location.search);
-  const id = p.get("id")?.trim();
-  return { id: id || null, from: p.get("from") };
-}
-
 /** ตำแหน่ง x: วัน + สัดส่วนเวลาในวัน (ให้หลายเซสชันวันเดียวกันไม่ทับกันเป๊ะ) */
 const xOf = (p: ExercisePoint): number => dayIndex(p.local_date) + (((Date.parse(p.started_at) % DAY_MS) + DAY_MS) % DAY_MS) / DAY_MS * 0.9;
 
 export function ExerciseChartScreen() {
   const t = useTranslations("chart");
   const tUi = useTranslations("ui");
-  const tMe = useTranslations("me");
   const locale = useLocale();
   const router = useRouter();
   const view = useLocalView();
-  const [{ id, from }] = useState(readParams);
+  const sp = useSearchParams();
+  const id = sp.get("id")?.trim() || null;
+  const from = sp.get("from");
   const [range, setRange] = useStoredChoice<ChartRange>("fcf.chart.range", "3m", isChartRange);
   const [picked, setPicked] = useState<{ k: string; i: number } | null>(null);
   const [histN, setHistN] = useState(HISTORY_PAGE);
@@ -55,7 +49,7 @@ export function ExerciseChartScreen() {
 
   const today = todayLocalDate();
   const since = rangeSince(range, today, addDays);
-  const state = useProgressLoad<ExerciseSeries>(`ex:${id}:${range}:${tries}`, (v, d) => (id ? loadExerciseSeries(v, id, since, d) : Promise.resolve({ status: "error", reason: "not_found" })));
+  const state = useProgressLoad<ExerciseSeries>(`ex:${id}:${tries}`, (v, d) => (id ? loadExerciseSeries(v, id, null, d) : Promise.resolve({ status: "error", reason: "not_found" })));
 
   const series = state.status === "ready" ? state.data : null;
   const info = view.ready && id ? loggedExercises(view).find((e) => e.exercise_id === id) : undefined;
@@ -73,8 +67,12 @@ export function ExerciseChartScreen() {
   const key: ExerciseMetricKey | null = def?.key ?? null;
 
   const allPts = series?.points ?? [];
-  const pts = key ? allPts.filter((p) => typeof p[key] === "number") : [];
-  const records = key && def ? markRecords(pts, key, def.better) : [];
+  // ★ คิดจากประวัติทั้งหมด (M.isRecord) แล้วค่อยตัดช่วงที่ดู · ดึงชุดเต็มครั้งเดียว ช่วงเป็นแค่ตัวกรองฝั่งจอ
+  const ptsFull = key ? allPts.filter((p) => typeof p[key] === "number") : [];
+  const recFull = key && def ? markRecords(ptsFull, key, def.better) : [];
+  const inRange = ptsFull.map((p) => since === null || p.local_date >= since);
+  const pts = ptsFull.filter((_, i) => inRange[i]);
+  const records = recFull.filter((_, i) => inRange[i]);
 
   const repsText = (n: number) => t("repsValue", { n });
   const fmt = (k: ExerciseMetricKey, v: number) => formatMetric(k, v, units, locale, repsText);
@@ -84,13 +82,12 @@ export function ExerciseChartScreen() {
   const sel = picked && picked.k === selKey ? Math.min(picked.i, pts.length - 1) : pts.length - 1;
 
   function back() {
-    if (from === "log") router.back();
-    else router.push(from === "summary" ? "/progress?tab=summary" : "/progress?tab=exercise");
+    router.push(from === "log" ? "/log" : from === "summary" ? "/progress?tab=summary" : "/progress?tab=exercise");
   }
 
   const header = (
     <header className="flex items-center gap-1">
-      <button type="button" onClick={back} aria-label={tMe("back")} className="-ml-3 grid size-11 flex-none cursor-pointer place-items-center rounded-hand text-ink">
+      <button type="button" onClick={back} aria-label={t(from === "log" ? "backToLog" : from === "summary" ? "backToSummary" : "backToList")} className="-ml-3 grid size-11 flex-none cursor-pointer place-items-center rounded-hand text-ink">
         <Icon name="back" size={26} />
       </button>
       <h1 className="min-w-0 flex-1 break-words text-page">{name}</h1>
@@ -236,8 +233,7 @@ export function ExerciseChartScreen() {
           </Chip>
         ))}
       </div>
-      {def.better === "down" ? <p className="text-caption text-ink-3">{t("lowerIsBetter")}</p> : null}
-      {key === "e1rm_kg" ? <p className="text-caption text-ink-3">{t("e1rmNote")}</p> : null}
+      <p className="min-h-12 text-caption text-ink-3">{key === "e1rm_kg" ? t("e1rmNote") : def.better === "down" ? t("lowerIsBetter") : ""}</p>
       {pts.length >= 2 ? readout : <div className="min-h-24" />}
       {chart}
       <div role="group" aria-label={t("range.a11y")} className="flex flex-wrap gap-2">
@@ -247,7 +243,7 @@ export function ExerciseChartScreen() {
           </Chip>
         ))}
       </div>
-      {state.status === "ready" && (state.data.points.length === 0 || state.older === "offline" || state.older === "error") && range !== "1m" && state.older !== "not_needed" ? (
+      {state.status === "ready" && (state.older === "offline" || state.older === "error") ? (
         <p className="text-caption text-ink-3">{t("offlineLimit")}</p>
       ) : null}
 

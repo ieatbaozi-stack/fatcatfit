@@ -367,7 +367,7 @@ describe("BodyFormScreen (/progress/body)", () => {
       fireEvent.click(within(delDlg).getByRole("button", { name: "ลบรายการ" }));
     });
     expect(m.deleteBodyEntry).toHaveBeenCalledWith("be1");
-    expect(m.replace).toHaveBeenCalledWith("/progress");
+    expect(m.replace).toHaveBeenCalledWith("/progress?tab=body");
   });
 
   it("keeps Save disabled and shows alert when invalid detail field is collapsed", () => {

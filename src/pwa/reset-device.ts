@@ -9,6 +9,19 @@ import { USER_RESET_MESSAGE } from "./messages";
 /** Device-local rest completion sound key (matches REST_SOUND_KEY in src/lib/offline/timer.ts) */
 const REST_SOUND_KEY = "fcf:rest-sound";
 
+/** คีย์ตัวเลือกของผู้ใช้ใน Web Storage (R5 หน้าความคืบหน้า) — ล้างทั้งหมดตอนออกจากระบบ */
+export const USER_PREF_PREFIX = "fcf.";
+
+/** เก็บรายชื่อก่อนแล้วค่อยลบ (ลบระหว่างวน key(i) ทำให้ดัชนีเลื่อน) */
+function removeKeys(storage: Storage, match: (key: string) => boolean): void {
+  const keys: string[] = [];
+  for (let i = 0; i < storage.length; i++) {
+    const k = storage.key(i);
+    if (k !== null && match(k)) keys.push(k);
+  }
+  for (const k of keys) storage.removeItem(k);
+}
+
 /** รอ SW ตอบรับไม่เกินเท่านี้ — SW ไม่ตอบ (ไม่มี/ค้าง) ต้องไม่ทำให้ออกจากระบบค้าง */
 export const SW_RESET_TIMEOUT_MS = 1000;
 
@@ -73,21 +86,20 @@ export async function resetDeviceAfterSignOut(opts: { accountDeleted: boolean; u
   clearAuthHint();
   if (opts.accountDeleted) clearKnownDevice();
   // ล้างค่าตั้งเสียงเตือนพักเฉพาะเครื่อง (R3b D1 · UX 20.3)
+  // + R5: ตัวเลือกของหน้าความคืบหน้าที่จำไว้ใน localStorage คีย์ `fcf.*` (fcf.chart.range, fcf.chart.bodyMetric,
+  //   fcf.chart.metric.<id>, fcf.progress.period) กันผู้ใช้ถัดไปในเครื่องเดียวกันเห็นตัวเลือก/id ท่าของคนก่อน (security-privacy L3)
+  //   คีย์ระดับเครื่อง `fcf:auth` / `fcf:known-device` ใช้ ":" จึงไม่โดน (จัดการแยกข้างบน)
   try {
-    if (typeof localStorage !== "undefined") localStorage.removeItem(REST_SOUND_KEY);
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem(REST_SOUND_KEY);
+      removeKeys(localStorage, (k) => k.startsWith(USER_PREF_PREFIX));
+    }
   } catch {
     // localStorage ใช้ไม่ได้
   }
   // ล้าง sessionStorage ของแอปทั้งหมด (fcf:flash, fcf:edit-exercise, fcf:auto-open ฯลฯ) กันตกค้างถึงผู้ใช้ถัดไปในแท็บเดิม
   try {
-    if (typeof sessionStorage !== "undefined") {
-      const keys: string[] = [];
-      for (let i = 0; i < sessionStorage.length; i++) {
-        const k = sessionStorage.key(i);
-        if (k && k.startsWith("fcf:")) keys.push(k);
-      }
-      for (const k of keys) sessionStorage.removeItem(k);
-    }
+    if (typeof sessionStorage !== "undefined") removeKeys(sessionStorage, (k) => k.startsWith("fcf:") || k.startsWith(USER_PREF_PREFIX));
   } catch {
     // sessionStorage ใช้ไม่ได้
   }

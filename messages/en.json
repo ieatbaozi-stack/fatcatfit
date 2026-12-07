@@ -469,7 +469,7 @@
           "Ask us to correct your data",
           "Erase your data: delete your account yourself, any time, at Me › Delete account",
           "Withdraw consent (see section 8)",
-          "Ask for your data as a file: the export button will arrive in a later version; until then ask through the contact in section 5",
+          "Ask for your data as a file: export it yourself any time at Me › Export all my data",
           "Object to, or ask us to restrict, the use of your data",
           "Complain to the Personal Data Protection Committee Office if you think we broke the law"
         ]
@@ -1254,7 +1254,9 @@
       "daysA11y": "Active {n} of {total} days: {list}",
       "offlineOld": "Connect to see this period",
       "loading": "Loading this period",
-      "failed": "Couldn't load the summary. Try again."
+      "failed": "Couldn't load the summary. Try again.",
+      "daysUnit": "days",
+      "daysUnitOne": "day"
     },
     "startWorkout": "Start a workout",
     "exercise": {
@@ -1362,7 +1364,10 @@
     "noMetricData": "No sets with this value yet",
     "notFound": "Exercise not found",
     "offlineLimit": "Offline · showing what's on this device",
-    "loadFailed": "Couldn't load the chart. Try again."
+    "loadFailed": "Couldn't load the chart. Try again.",
+    "backToLog": "Back to workout",
+    "backToSummary": "Back to summary",
+    "backToList": "Back to exercises"
   },
   "export": {
     "intro": "You'll get a .zip of CSV files that open in Excel, Google Sheets or Numbers.",

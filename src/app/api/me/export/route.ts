@@ -14,6 +14,9 @@ export const maxDuration = 60;
 // จำกัด 5 ครั้ง/ชม. ต่อผู้ใช้ (auth_throttle key export:<sha256(userId)>) · 429 + Retry-After
 export function GET(request: Request) {
   return handle(async () => {
+    // คำขอข้ามไซต์ (เช่น <a>/redirect จากเว็บอื่นพา cookie SameSite=Lax มาด้วย) ต้องไม่เผาโควตา 5 ครั้ง/ชม. — ปฏิเสธก่อนนับ
+    // same-origin / same-site / none (พิมพ์ URL เอง) ยังใช้ได้ · ไม่ใช้ assertSameOrigin เต็มเพราะ GET แบบ navigation ไม่มี Origin
+    if (request.headers.get("sec-fetch-site") === "cross-site") throw new HttpError(403, "bad_origin");
     const u = await requireUser(request.headers);
     const db = getDataDb();
     const now = new Date();

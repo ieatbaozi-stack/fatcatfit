@@ -163,4 +163,29 @@ describe("resetDeviceAfterSignOut", () => {
     expect(localStorage.getItem(REST_SOUND_KEY)).toBeNull();
     expect(isKnownDevice()).toBe(false);
   });
+
+  it("R5 (security-privacy L3): ล้าง localStorage คีย์ fcf.* ทุกตัว (ตัวเลือกหน้าความคืบหน้า) ทั้งออกจากระบบและลบบัญชี · คงคีย์อื่น", async () => {
+    const seed = () => {
+      localStorage.setItem("fcf.chart.range", "1y");
+      localStorage.setItem("fcf.chart.bodyMetric", "body_fat_pct");
+      localStorage.setItem("fcf.chart.metric.11111111-1111-4111-8111-111111111111", "e1rm_kg");
+      localStorage.setItem("fcf.progress.period", "month");
+      localStorage.setItem("fcfx.other", "keep");
+      localStorage.setItem("other.key", "keep");
+      sessionStorage.setItem("fcf.progress.tab", "exercise");
+    };
+    for (const accountDeleted of [false, true]) {
+      seed();
+      markKnownDevice();
+      await resetDeviceAfterSignOut({ accountDeleted }, { getRegistration: async () => undefined, clearCaches: async () => {} });
+      for (const k of ["fcf.chart.range", "fcf.chart.bodyMetric", "fcf.chart.metric.11111111-1111-4111-8111-111111111111", "fcf.progress.period"]) {
+        expect(localStorage.getItem(k), `${k} accountDeleted=${accountDeleted}`).toBeNull();
+      }
+      expect(sessionStorage.getItem("fcf.progress.tab")).toBeNull();
+      expect(localStorage.getItem("fcfx.other")).toBe("keep");
+      expect(localStorage.getItem("other.key")).toBe("keep");
+      // คีย์ระดับเครื่องแบบ ":" ยังเป็นไปตามกติกาเดิม: ออกจากระบบคง known-device · ลบบัญชีล้าง
+      expect(isKnownDevice()).toBe(!accountDeleted);
+    }
+  });
 });
