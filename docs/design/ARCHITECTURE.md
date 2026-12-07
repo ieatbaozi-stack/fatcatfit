@@ -56,7 +56,7 @@ flowchart LR
 - ไคลเอนต์ `AuthGate` (`src/components/auth/**`) รับ `kind` จาก layout เรียก `GET /api/me` แล้วพาไป `/welcome` · `/consent` · `/onboarding` · `/` ตามตาราง `decideRoute` ของ ADR 0006 ข้อ 3 · ออฟไลน์ไม่เปลี่ยนหน้า: hint `fcf:auth = ready` → แสดงหน้า · ไม่มี → จอยินดีต้อนรับแบบออฟไลน์ในที่เดิม (hint อ่าน/เขียนผ่าน `src/pwa/auth-hint.ts`)
 - ออกจากระบบ/ลบบัญชี: เรียกเซิร์ฟเวอร์สำเร็จ → `resetDeviceAfterSignOut()` (`src/pwa`) → `location.replace("/welcome")`
 
-### 1.2 ตารางในฐานข้อมูล (migration `0000`–`0005` · CR5 `0006` · CR6 `0007` · R4 `0008` · R4.1 `0009` · ตารางของรอบถัดไปและคอลัมน์เต็มอยู่ใน ADR 0003 ข้อ 3, 3.1–3.4)
+### 1.2 ตารางในฐานข้อมูล (migration `0000`–`0005` · CR5 `0006` · CR6 `0007` · R4 `0008` · R4.1 `0009` · R5 ไม่มี migration · ตารางของรอบถัดไปและคอลัมน์เต็มอยู่ใน ADR 0003 ข้อ 3, 3.1–3.4)
 
 ```mermaid
 erDiagram
@@ -131,7 +131,7 @@ src/
     data/shared/            platform (R1+) — track-types, units, zod schema, ชนิดข้อมูลบนสาย · R1.5: admin-invite.ts (zod ของฟอร์มออกโค้ด ใช้ร่วมหน้า/API) · R2/CR5: exercise-meta.ts (หมวด/อุปกรณ์/รูปแบบการเคลื่อนไหว/17 มัดกล้ามเนื้อ/ชุดข้อมูล — ที่เดียว) · exercise-search.ts (Smart + Fuzzy Search ออฟไลน์) · exercise-similar.ts (CR5: findSimilarExercises ท่าทดแทนออฟไลน์) · R4: template.ts, body.ts (ช่วงค่า/เพดาน/Routine Sync diff)
     data/server/            platform — repository (import 'server-only') · R0 มี health.ts · R4 เพิ่ม template/body/body-entries · R5 เพิ่ม bootstrap `recent_since`, query สถิติ, export.ts (repository ส่งออกที่เดียว · ADR 0010)
     stats/                  platform (R3a) — สถิติ/PR ฟังก์ชันบริสุทธิ์ (ADR 0003 ข้อ 4) ใช้ทั้ง bootstrap และไคลเอนต์ออฟไลน์ · R5: period.ts (`WEEK_START = 1` จันทร์), `summarizePeriod`, จุดกราฟรายท่า/ร่างกาย, e1RM — **ชุดเดียวใช้ทั้ง API และ `lib/offline`** มีเทสต์ "ผลเท่ากันสองฝั่ง" (ADR 0009)
-    export/                 platform (R5) — csv.ts เข้ารหัส CSV (BOM · CRLF · RFC 4180 · กันสูตร OWASP) ที่เดียว (ADR 0010 ข้อ 3) · ฝั่งเซิร์ฟเวอร์เท่านั้น
+    (ไม่มีโฟลเดอร์ `export/` — R5 ตัวเข้ารหัส CSV (BOM · CRLF · RFC 4180 · กันสูตร OWASP) อยู่ที่ `data/server/export-csv.ts` ตามที่ปรับจาก ADR 0010 ข้อ 3 ซึ่งเขียน `lib/export/csv.ts`) · ฝั่งเซิร์ฟเวอร์เท่านั้น
     auth/                   platform — server.ts (R0: createAuth · R1: requireUser, requireConsent), session-cookie.ts (R1 · hasSessionCookie ไม่ import db), client.ts (R1), http.ts (json/handle/assertSameOrigin), throttle.ts, invite-store.ts · R1.5: admin.ts (requireAdmin, isAdmin · server-only)
     email/                  ops-release (R1)
     offline/                pwa-offline (R1–R2 แบบส่งทันที · R3a IndexedDB `outbox` `rejected` `snapshot` `catalog` `active_session` · จังหวะ sync · ตัวจับเวลาพัก · API ให้หน้าจอ · R4 เพิ่ม `templates` `body` · R5 สถิติช่วง snapshot ⊕ คิว + รอยต่อ `recent_since` + แชร์/ดาวน์โหลดไฟล์ส่งออก)
@@ -158,9 +158,9 @@ unit/integration test วางคู่กับไฟล์ (`*.test.ts`) ใ�
 |---|---|---|
 | `src/app/**` (หน้าจอ), `src/components/**` | components, doodle, i18n, `lib/offline`, `lib/data/shared`, `lib/stats`, `lib/auth/client`, `src/pwa/register` (layout), `src/pwa/clear-caches` · `auth-hint` · `resetDeviceAfterSignOut` · `useOnline` (R1) · `lib/auth/session-cookie` (เฉพาะ layout ฝั่งเซิร์ฟเวอร์ของ `(app)`/`(setup)`/`(admin)`) · `lib/auth/admin` (เฉพาะ `src/app/(admin)/admin/**/page.tsx` — ข้อตกลง ESLint ไม่ได้บังคับเจาะจง · ADR 0007) | `src/db`, `lib/data/server`, `lib/auth/server`, `lib/email` |
 | `src/lib/offline/**` | `lib/data/shared`, `lib/stats` · คุยกับเซิร์ฟเวอร์ด้วย `fetch` เท่านั้น | ทุกอย่างฝั่งเซิร์ฟเวอร์, React component |
-| `src/app/api/**` | `lib/auth/server`, `lib/data/server`, `lib/data/shared`, `lib/stats`, `lib/email`, `lib/export` (R5) · `fflate` (เฉพาะ `api/me/export`) | `src/db` ตรงๆ (ผ่าน repository) |
-| `src/lib/data/server/**` | `src/db`, `lib/data/shared`, `lib/stats`, `lib/export` (R5) | `src/app` |
-| `src/lib/export/**` (R5) | `lib/data/shared` · `fflate` | `src/db`, React component, `lib/offline` (ไคลเอนต์ไม่สร้าง CSV/ZIP — ADR 0010 E2) |
+| `src/app/api/**` | `lib/auth/server`, `lib/data/server`, `lib/data/shared`, `lib/stats`, `lib/email` · `fflate` (เฉพาะ `api/me/export`) | `src/db` ตรงๆ (ผ่าน repository) |
+| `src/lib/data/server/**` | `src/db`, `lib/data/shared`, `lib/stats`, `fflate` (เฉพาะ `export.ts`) | `src/app` |
+| ไคลเอนต์ (`src/lib/offline/export.ts`) | ไม่สร้าง CSV/ZIP เอง · ดึงไฟล์จาก `GET /api/me/export` (ADR 0010 E2) | `fflate` · `src/db` |
 | `src/lib/auth/**` | `src/db`, `lib/email`, `lib/data/shared` | `src/app` |
 | `src/lib/stats/**`, `src/lib/data/shared/**` | กันเองเท่านั้น (ไม่มี I/O) | ทุกอย่างที่มี I/O |
 | `src/pwa/**` | ไฟล์ใน `src/pwa` ด้วยกัน (relative) · แพ็กเกจ `serwist` (ใน `sw.ts`) · `react` (ใน `register.tsx`) | ทุกอย่างผ่าน alias `@/` (กฎ ESLint `boundaries/pwa`) · `server-only` |
@@ -191,7 +191,7 @@ unit/integration test วางคู่กับไฟล์ (`*.test.ts`) ใ�
 | `GET /api/stats/exercise/:id?since=YYYY-MM-DD` | จุดกราฟรายท่า 1 จุดต่อ (เซสชัน, ท่า) → `{ exercise_id, track_type, load_mode, points: [{ session_id, local_date, started_at, …เมตริก SI }] }` ทุกเมตริกในคำตอบเดียว (ตาราง ADR 0009 ข้อ 3 · e1RM Epley `r ≤ 10`) · ไม่ส่ง `since` = ทั้งหมด · ช่วง 1 ด./3 ด./1 ปี/ทั้งหมด กรองฝั่งไคลเอนต์ · `:id` ต้องเป็นคลังหรือของ `:me` (ของคนอื่น/ไม่มี → 404 เหมือนกัน) · `requireUser` + `requireConsent` · `no-store` | ✓ (ช่วง snapshot ออฟไลน์ได้) | R5 |
 | `GET /api/stats/body?since=YYYY-MM-DD` | จุดกราฟร่างกาย 1 จุดต่อ `local_date` (แถวล่าสุดของวัน) → `[{ local_date, weight_kg, body_fat_pct, muscle_kg, visceral_fat, measurements: { <site>: value_m } }]` · SI เท่านั้น · `requireUser` + `requireConsent` · `no-store` (ADR 0009 ข้อ 4) | ✓ (ช่วง snapshot ออฟไลน์ได้) | R5 |
 | `GET /api/body-entries?before=YYYY-MM-DD&limit=30` | **R4:** ประวัติร่างกายเก่ากว่า snapshot (`local_date < before`) พร้อม `measurements[]` ของ `:me` เท่านั้น (`requireUser` + `requireConsent`, `no-store`, ขยายขอบวันเดียวกัน, ปฏิเสธปี `0000` ด้วย 400) · กราฟ R5 **ไม่**ใช้ endpoint นี้ (ใช้ `/api/stats/body`) | ✓ | R4 |
-| `GET /api/me/export` | ส่งออกข้อมูลของฉัน: **ZIP** (CSV 1 ไฟล์ต่อตาราง + `README.txt`) stream ด้วย `fflate` · ไม่รับ parameter · `requireUser` เท่านั้น (ไม่เรียก `requireConsent` — E3) · `auth_throttle` `export:<sha256(userId)>` ≤ 5 ครั้ง/ชม. → 429 + `Retry-After` · `Content-Type: application/zip` · `Content-Disposition: attachment; filename="fatcatfit-export-YYYY-MM-DD.zip"` · `no-store` · `nosniff` · `maxDuration = 60` · ตาราง/คอลัมน์ที่ตัด รูปแบบ CSV tombstone และเกตอัตโนมัติตาม ADR 0010 · ข้อยกเว้นของ "ตอบ JSON" ด้านล่าง (ข้อผิดพลาดยังเป็น JSON) | ✓ | R5 |
+| `GET /api/me/export` | ส่งออกข้อมูลของฉัน: **ZIP** (CSV 1 ไฟล์ต่อตาราง + `README.txt`) stream ด้วย `fflate` · ไม่รับ parameter · `requireUser` เท่านั้น (ไม่เรียก `requireConsent` — E3) · `auth_throttle` `export:<sha256(userId)>` ≤ 5 ครั้ง/ชม. → 429 + `Retry-After` · `Sec-Fetch-Site: cross-site` → 403 ก่อนนับโควตา · `Content-Type: application/zip` · `Content-Disposition: attachment; filename="fatcatfit-export-YYYY-MM-DD.zip"` · `no-store` · `nosniff` · `maxDuration = 60` · ตาราง/คอลัมน์ที่ตัด รูปแบบ CSV tombstone และเกตอัตโนมัติตาม ADR 0010 · ข้อยกเว้นของ "ตอบ JSON" ด้านล่าง (ข้อผิดพลาดยังเป็น JSON) | ✓ | R5 |
 | `GET /api/cron/daily` | ล้าง OTP/rate limit/throttle หมดอายุ (ตรวจ secret ของ cron) | — | R1 |
 
 ทุก endpoint ข้อมูล: ตอบ JSON · `Cache-Control: no-store` (`json()` ใน `src/lib/auth/http.ts`) · เวลาเป็น ISO-8601 UTC · ข้อผิดพลาดรูปแบบ `{ code, ...extra }` (`HttpError` ใน `src/lib/data/shared/http-error.ts` — ไม่มีข้อความภาษามนุษย์) · code คงที่ให้ UI แปลด้วย next-intl · มีเทสต์ "ผู้ใช้ A อ่าน/แก้ของ B ไม่ได้" (เกตสิทธิ์ข้อมูล) · คำขอที่เปลี่ยนข้อมูลผ่าน `assertSameOrigin()` (API แอดมินใช้แบบเข้ม: ต้องมี `Origin`)
@@ -237,7 +237,7 @@ unit/integration test วางคู่กับไฟล์ (`*.test.ts`) ใ�
 | `zod` · `idb` | `^4.6.7` · `^8.0.4` | |
 | `vitest` · `@playwright/test` · `jsdom` · `tsx` | `^5.1.0` · `^1.65.1` · `^31.0.1` · `^4.23.15` | |
 | `nodemailer` | ยังไม่ติดตั้ง | R1 (ชั้นส่งอีเมล) |
-| `fflate` | platform เลือกรุ่นตอนติดตั้ง (R5) | **ADR 0010** · ฝั่งเซิร์ฟเวอร์เท่านั้น (`Zip` + `ZipDeflate` แบบ stream สำหรับ `GET /api/me/export`) · ไม่เข้า bundle ไคลเอนต์ · MIT |
+| `fflate` | `^0.8.3` (ตาม `package.json` · R5) | **ADR 0010** · ฝั่งเซิร์ฟเวอร์เท่านั้น (`Zip` + `ZipDeflate` แบบ stream สำหรับ `GET /api/me/export`) · ไม่เข้า bundle ไคลเอนต์ · MIT |
 
 ปักรุ่นแบบ `~` (patch) สำหรับ next, better-auth, drizzle, serwist, next-intl, tailwind, typescript · อัปรุ่น minor เป็นงาน chore ที่ผ่านเกตครบ (อัป serwist/next ต้องรันสคริปต์ S5 ซ้ำ · อัป better-auth ต้องเทียบ schema ตาม ADR 0002)
 
@@ -269,4 +269,5 @@ unit/integration test วางคู่กับไฟล์ (`*.test.ts`) ใ�
 | 2026-12-02 | ร่าง 10: เพิ่มเทมเพลตและร่างกาย R4 (`v0.10.0`) — migration `0008` (`workout_template`, `template_exercise`, `body_measurement`, ขยาย `body_entry`), `R4_OFFLINE_PAGES` (`/me/templates`, `/me/templates/edit`, `/progress/body`), `POST /api/sync/push`, `GET /api/bootstrap`, `GET /api/body-entries`, Routine Sync | R4 (`v0.10.0` · `R4_CONTRACT.md`) · ADR 0003/0004 แก้ไข 2026-12-02 · ไม่มีการตัดสินใจใหม่ในไฟล์นี้ |
 | 2026-12-06 | ร่าง 11: R4.1 `v0.10.1` — migration `0009` (`body_entry.visceral_fat`) ตาม ADR 0003 ข้อ 3.5 และ ADR 0004 ข้อ 4 (R4.1) · ทำครบบน `r4-1-feedback` รอ PR |
 | 2026-12-07 | ร่าง 12: ลิงก์ ADR 0009/0010 · แผนภาพ `src/lib/stats` ใช้ร่วมสองฝั่ง · ข้อยกเว้นออนไลน์ (ช่วงก่อน `recent_since`) · โครงโฟลเดอร์ (`api/stats/`, `api/me/export/`, `lib/export/`, `data/server/export.ts`) · ขอบเขตโมดูล `lib/export` + `fflate` · ตาราง API: `/api/export` → `GET /api/me/export` (ZIP), `/api/stats/exercise/:id?range=` → `?since=`, เพิ่ม `GET /api/stats/body?since=`, รายละเอียด `/api/stats/summary`, bootstrap `recent_since`, `/api/body-entries` ไม่เพิ่ม `?range=` (เดิมเขียนไว้ว่า R5 จะเพิ่ม), `DELETE /api/me` ล้าง `export:` · dependency `fflate` | R5 contract ที่ boss อนุมัติ 2026-12-07 · ADR 0009/0010 · ไม่มีการตัดสินใจใหม่ในไฟล์นี้ |
+| 2026-12-07 | ร่าง 13: ปิดรอบ R5 (`v0.11.0`) · ที่อยู่ตัวเข้ารหัส CSV = `src/lib/data/server/export-csv.ts` (ไม่มี `lib/export/`) · `Sec-Fetch-Site` ของ `/api/me/export` · fflate `^0.8.3` · R5 ไม่มี migration · ข้อเบี่ยงเบนดู R5_CONTRACT §10 | ตรวจเอกสารปิดรอบ (secretary) ตามโค้ดและ contract |
 

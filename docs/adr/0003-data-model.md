@@ -193,7 +193,7 @@ Index เพิ่ม: `session_exercise(session_id)` · `set_record(user_id, co
 - คง `neck` ใน `BODY_SITES`, CHECK, zod, sync, bootstrap ตามเดิม (ไม่มี migration) · เหตุ: คิวออฟไลน์ของเครื่อง `v0.10.0` อาจมี op `site = neck` ค้าง — ถ้าเลิกรับจะกลายเป็น `rejected` ถาวร · ข้อมูลสุขภาพที่ผู้ใช้จดไว้ห้ามทำลายโดยไม่มีความยินยอม
 - ฟอร์มแสดงช่องตาม `BODY_MEASUREMENT_SITES_UI` (ไม่มี neck) **∪ site ที่บันทึกนั้นมีค่าอยู่แล้ว** → บันทึกเก่าที่มีค่าคอยังเห็นและล้างเองได้ · บันทึกใหม่ไม่มีช่องคอ
 - กันลบโดยไม่ตั้งใจ: `planBodyEntrySave` ส่ง delete เฉพาะ site ที่อยู่ในรายการช่องที่ฟอร์มแสดงเท่านั้น (site อื่นที่มีอยู่คงไว้)
-- R5 CSV ส่งออกต้องมีคอลัมน์ neck (ข้อมูลของผู้ใช้ทั้งหมด) → ร่างใน [ADR 0010](0010-data-export.md) ข้อ 2: `body_measurement.csv` ส่งทุก `site` รวม `neck`
+- R5 CSV ส่งออกต้องมีคอลัมน์ neck (ข้อมูลของผู้ใช้ทั้งหมด) → ตามที่ใช้จริงใน [ADR 0010](0010-data-export.md) ข้อ 2 (R5): `body_measurement.csv` ส่งทุก `site` รวม `neck`
 - ไม่เลือก: soft-delete แถว neck ด้วย migration (ทำลายข้อมูล ต้องขอ boss + ผู้ใช้) · เอา neck ออกจาก CHECK (ต้องลบแถวเดิมก่อน + op ค้างถูกปฏิเสธ)
 
 **(3) จัดกลุ่มเป็นเรื่อง UI ล้วน** — Body Composition = `body_fat_pct`, `muscle_*`, `visceral_fat` (คอลัมน์ของ `body_entry`) · Body Measurements = `waist hip chest arm thigh` (แถว `body_measurement`) · ลำดับบนจอใช้ค่าคงที่ฝั่ง UI แยก (`body-logic.ts`) · **ห้ามเรียงใหม่หรือเปลี่ยนชื่อค่าใน `BODY_SITES`** เพราะ CHECK สร้างจากลิสต์นี้ — เปลี่ยนลำดับ = drizzle-kit สร้าง migration โดยไม่จำเป็น · ค่าใน DB คงเอกพจน์ (`hip` `arm` `thigh`) ป้าย "Hips/Arms/Thighs" อยู่ใน i18n
@@ -215,7 +215,7 @@ Index เพิ่ม: `session_exercise(session_id)` · `set_record(user_id, co
 - ป้ายที่ท่า: คลังมี `movement_pattern` (15 ค่า) + `primary_muscles` อยู่แล้ว (ADR 0003 ข้อ 3.1) → push/pull/legs/upper/lower **คำนวณได้จากข้อมูลเดิม** ด้วยตารางแมปฝั่งโค้ด ไม่ต้องเพิ่มคอลัมน์ · ป้ายที่ผู้ใช้กรอกเองต่อท่าซ้ำซ้อนและต้องดูแล 1,164 ท่า
 - ป้ายที่เทมเพลต: ชื่อเทมเพลตทำหน้าที่นี้อยู่แล้ว ("Push Day") · ถ้าต้องกรองจริงเพิ่ม `workout_template.tag` text null แบบ additive ได้ภายหลัง
 - ป้ายที่เซสชัน: ได้ผ่าน `workout_session.template_id` แล้ว · เซสชันที่ไม่ได้มาจากเทมเพลตใช้การแมปจากท่าแทน
-- แนะนำ: **ไม่เพิ่มคอลัมน์** · ถ้า R5 อยากมีตัวกรอง ให้ใช้กลุ่มที่คำนวณจาก `movement_pattern`/`primary_muscles` (ต้นทุนแค่โค้ด) · ป้ายที่ผู้ใช้ตั้งเอง = P2 · ตารางแมปที่เสนออยู่ใน [ADR 0009](0009-progress-stats.md) P8 (แนะนำไม่ทำใน R5)
+- แนะนำ: **ไม่เพิ่มคอลัมน์** · (R5 D11 ตัดสินแล้ว: ไม่ทำตัวกรองใน R5) ถ้าภายหลังอยากมีตัวกรอง ให้ใช้กลุ่มที่คำนวณจาก `movement_pattern`/`primary_muscles` (ต้นทุนแค่โค้ด) · ป้ายที่ผู้ใช้ตั้งเอง = P2 · ตารางแมปที่เสนออยู่ใน [ADR 0009](0009-progress-stats.md) P8 (แนะนำไม่ทำใน R5)
 
 ### 4. สถิติ (PR) — คำนวณ ไม่เก็บ
 
@@ -276,3 +276,4 @@ RPE → `set_record.rpe` · ~~drop set → เพิ่มค่าใน `set_k
 | 2026-12-02 | ข้อ 3 + ข้อ 3.4 ใหม่ (migration `0008`): เพิ่ม `workout_template` `template_exercise` `body_measurement` และขยาย `body_entry` (`body_fat_pct`, `muscle_kg/_input`) · เปิดรับ `workout_session.template_id` · partial unique `body_measurement(body_entry_id, site) WHERE deleted_at IS NULL` · เพดานกันสแปม | R4 (`v0.10.0` · `R4_CONTRACT.md`) · ADR 0004 | ไม่ — ตาราง/คอลัมน์เพิ่มแบบ migration ตามข้อ 6 · กติกาข้อ 1–2 คงเดิม |
 | 2026-12-06 | ข้อ 3.5 ใหม่ (R4.1 อนุมัติ 2026-12-06 · migration `0009`): `body_entry.visceral_fat` · neck เก็บไว้แต่ซ่อนจากฟอร์มใหม่ · จัดกลุ่มเป็น UI ล้วน · ตารางงบตัวเลข vs ช่วงที่รับ · ข้อสังเกตป้ายวัน | boss feedback หลังทดสอบ `v0.10.0` (`docs/reports/2026-12-02.md` 18:25) · ADR 0004 | ไม่ — คอลัมน์เพิ่มแบบ migration ตามข้อ 6 · ช่วงของ `visceral_fat` รอ researcher ยืนยัน |
 | 2026-12-06 | ข้อ 3.5 (neck ใน CSV), ข้อสังเกตป้ายวัน, ตาราง "สิ่งที่ยังไม่รู้": ชี้ไป ADR 0009 (ความคืบหน้า) และ ADR 0010 (ส่งออก) ที่ร่างสำหรับ R5 | เตรียม `R5_CONTRACT.md` · R5 ไม่มี migration | ไม่ — ADR 0009/0010 ยังเป็นข้อเสนอ รอ boss |
+| 2026-12-07 | ข้อ 3.5 (neck ใน CSV) และข้อสังเกตป้ายวัน: ปรับให้ตรงที่ R5 ใช้จริง (CSV ส่ง neck · ไม่ทำตัวกรองตาม R5 D11) | ปิดรอบ R5 (`v0.11.0`) | ไม่ |
