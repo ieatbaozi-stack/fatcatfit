@@ -23,7 +23,7 @@ describe("ประกาศความเป็นส่วนตัว", () =
   it("ระบุผู้รับข้อมูลและการส่งไปต่างประเทศ: Vercel Neon Google", () => {
     for (const messages of [th, en]) {
       const text = (messages.privacy.sections.recipients.items as string[]).join(" ");
-      for (const name of ["Vercel", "Neon", "Google"]) expect(text).toContain(name);
+      for (const name of ["Vercel", "Neon", "Google", "GitHub"]) expect(text).toContain(name);
     }
   });
 
@@ -34,6 +34,10 @@ describe("ประกาศความเป็นส่วนตัว", () =
     expect(th.privacy.sections.backup.paragraphs[0]).toContain("7 วัน");
     expect(en.privacy.sections.backup.paragraphs[0]).toContain("6 hours");
     expect(en.privacy.sections.backup.paragraphs[0]).toContain("7 days");
+    expect(th.privacy.sections.backup.paragraphs[1]).toContain("30 วัน");
+    expect(en.privacy.sections.backup.paragraphs[1]).toContain("30 days");
+    expect(th.account.deleteScreen.backup).toContain("30 วัน");
+    expect(en.account.deleteScreen.backup).toContain("30 days");
   });
 
   const all = (m: typeof th | typeof en) => JSON.stringify(m.privacy);

@@ -359,7 +359,7 @@
       "item2": "All body entries (body weight, body fat %, muscle mass, visceral fat level, and body measurements)",
       "item3": "My exercises, templates, places",
       "item4": "Questionnaire answers and consent — deleting your account also withdraws your consent",
-      "backup": "The database provider may be able to restore data for up to 6 hours, then it disappears on its own, as described in the privacy notice",
+      "backup": "The database provider may be able to restore data for up to 6 hours, and the encrypted backup copies disappear on their own within 30 days, as described in the privacy notice",
       "understand": "I understand this cannot be undone",
       "confirm": "Delete my account",
       "deleting": "Deleting…",
@@ -453,6 +453,7 @@
           "Neon: stores the database, in Singapore (the data in section 3 lives here)",
           "Vercel: hosts the app and receives your requests; the app servers are in Singapore, and the provider may process data in the United States and other countries where it operates",
           "Google: operates in many countries worldwide — if you choose Google sign-in, Google knows you use this app · and the app's Gmail account sends you the code email, so it sees the destination address and the code in that message",
+          "GitHub: stores the database backup files; it receives only encrypted files, which can't be opened without the administrator's key; the provider may process data in the United States",
           "No other recipients"
         ],
         "after": "The destination countries may have personal data protection standards different from Thailand's."
@@ -477,7 +478,8 @@
       "backup": {
         "title": "7. Backups",
         "paragraphs": [
-          "When you delete your account your data leaves the app right away, but the database provider may be able to restore it for up to 6 hours (and up to 7 days if the whole system is deleted), after which it disappears on its own. We don't use data from that period for anything else."
+          "When you delete your account your data leaves the app right away, but the database provider may be able to restore it for up to 6 hours (and up to 7 days if the whole system is deleted), after which it disappears on its own. We don't use data from that period for anything else.",
+          "We also keep an encrypted weekly backup for at most 30 days, after which it disappears on its own; it is used only to restore the system. If the system is restored, accounts you have already deleted are automatically deleted again, and for that we keep only a one-way code of each deleted account (no email, no health data)."
         ]
       },
       "withdraw": {
