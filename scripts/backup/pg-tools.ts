@@ -129,7 +129,7 @@ export async function runRestore(opts: {
   protectedUrls?: Array<string | undefined>;
 }): Promise<void> {
   for (const p of opts.protectedUrls ?? []) {
-    if (p && sameDatabase(p, opts.targetUrl)) throw new BackupError("ฐานปลายทางเป็นฐานเดียวกับฐานใช้งานจริง/ฐานสำรอง — ไม่กู้ทับ ให้สร้างฐานใหม่ว่างแล้วใช้ connection string ของฐานนั้น");
+    if (p && sameDatabase(p, opts.targetUrl)) throw new BackupError("ฐานปลายทางเป็นฐานเดียวกับฐานใช้งานจริง/ฐานสำรอง (pooled กับ unpooled ของ endpoint เดียวกันนับเป็นฐานเดียวกัน) — ไม่กู้ทับ ให้สร้างฐานใหม่ว่างแล้วใช้ connection string ของฐานนั้น");
   }
   const restore = binPath("pg_restore", opts.binDir);
   await clientMajor(restore);
