@@ -71,6 +71,13 @@
       "when": 1796513260149,
       "tag": "0009_r4_1_visceral_fat",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796680188780,
+      "tag": "0010_r6_deleted_account",
+      "breakpoints": true
     }
   ]
 }
