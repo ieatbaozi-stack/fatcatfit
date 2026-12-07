@@ -108,4 +108,5 @@
 ## 9. สถานะ
 
 - 2026-12-08: ร่าง 1 · research `docs/research/2026-12-08-r6-launch-readiness.md`
+- 2026-12-08: ต้นแบบ `docs/design/prototypes/r6.html` (`9ca8cb6` · UX.md ข้อ 24) · **boss อนุมัติต้นแบบ + U1–U6 ตามที่แนะนำ** (แบนเนอร์ใต้หัวหน้า · แบบเต็ม · ปุ่ม Android แถวท้ายการ์ด "เกี่ยวกับ" · มีแถว "วิธีติดตั้งบน iPhone" · เครดิตแสดงทุกตัวใน `dependencies` · ภาพแมว "ทีมวาดเอง") → frontend
 - 2026-12-08: **boss อนุมัติ D1–D12 ตามที่เสนอ** · เริ่มขั้น 2 (ux-brand ∥ ops-release ∥ researcher → security-privacy ∥ qa-test)
