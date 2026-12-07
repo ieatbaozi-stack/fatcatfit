@@ -16,6 +16,7 @@ import { Button, buttonClass, TextButton } from "@/components/ui/button";
 import { cx } from "@/components/ui/cx";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingScreen } from "@/components/ui/loading-screen";
+import { BodyChart } from "@/components/progress/body-chart";
 import type { BodyEntriesResponse, WireBodyEntry } from "@/lib/data/shared/body";
 import { formatFullLocalDate } from "@/lib/i18n/date";
 import { useOnline } from "@/pwa/use-online";
@@ -168,6 +169,8 @@ export function BodyTab() {
       <Link href="/progress/body" className={cx(buttonClass, "no-underline")}>
         + {t("logWeight")}
       </Link>
+
+      {allEntries.length >= 1 ? <BodyChart offlineNote={!online} total={allEntries.length} /> : null}
 
       <section aria-labelledby="body-history-heading" className="flex flex-col gap-2.5">
         <h2 id="body-history-heading" className="text-section">

@@ -10,9 +10,9 @@
   2. หน้าหลัก: เพิ่ม `<ConfirmDialog>` ยืนยันเริ่มนับเวลาเมื่อกด **`ทำซ้ำครั้งก่อน`** พร้อมคำอธิบายว่าอ้างอิงข้อมูลครั้งก่อน
   3. ทุกหน้าที่มีเวลา: แสดง **`0:00:00`** + **`(hr : min : sec)`** ชัดตั้งแต่แรก และแก้ไม่ให้ `11:11:11` ตกเป็น `11:11:...`
   4. ทุกหน้าที่มีตัวเลข (`Reps`, `KM`, `KG`/`LB`): ปรับขนาด/padding ช่องไม่ให้ตัด `...` (`XXX.XX` / `XXX` / `XX:XX:XX`)
-- **สถานะงานตอนนี้:** R4.1 merge แล้ว (PR #37 · 2026-12-06) · รอ boss ทดสอบบน iPhone (ยินยอมใหม่ · แถบวันที่ · Abdo Fat · กล่องยืนยันเริ่ม · เวลา `11:11:11`) · ยังไม่เริ่ม R5 (ยังไม่มี contract) · ไม่มีไฟล์ห้ามแตะเฉพาะรอบตอนนี้ (ดูรายการห้ามแตะทั่วไปด้านล่าง) · หน้าจอ R4/R4.1 (`/progress/body`, เทมเพลต, ช่องตัวเลข) แก้บั๊กเล็กได้หลัง boss ทดสอบ iPhone เสร็จ
+- **สถานะงานตอนนี้:** R4.1 merge แล้ว (PR #37) · รอ boss ทดสอบ `v0.10.1` บน iPhone · **รอบ R5 (`v0.11.0`): [R5_CONTRACT.md](../R5_CONTRACT.md) boss อนุมัติ D1–D16 2026-12-07 · ตรวจครบแล้ว 2026-12-07 (QA PASS · Security & Privacy PASS · เกตผ่าน) · รอ Lead เปิด PR และ boss กด merge** บน branch `r5-progress` (ยังไม่มี PR) · **ห้ามแตะ** `src/app/(app)/progress/**`, `src/components/progress/**`, `src/app/(app)/me/**` (หน้าส่งออก/ลบบัญชี), `src/lib/stats/**`, `src/app/api/stats/**`, `src/app/api/me/**`, `src/lib/data/server/bootstrap*`, `src/lib/offline/**`, `messages/*`, `docs/design/UX.md`, `docs/adr/0009*` `0010*` จนกว่า R5 merge
 - ก่อนหน้า: v0.10.0 (R4 · PR #36 · `53e0f7f`) · v0.9.1 (R3b.1 · PR #35 · `987e838`) · v0.9.0 (R3b · PR #34 · `f6b62c9`) · v0.8.3 (CR6.3 · PR #33) · v0.8.2 (CR6.2 · PR #31 + PR #32) · v0.8.1 (CR6.1 · PR #29) · v0.8.0 (CR6 · PR #27 · migration `0007`) · v0.7.0 (CR5 · PR #26) · v0.6.0 (R3a · PR #24)
-- ถัดไป: **R5 (`v0.11.0`)** ความคืบหน้า → **R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
+- ถัดไป: **R5 merge (`v0.11.0`) → boss ทดสอบ iPhone (เกณฑ์ 9 ส่งออก) → R6 (`v0.12.0`+ · ขึ้น `1.0.0` เมื่อ boss ยืนยันครบจริง)**
 - Thin wrappers ของ Antigravity subagents อยู่ที่ `.agents/agents/*.md` และตาราง routing อยู่ที่ [.agents/MODEL_ROUTING.md](../.agents/MODEL_ROUTING.md)
 
 ## งานที่ทำใน Antigravity ได้

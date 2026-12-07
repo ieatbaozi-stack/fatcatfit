@@ -351,7 +351,7 @@ test.describe("R4.1 /progress/body: กลุ่ม · Abdo Fat · Neck เด�
       await expect(page.getByText(rangeMsg)).toHaveCount(0);
       await expect(save).toBeEnabled();
       await save.click();
-      await expect(page).toHaveURL(/\/progress$/);
+      await expect(page).toHaveURL(/\/progress\?tab=body$/); // R5 D6: กลับจากหน้าย่อยแล้วแท็บร่างกายไม่หาย
       await expect
         .poll(async () => (await sql<{ v: number | null }>("select visceral_fat v from body_entry where user_id=$1 and deleted_at is null and visceral_fat is not null", [id]))[0]?.v ?? null, { timeout: 20_000 })
         .toBe(12.5);
@@ -401,7 +401,7 @@ test.describe("R4.1 /progress/body: กลุ่ม · Abdo Fat · Neck เด�
 
     await typeBody(page, l, "waist", "81");
     await page.getByRole("button", { name: msg(l, "body.save"), exact: true }).click();
-    await expect(page).toHaveURL(/\/progress$/);
+    await expect(page).toHaveURL(/\/progress\?tab=body$/); // R5 D6: กลับจากหน้าย่อยแล้วแท็บร่างกายไม่หาย
     await expect.poll(() => live("waist"), { timeout: 20_000 }).toBe(81);
     expect(await live("neck"), "Neck must survive editing an old entry (7.3)").toBe(38);
 
@@ -411,7 +411,7 @@ test.describe("R4.1 /progress/body: กลุ่ม · Abdo Fat · Neck เด�
     await page.getByRole("button", { name: msg(l, "body.neckClear"), exact: true }).click();
     await expect(bodyCell(page, "neck")).not.toContainText("38");
     await page.getByRole("button", { name: msg(l, "body.save"), exact: true }).click();
-    await expect(page).toHaveURL(/\/progress$/);
+    await expect(page).toHaveURL(/\/progress\?tab=body$/); // R5 D6: กลับจากหน้าย่อยแล้วแท็บร่างกายไม่หาย
     await expect.poll(() => live("neck"), { timeout: 20_000 }).toBeNull();
     expect(await live("waist")).toBe(81);
     expect((await sql("select id from body_entry where id=$1 and user_id=$2 and deleted_at is null", [eid, id])).length).toBe(1);

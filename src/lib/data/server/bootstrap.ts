@@ -390,6 +390,7 @@ export async function getBootstrap(db: AppDb, userId: string, now: Date): Promis
     exercise_prefs: exercisePrefs,
     templates,
     recent_body_entries: recentBodyEntries,
+    recent_since: cutoff,
     catalog_version: catalogVersion,
     server_time: iso(now),
   };

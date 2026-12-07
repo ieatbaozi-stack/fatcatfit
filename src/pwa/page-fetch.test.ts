@@ -186,6 +186,15 @@ describe("offlineFallback — / → /welcome → 503 (ADR 0006 เทสต์ 6
     expect(await res.text()).toBe("BODY_FORM");
   });
 
+  it("R5: กราฟรายท่า /progress/exercise?id=... ออฟไลน์ → หน้า /progress/exercise ที่ cache ไว้", async () => {
+    const res = await offlineFallback(
+      matcher({ [u("/")]: "APP", [u("/progress/exercise")]: "EXERCISE_CHART" }),
+      ORIGIN,
+      u("/progress/exercise?id=11111111-1111-4111-8111-111111111111"),
+    );
+    expect(await res.text()).toBe("EXERCISE_CHART");
+  });
+
   it("ไม่มีอะไรเลย → 503 Offline no-store", async () => {
     const res = await offlineFallback(matcher({}), ORIGIN);
     expect(res.status).toBe(503);

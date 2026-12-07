@@ -93,7 +93,7 @@ export function BodyFormScreen() {
   if (loading || failed) {
     return (
       <div className="flex flex-1 flex-col gap-4">
-        <SubPageHeader title={editId ? t("editTitle") : t("createTitle")} backHref="/progress" />
+        <SubPageHeader title={editId ? t("editTitle") : t("createTitle")} backHref="/progress?tab=body" />
         <LoadingScreen active={loading} failed={failed} offline={!online} onRetry={retry} />
       </div>
     );
@@ -106,11 +106,11 @@ export function BodyFormScreen() {
   if (editId && !existing) {
     return (
       <div className="flex flex-1 flex-col gap-4">
-        <SubPageHeader title={t("editTitle")} backHref="/progress" />
+        <SubPageHeader title={t("editTitle")} backHref="/progress?tab=body" />
         <EmptyState
           pose="confused"
           action={
-            <Link href="/progress" className={cx(buttonClass, "max-w-64 no-underline")}>
+            <Link href="/progress?tab=body" className={cx(buttonClass, "max-w-64 no-underline")}>
               {t("back")}
             </Link>
           }
@@ -336,7 +336,7 @@ function BodyFormBody({
       return;
     }
     clearCachedBodyEntry();
-    router.push("/progress");
+    router.push("/progress?tab=body");
   }
 
   async function handleSave() {
@@ -379,7 +379,7 @@ function BodyFormBody({
     }
     clearCachedBodyEntry();
     queueFlash({ key: "saved", text: t("saved") });
-    router.replace("/progress");
+    router.replace("/progress?tab=body");
   }
 
   async function handleDelete() {
@@ -394,7 +394,7 @@ function BodyFormBody({
     }
     clearCachedBodyEntry();
     queueFlash({ key: "deleted", text: t("deleted") });
-    router.replace("/progress");
+    router.replace("/progress?tab=body");
   }
 
   let padView: { caption: string; canMinus: boolean; canPlus: boolean; typed: string } | null = null;
@@ -650,7 +650,7 @@ function BodyFormBody({
           onOk={() => {
             setConfirmUnsaved(false);
             clearCachedBodyEntry();
-            router.push("/progress");
+            router.push("/progress?tab=body");
           }}
         />
       ) : null}

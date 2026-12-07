@@ -24,6 +24,7 @@ import { Sheet } from "@/components/ui/sheet";
 import type { SimilarExercise } from "@/lib/data/shared/exercise-similar";
 import type { SetField, SetKind } from "@/lib/data/shared/workout";
 import { getLocalView, resolveWeightUnit, setExercisePref, uncheckedCount } from "@/lib/offline/client";
+import { loggedExercises } from "@/lib/offline/progress";
 import { discardSession, EMPTY_SET_VALUES, type DraftExercise, type DraftSet, type SetValues } from "@/lib/offline/session";
 import { DEFAULT_REST_S, formatClock, requestWakeLock } from "@/lib/offline/timer";
 import { useOnline } from "@/pwa/use-online";
@@ -772,6 +773,7 @@ function Menus({
     const next = weightUnit === "kg" ? "lb" : "kg";
     const showUnit = WEIGHT_TRACKS.has(ex.track_type);
     const showSwap = !hasSets;
+    const hasHistory = loggedExercises(view).some((e) => e.exercise_id === ex.exercise_id);
     return (
       <Sheet titleId={titleId} onClose={onClose}>
         <h2 id={titleId} className="text-section break-words">
@@ -786,6 +788,13 @@ function Menus({
               <Button data-autofocus variant="tonal" onClick={() => onToggleUnit(ex, next)}>
                 <Icon name="updown" size={20} />
                 {t("unit.menu", { unit: next.toUpperCase() })}
+              </Button>
+            ) : null}
+            {/* R5 D9: ท่าที่เคยจดแล้วเท่านั้นมีกราฟให้ดู */}
+            {hasHistory ? (
+              <Button variant="tonal" onClick={() => router.push(`/progress/exercise?id=${encodeURIComponent(ex.exercise_id)}&from=log`)}>
+                <Icon name="progress" size={20} />
+                {t("menu.viewChart")}
               </Button>
             ) : null}
             {/* P5: ท่าที่ติ๊กไปแล้วอย่างน้อย 1 เซ็ตสลับท่าทดแทนไม่ได้ (ซ่อนเมนู) */}

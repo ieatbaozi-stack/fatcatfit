@@ -134,9 +134,18 @@ export function AccountSection() {
             <Chevron />
           </Link>
         </Row>
-        <Row disabled>
-          <span aria-disabled="true">{t("export")}</span>
-          <span className="text-caption">{t("exportSoon")}</span>
+        <Row>
+          {offline ? (
+            <span aria-disabled="true" className="flex min-h-13 w-full items-center justify-between text-ink-3">
+              {t("export")}
+              <Chevron />
+            </span>
+          ) : (
+            <Link href="/me/export" className="flex min-h-13 w-full items-center justify-between text-ink no-underline">
+              {t("export")}
+              <Chevron />
+            </Link>
+          )}
         </Row>
         <Row>
           <button
@@ -384,7 +393,10 @@ function DeleteAccountScreen({ onCancel }: { onCancel: () => void }) {
               <li>{t("item4")}</li>
               {unknownCount ? <li>{t("pendingUnknown")}</li> : unsent > 0 ? <li>{t("pending", { count: unsent })}</li> : null}
             </ul>
-            <p className="mt-4 text-caption text-ink-3">{t("exportSoon")}</p>
+            <Link href="/me/export" className="mt-4 inline-flex min-h-11 items-center gap-1 text-body text-ink underline-hand">
+              {t("exportLink")}
+              <Chevron />
+            </Link>
             <p className="mt-1 text-caption text-ink-3">{t("backup")}</p>
 
             <div className="mt-auto flex flex-col gap-2 pt-8">

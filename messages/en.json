@@ -341,11 +341,10 @@
     "title": "Account",
     "privacy": "Privacy notice",
     "export": "Export all my data",
-    "exportSoon": "Coming soon",
     "signOut": "Sign out",
     "signingOut": "Signing out…",
     "delete": "Delete account",
-    "needNet": "Signing out and deleting your account need a connection",
+    "needNet": "Export, sign out and delete need a connection",
     "signOutFailed": "Couldn't sign out · try again",
     "signOutSheet": {
       "title": "Sign out?",
@@ -360,7 +359,6 @@
       "item2": "All body entries (body weight, body fat %, muscle mass, visceral fat level, and body measurements)",
       "item3": "My exercises, templates, places",
       "item4": "Questionnaire answers and consent — deleting your account also withdraws your consent",
-      "exportSoon": "Data export isn't available yet (coming soon)",
       "backup": "The database provider may be able to restore data for up to 6 hours, then it disappears on its own, as described in the privacy notice",
       "understand": "I understand this cannot be undone",
       "confirm": "Delete my account",
@@ -374,7 +372,8 @@
       "doneBody": "Thanks for coming along. Your data is gone from our system.",
       "doneButton": "Back to start",
       "pending": "Including {count, plural, one {# item} other {# items}} not yet synced from this phone",
-      "pendingUnknown": "Couldn't check this phone for items not yet synced · any that are here will be removed too"
+      "pendingUnknown": "Couldn't check this phone for items not yet synced · any that are here will be removed too",
+      "exportLink": "Export your data first"
     },
     "adminInvites": "Invite codes",
     "signOutQueue": {
@@ -470,7 +469,7 @@
           "Ask us to correct your data",
           "Erase your data: delete your account yourself, any time, at Me › Delete account",
           "Withdraw consent (see section 8)",
-          "Ask for your data as a file: the export button will arrive in a later version; until then ask through the contact in section 5",
+          "Ask for your data as a file: export it yourself any time at Me › Export all my data",
           "Object to, or ask us to restrict, the use of your data",
           "Complain to the Personal Data Protection Committee Office if you think we broke the law"
         ]
@@ -1051,6 +1050,9 @@
       "left": "{count, plural, one {# unfinished set won't be saved.} other {# unfinished sets won't be saved.}}",
       "back": "Keep going",
       "ok": "Finish workout"
+    },
+    "menu": {
+      "viewChart": "View chart"
     }
   },
   "sync": {
@@ -1227,7 +1229,43 @@
       "exercise": "Exercises",
       "body": "Body"
     },
-    "comingSoonR5": "Summary and exercise charts arrive in the next release."
+    "summary": {
+      "week": "Week",
+      "month": "Month",
+      "label": "Period",
+      "prev": "Previous period",
+      "next": "Next period",
+      "backToThisWeek": "Back to this week",
+      "backToThisMonth": "Back to this month",
+      "daysActive": "Active days",
+      "daysValue": "{n, plural, one {# day} other {# days}}",
+      "sessions": "Workouts",
+      "duration": "Total time",
+      "durationValue": "{h} h {m} m",
+      "durationMin": "{m} m",
+      "hourUnit": "h",
+      "minUnit": "m",
+      "volume": "Total volume",
+      "volumeHint": "Warm-up sets not counted",
+      "prevWeek": "Last week: {days, plural, one {# day} other {# days}} · {sessions, plural, one {# workout} other {# workouts}}",
+      "prevMonth": "Last month: {days, plural, one {# day} other {# days}} · {sessions, plural, one {# workout} other {# workouts}}",
+      "topExercises": "Most frequent",
+      "timesValue": "{n, plural, one {# time} other {# times}}",
+      "daysA11y": "Active {n} of {total} days: {list}",
+      "offlineOld": "Connect to see this period",
+      "loading": "Loading this period",
+      "failed": "Couldn't load the summary. Try again.",
+      "daysUnit": "days",
+      "daysUnitOne": "day"
+    },
+    "startWorkout": "Start a workout",
+    "exercise": {
+      "search": "Search exercises you've done",
+      "recent": "Recently done",
+      "showAll": "Show all ({n})",
+      "noMatch": "Not in your history",
+      "emptyAll": "Nothing logged yet. Do one exercise and the chart shows up."
+    }
   },
   "body": {
     "latestWeight": "Latest weight",
@@ -1279,6 +1317,81 @@
     },
     "groupMeasurements": "Body measurements",
     "neckNote": "No longer in the new form · your old value is kept",
-    "neckClear": "Clear neck"
+    "neckClear": "Clear neck",
+    "chartTitle": "Chart",
+    "chartMetric": "Measurement",
+    "chartNeedTwo": "Log one more and the chart appears",
+    "editEntry": "Edit",
+    "abdoFatShort": "Abdo fat"
+  },
+  "chart": {
+    "metric": {
+      "maxWeight": "Heaviest",
+      "e1rm": "Est. 1RM",
+      "volume": "Volume",
+      "totalReps": "Total reps",
+      "maxReps": "Most reps",
+      "maxAdded": "Most added weight",
+      "minAssist": "Least assistance",
+      "maxDuration": "Longest",
+      "totalDuration": "Total time",
+      "bestPace": "Best pace",
+      "totalDistance": "Total distance",
+      "maxIncline": "Steepest",
+      "maxSpeed": "Top speed"
+    },
+    "metrics": "Chart value",
+    "repsValue": "{n, plural, one {# rep} other {# reps}}",
+    "lowerIsBetter": "Lower is better",
+    "e1rmNote": "Estimated from your best set (Epley formula), not an actual lift",
+    "range": {
+      "1m": "1M",
+      "3m": "3M",
+      "1y": "1Y",
+      "all": "All",
+      "a11y": "Time range"
+    },
+    "record": "Record",
+    "openSession": "View workout",
+    "records": "Records",
+    "history": "Past sessions ({n})",
+    "showMore": "Show more",
+    "pickPoint": "{metric}: pick a session",
+    "a11ySummary": "{metric} chart, {range}: {n} points, low {min}, high {max}, latest {last}",
+    "needTwo": "One more session and the chart appears",
+    "rangeTooShort": "Fewer than 2 sessions in this range",
+    "showAllRange": "Show all time",
+    "noMetricData": "No sets with this value yet",
+    "notFound": "Exercise not found",
+    "offlineLimit": "Offline · showing what's on this device",
+    "loadFailed": "Couldn't load the chart. Try again.",
+    "backToLog": "Back to workout",
+    "backToSummary": "Back to summary",
+    "backToList": "Back to exercises"
+  },
+  "export": {
+    "intro": "You'll get a .zip of CSV files that open in Excel, Google Sheets or Numbers.",
+    "contains": "What's inside",
+    "itemSessions": "Workouts and every set",
+    "itemBody": "Body log and measurements",
+    "itemLibrary": "My exercises · templates · places",
+    "itemSettings": "Account, unit settings and onboarding answers",
+    "privacy": "This file has your health data. Keep it somewhere safe and be careful who you share it with.",
+    "prepare": "Prepare file",
+    "preparing": "Preparing file…",
+    "slow": "Lots of data, this may take a moment",
+    "share": "Save or share file",
+    "shareHint": "Choose \"Save to Files\" to keep it on your phone",
+    "download": "Download",
+    "size": "{size}",
+    "shared": "File shared",
+    "downloadStarted": "Download started",
+    "iosFallback": "Can't share from the installed app. Open this app in Safari and download from there.",
+    "pending": "{n, plural, one {# item hasn't} other {# items haven't}} synced yet and won't be in the file. Stay online until they're sent.",
+    "offline": "Export needs a connection",
+    "failed": "Couldn't prepare the file. Not your fault, try again.",
+    "retry": "Try again",
+    "rateLimited": "You can export again in {time}",
+    "unauthorized": "Your session expired. Sign in again and retry."
   }
 }

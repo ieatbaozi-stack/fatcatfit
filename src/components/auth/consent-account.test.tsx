@@ -96,12 +96,11 @@ describe("ConsentScreen", () => {
 });
 
 describe("AccountSection", () => {
-  it("แถวส่งออกปิด · ลิงก์ประกาศ · ออกจากระบบต้องยืนยันก่อน → POST sign-out → /welcome", async () => {
+  it("แถวส่งออกเป็นลิงก์ไป /me/export · ลิงก์ประกาศ · ออกจากระบบต้องยืนยันก่อน → POST sign-out → /welcome", async () => {
     fetchMock.mockResolvedValue(json(200, { success: true }));
     renderWithIntl(<AccountSection />);
     expect(screen.getByRole("link", { name: th.account.privacy }).getAttribute("href")).toBe("/privacy");
-    expect(document.body.textContent).toContain(th.account.exportSoon);
-    expect(screen.queryByRole("button", { name: th.account.export })).toBeNull();
+    expect(screen.getByRole("link", { name: th.account.export }).getAttribute("href")).toBe("/me/export");
     fireEvent.click(screen.getByRole("button", { name: th.account.signOut }));
     // ยังไม่เปิดฐานในเครื่อง = นับคิวจากเครื่องก่อน (B2 · CR6.3) แล้วจึงขึ้นแผ่น
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: th.account.signOutSheet.confirm }));
