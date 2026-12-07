@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Gaegu, Noto_Sans_Thai } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
+import { installInitScript } from "@/components/install/install-env";
+import { InstallPromptListener } from "@/components/install/install-listener";
 import { themeInitScript } from "@/components/theme/theme";
 import { ServiceWorkerRegister } from "@/pwa/register";
 import "./globals.css";
@@ -48,6 +50,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <head>
         {/* ตั้ง data-theme ก่อน paint กันกะพริบ */}
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        {/* ตั้ง data-install ก่อน paint ให้แบนเนอร์ติดตั้ง iPhone ขึ้นพร้อมจอแรก (CLS = 0) */}
+        <script dangerouslySetInnerHTML={{ __html: installInitScript }} />
       </head>
       <body>
         <NextIntlClientProvider>
@@ -64,6 +68,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </div>
         </NextIntlClientProvider>
         <ServiceWorkerRegister />
+        <InstallPromptListener />
       </body>
     </html>
   );

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
+import { InstallRow } from "@/components/install/install-row";
 import { useCatalogStore } from "@/components/catalog/store";
 import { activeCount } from "@/components/places/place-logic";
 import { useLocalView } from "@/components/sync/use-offline";
@@ -72,7 +73,7 @@ export function TrainingSection() {
   );
 }
 
-/** ส่วน "เกี่ยวกับ" (UX 12.2): เครดิตข้อมูลท่า · R6 เพิ่มเครดิตอื่น/เลขรุ่น */
+/** ส่วน "เกี่ยวกับ" (UX 12.2): เครดิตและใบอนุญาต · แถวติดตั้งแอป (R6) */
 export function AboutSection() {
   const t = useTranslations("me");
   return (
@@ -82,6 +83,7 @@ export function AboutSection() {
       </h2>
       <ul className="m-0 flex list-none flex-col p-0">
         <NavRow href="/me/credits">{t("credits")}</NavRow>
+        <InstallRow />
       </ul>
     </section>
   );
