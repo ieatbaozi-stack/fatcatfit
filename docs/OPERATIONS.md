@@ -441,7 +441,7 @@ npx tsx scripts/spike-a4.ts
 - ได้ไม่ครบ: ดู Runtime Logs หา `[email] send failed` · ถ้าไม่มี error แต่เมลหาย = `after()` ถูกตัดก่อนส่งเสร็จ → แจ้ง Lead เปลี่ยนเป็น await การส่งก่อนตอบ
 - ไม่รันใน CI (ต้องใช้ preview จริงกับ Gmail จริง)
 
-### ช. ช่องโหว่ของ dependency (ตรวจ 2026-11-18)
+### ช. ช่องโหว่ของ dependency (ตรวจ 2026-11-18 · ซ้ำ 2026-12-07)
 
 Dependabot แจ้ง 3 รายการ — ทั้งหมดเป็น dependency ทางอ้อมของเครื่องมือตอน build/dev ไม่ถูกรวมในโค้ดที่รันบน production:
 
@@ -451,7 +451,7 @@ Dependabot แจ้ง 3 รายการ — ทั้งหมดเป็�
 | `minimatch` ต่ำกว่า 11.0.1 (moderate) | `eslint`, `typescript-eslint`, `@serwist/build` (ตอน build) | ไม่ — ใช้กับไฟล์ของเราเองตอน lint/build | `overrides: minimatch ^11.0.1` (เกตผ่าน) |
 | `picomatch` ≤ 4.0.7 (high, ReDoS) | `vitest`/`vite`, `next-intl` (`@parcel/watcher`), `eslint-config-next` (`micromatch`) | ไม่ — รันกับ glob ที่เราเขียนเองใน dev/CI ไม่รับ input จากผู้ใช้ | **ยังไม่มีรุ่นแก้** (รุ่นล่าสุด 4.0.7 ยังอยู่ในช่วงที่โดน) · ไม่ override · รอรุ่นแก้แล้วอัปเดต |
 
-(`npm audit` ยังรายงาน high อยู่ ที่เกี่ยวกับ `picomatch` ล้วนๆ จนกว่าจะมีรุ่นแก้)
+ตรวจซ้ำ 2026-12-07 (หลัง R5): รายการ `picomatch` ไม่อยู่ใน Dependabot แล้ว · มีรายการใหม่ 6 รายการ ทั้งหมดเป็น dependency ทางอ้อมตอน build/dev — `cross-spawn` 7.0.6 (ผ่าน `eslint`; ช่องโหว่เฉพาะ Windows ตอน spawn คำสั่ง), `glob` 13.0.6 (ผ่าน `@serwist/build`), `minimatch` 11.0.9 · ไม่กระทบ production (`npm audit --omit=dev` = 0 อยู่ก่อนแล้ว) · แก้ด้วย `npm audit fix` (เฉพาะ `package-lock.json` รุ่น patch: `@serwist/*` 9.5.15, `cross-spawn` 7.1.2, `glob` 14.0.8, `minimatch` 11.0.10) · หลังแก้ `npm audit` = 0 ทั้งโปรเจกต์
 
 ### ซ. `CRON_SECRET` และงาน cron รายวัน
 

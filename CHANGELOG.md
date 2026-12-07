@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Security
+
+- อัปเดต dependency ฝั่ง build และ dev (`@serwist/*`, `cross-spawn`, `glob`, `minimatch`) ตามการแจ้งเตือนของ Dependabot · ไม่กระทบโค้ดที่รันบน production · ไม่ออกรุ่นใหม่
+
 ## [0.11.0] - 2026-12-07
 
 ### Added
