@@ -790,6 +790,22 @@ test.describe("CR6.3 QA รอบ 1 B2: ออกจากระบบ/ลบบ
     return { u, id };
   }
 
+  /**
+   * แตะทันทีหลังเปิดหน้า (ใต้ CPU ×6) จนกว่าแผ่นจะขึ้น (R6 QA): ถ้าแตะก่อน React hydrate เสร็จ การแตะหายไปเฉยๆ
+   * (ยังอยู่ /me ไม่มีแผ่น · ไม่มีอะไรถูกออก/ลบ) → แตะซ้ำ · ไม่แตะซ้ำเมื่อแผ่นขึ้นแล้ว
+   * ทุกครั้งที่ลองยังต้องอยู่ /me (ถ้าแตะแล้วออกจากระบบ/ลบไปเลยโดยไม่เตือน = ล้ม)
+   */
+  async function tapUntilDialog(page: Page, button: ReturnType<Page["getByRole"]>) {
+    const dialog = page.getByRole("dialog");
+    await expect(async () => {
+      expect(page.url(), "แตะแล้วยังอยู่ /me (ไม่ออก/ลบโดยไม่เตือน)").toMatch(/\/me$/);
+      if ((await dialog.count()) === 0) await button.click({ timeout: 5_000 });
+      await expect(dialog).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 30_000, intervals: [250] });
+    await expect(page).toHaveURL(/\/me$/);
+    return dialog;
+  }
+
   /** หัวแผ่นเตือน "1 รายการยังไม่ส่ง" (ICU plural · th ไม่มี plural) */
   const icuOne = (raw: string) => raw.replace(/\{count, plural, one \{([^}]*)\} other \{[^}]*\}\}/, (_m, one: string) => one.replace("#", "1")).replace("{count}", "1");
   const queueTitle = (l: L) => icuOne(msg(l, "account.signOutQueue.title"));
@@ -801,9 +817,8 @@ test.describe("CR6.3 QA รอบ 1 B2: ออกจากระบบ/ลบบ
     for (let i = 0; i < 4; i++) {
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
       await page.goto("/me", { waitUntil: "commit" });
-      await page.getByRole("button", { name: msg(l, "account.signOut"), exact: true }).click();
-      const sheet = page.getByRole("dialog");
-      await expect(sheet, `รอบ ${i + 1}`).toBeVisible({ timeout: 20_000 });
+      const sheet = await tapUntilDialog(page, page.getByRole("button", { name: msg(l, "account.signOut"), exact: true }));
+      await expect(sheet, `รอบ ${i + 1}`).toBeVisible();
       await expect(sheet.getByRole("heading"), `รอบ ${i + 1}: แผ่นเตือน ไม่ใช่แผ่นยืนยันธรรมดา`).toHaveText(queueTitle(l));
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
       await sheet.getByRole("button", { name: msg(l, "account.signOutQueue.cancel"), exact: true }).click();
@@ -821,8 +836,7 @@ test.describe("CR6.3 QA รอบ 1 B2: ออกจากระบบ/ลบบ
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
     await page.goto("/me", { waitUntil: "commit" });
-    await page.getByRole("button", { name: new RegExp(esc(msg(l, "account.delete"))) }).click();
-    const dlg = page.getByRole("dialog");
+    const dlg = await tapUntilDialog(page, page.getByRole("button", { name: new RegExp(esc(msg(l, "account.delete"))) }));
     await dlg.getByText(msg(l, "account.deleteScreen.understand")).click();
     const confirm = dlg.getByRole("button", { name: msg(l, "account.deleteScreen.confirm") });
     const raw = msg(l, "account.deleteScreen.pending");
