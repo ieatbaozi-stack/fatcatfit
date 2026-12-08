@@ -1,6 +1,6 @@
 # R6_CONTRACT.md — พร้อมเปิดใช้: สำรองข้อมูล · แบนเนอร์ติดตั้ง · ประสิทธิภาพ · เครื่องจริง (`v0.12.0`)
 
-> ร่าง 1 · 2026-12-08 · ผู้เขียน: Lead (ร่วมกับ `researcher`) · สถานะ: **boss อนุมัติ D1–D12 ตามที่เสนอ 2026-12-08** (รวมดาวน์โหลด WebKit ของ Playwright ใน D11 ข)
+> ร่าง 1 · 2026-12-08 · ผู้เขียน: Lead (ร่วมกับ `researcher`) · สถานะ: **ปิดรอบในเครื่อง 2026-12-08** (ดู §9 · เกตผ่าน · รอ PR) · **boss อนุมัติ D1–D12 ตามที่เสนอ 2026-12-08** (รวมดาวน์โหลด WebKit ของ Playwright ใน D11 ข)
 > ต่อจาก [R5_CONTRACT.md](R5_CONTRACT.md) (`v0.11.0` · PR #39 merged `81c6be6`)
 > ขอบเขตจาก: [PRD](docs/prd/PRD.md) หัวข้อ "E6 พร้อมเปิดใช้" · [PROCESS.md](PROCESS.md) แถว R6 + เกต "ประสิทธิภาพ" · [OPERATIONS.md](docs/OPERATIONS.md) ข้อ 7 (backup/restore, แผนรับมือข้อมูลรั่ว, health check, นโยบาย log)
 > เอกสารอ้างอิง: [research 2026-12-08](docs/research/2026-12-08-r6-launch-readiness.md)
@@ -120,3 +120,9 @@ security-privacy พบ (H1) ว่า backup ทำให้ประกาศ�
 - 2026-12-08: ร่าง 1 · research `docs/research/2026-12-08-r6-launch-readiness.md`
 - 2026-12-08: ต้นแบบ `docs/design/prototypes/r6.html` (`9ca8cb6` · UX.md ข้อ 24) · **boss อนุมัติต้นแบบ + U1–U6 ตามที่แนะนำ** (แบนเนอร์ใต้หัวหน้า · แบบเต็ม · ปุ่ม Android แถวท้ายการ์ด "เกี่ยวกับ" · มีแถว "วิธีติดตั้งบน iPhone" · เครดิตแสดงทุกตัวใน `dependencies` · ภาพแมว "ทีมวาดเอง") → frontend
 - 2026-12-08: **boss อนุมัติ D1–D12 ตามที่เสนอ** · เริ่มขั้น 2 (ux-brand ∥ ops-release ∥ researcher → security-privacy ∥ qa-test)
+- 2026-12-08 · **บันทึกปิดรอบ** (Lead ยืนยันผลเกตแล้ว) · branch `r6-ready` (ตั้งแต่ `a1bf4a6` · ดู `git log a1bf4a6..HEAD`)
+  - ทำแล้วในเครื่อง: D1–D3 `backup.yml` (อาทิตย์ 20:17 UTC · `workflow_dispatch` · artifact 30 วัน · age · action ปัก SHA · `permissions: contents: read`) + `scripts/backup/*` · ซ้อมกู้บนฐาน dev ผ่าน (22 ตาราง 43 แถวตรงกัน · แก้บั๊กตรวจรุ่นที่พบระหว่างซ้อม) · D4 OPERATIONS 5ข · D5–D7 แบนเนอร์ iPhone + แถวติดตั้ง Android + แถว iPhone + หน้า "เครดิตและใบอนุญาต" (`scripts/credits/*`) · D8 `lighthouserc` + งบ JS `/log` (ผลวัดครั้งแรกใน OPERATIONS 10.2) · D9 แก้ log ของ auth (`442eec8`) · D10 เทสต์ไม่นิ่ง 3 จุด · D13 ประกาศ `2026-12-08` (ทุกคนยินยอมใหม่) · D14 migration `0010` + ลบซ้ำหลังกู้ · D15 PG18 binaries นอก repo
+  - ผลเกต: **ผ่าน (Lead รันเอง 2026-12-08: lint · tsc · unit 1848/1848 · drizzle check · build · e2e 794 ผ่าน 0 ล้ม · perf `/log` +0.1%)** · qa-test PASS · security-privacy PASS
+  - ข้อจำกัดที่รู้แล้ว (งานรอบหน้า): CSP `upgrade-insecure-requests` ทำให้ e2e ชุดเต็มบน WebKit ที่ localhost ล้ม · cron ลบแถว `deleted_account` เก่ากว่า ~60 วัน (security L) · `install-env.ts` isDismissed ซ้ำกับสคริปต์ (QA L2) · คำถามกฎหมาย (GitHub ตามมาตรา 28 · hash) · ยังไม่ทดสอบถอดด้วย age CLI · ยังไม่รัน workflow จริงครั้งแรก
+  - ค้างที่ boss: ทดสอบเช็กลิสต์ D11 บน iPhone หลัง merge · ตรวจ `MIGRATE_ON_DEPLOY` แล้วรัน migration `0010` ผ่าน merge (OPERATIONS 2.3) · ขั้นตอนกุญแจและ secret (OPERATIONS 9.2) หลัง `v0.12.0` ขึ้น production
+  - ข้อเสนอเลขรุ่น: `v0.12.0` (MINOR: สำรองข้อมูล · แบนเนอร์ติดตั้ง · หน้าเครดิต · migration `0010`) · `v1.0.0` ไม่อยู่ในรอบนี้ (D12)

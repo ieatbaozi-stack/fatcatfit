@@ -56,7 +56,7 @@ flowchart LR
 - ไคลเอนต์ `AuthGate` (`src/components/auth/**`) รับ `kind` จาก layout เรียก `GET /api/me` แล้วพาไป `/welcome` · `/consent` · `/onboarding` · `/` ตามตาราง `decideRoute` ของ ADR 0006 ข้อ 3 · ออฟไลน์ไม่เปลี่ยนหน้า: hint `fcf:auth = ready` → แสดงหน้า · ไม่มี → จอยินดีต้อนรับแบบออฟไลน์ในที่เดิม (hint อ่าน/เขียนผ่าน `src/pwa/auth-hint.ts`)
 - ออกจากระบบ/ลบบัญชี: เรียกเซิร์ฟเวอร์สำเร็จ → `resetDeviceAfterSignOut()` (`src/pwa`) → `location.replace("/welcome")`
 
-### 1.2 ตารางในฐานข้อมูล (migration `0000`–`0005` · CR5 `0006` · CR6 `0007` · R4 `0008` · R4.1 `0009` · R5 ไม่มี migration · ตารางของรอบถัดไปและคอลัมน์เต็มอยู่ใน ADR 0003 ข้อ 3, 3.1–3.4)
+### 1.2 ตารางในฐานข้อมูล (migration `0000`–`0005` · CR5 `0006` · CR6 `0007` · R4 `0008` · R4.1 `0009` · R5 ไม่มี migration · R6 `0010` · ตารางของรอบถัดไปและคอลัมน์เต็มอยู่ใน ADR 0003 ข้อ 3, 3.1–3.4)
 
 ```mermaid
 erDiagram
@@ -91,6 +91,8 @@ CR6 (`0007` · ADR 0003 ข้อ 3.3): `set_record.set_kind` เพิ่ม `d
 
 R4 (`0008` · ADR 0003 ข้อ 3.4): เพิ่ม `workout_template` (`name` 1–80 · `last_used_at` · ไม่จำกัดที่ใช้งาน เพดานรวม 2,000) → `template_exercise` (≤ 40 ท่า/เทมเพลต · เพดานรวม 50,000) · ขยาย `body_entry` (`body_fat_pct`, `muscle_kg/_input` ใช้ `weight_unit` ร่วม) → `body_measurement` (6 จุด `waist|chest|hip|arm|thigh|neck` · `value_m/_input/_unit` · partial unique `(body_entry_id, site) WHERE deleted_at IS NULL`) · เปิดรับ `workout_session.template_id` (UUID v4/null ของ `:me`)
 R4.1 (`0009` · ADR 0003 ข้อ 3.5): ขยาย `body_entry` ด้วย `visceral_fat` (ตัวเลข 1–59 ทศนิยม 1 ตำแหน่ง nullable + CHECK) · ไม่แตะ `body_measurement` และ `BODY_SITES` · sync ไม่มี key = คงค่าเดิม (ADR 0004 ข้อ 4)
+
+R6 (`0010` · `R6_CONTRACT.md` D14): ตาราง `deleted_account` (`id_hash` PK = sha256 ของ user id · `deleted_at`) · ไม่มี FK และไม่มีข้อมูลส่วนตัว · เขียนใน transaction ของ `DELETE /api/me` (`onConflictDoNothing`) · ใช้ตอนกู้คืนเพื่อลบบัญชีที่ลบไปแล้วซ้ำ (`scripts/backup`) · ไม่อยู่ในไฟล์ส่งออก
 
 ไม่ผูกผู้ใช้ด้วย FK: `verification` (OTP · ลบด้วย identifier ตรงตัวตอนลบบัญชี) · `rate_limit` (Better Auth ต่อ IP) · `auth_throttle` (key เป็น hash · ลบ `otp-email:` `admin-invite:` และ `export:` (R5) ตอนลบบัญชี) · `invite_code` ไม่มี `user_id` · `app_admin` แอปอ่านอย่างเดียว เพิ่ม/ถอนด้วย SQL (ADR 0007)
 
@@ -140,10 +142,10 @@ src/
     e2e/                    pwa-offline — s5-offline-check.ts สคริปต์ตรวจออฟไลน์/อัปเดต/ภาษาใน Chromium (รันเอง ไม่อยู่ใน CI)
   test/                     ตัวช่วยของ Vitest (stub `server-only`)
 public/                     manifest.webmanifest (pwa-offline) · icons/ (ux-brand)
-drizzle/                    platform — migration SQL + meta/ (0000_auth_init.sql · 0001_r1_invite_consent_profile.sql · R1.5: 0002_* ตาราง app_admin · R2: 0003_* ตาราง exercise · CR3: 0004_* `place.map_url` · R3a: 0005_* 3 ตารางการจด · CR5: 0006_* ขยาย exercise + ชื่อ 80 ตัว + smith_machine · CR6: 0007_* `set_kind` drop/failure + `user_exercise_pref` · R4: 0008_* เทมเพลต + ร่างกาย)
+drizzle/                    platform — migration SQL + meta/ (0000_auth_init.sql · 0001_r1_invite_consent_profile.sql · R1.5: 0002_* ตาราง app_admin · R2: 0003_* ตาราง exercise · CR3: 0004_* `place.map_url` · R3a: 0005_* 3 ตารางการจด · CR5: 0006_* ขยาย exercise + ชื่อ 80 ตัว + smith_machine · CR6: 0007_* `set_kind` drop/failure + `user_exercise_pref` · R4: 0008_* เทมเพลต + ร่างกาย · R6: 0010_* `deleted_account`)
 content/exercises/          catalog (R2/CR5) — free-exercise-db.json · fatcatfit.json · modern-gym.json (CR5 +180–220 ท่า `fatcatfit`) · overrides.json + SOURCES.md · คง UUID v5 เดิมครบ 961 ท่า · ไม่มี instructions/รูป (ADR 0008)
 messages/                   frontend — th.json, en.json
-scripts/                    db-migrate.ts (platform) · release.ts, release-lib.ts, release-notes.ts, release-migrate.ts (ops) · export-stickers.mjs, export-icons.mjs, cat-source.mjs (ux-brand) · invite.ts (R1) · seed*.ts (R2 catalog: แปลง, seed รันซ้ำได้, ตรวจคลัง · release-migrate เรียก seed ต่อจาก migrate) · เทสต์ของ ops: env-example, eslint-boundaries, security-headers
+scripts/                    db-migrate.ts (platform) · release.ts, release-lib.ts, release-notes.ts, release-migrate.ts (ops) · export-stickers.mjs, export-icons.mjs, cat-source.mjs (ux-brand) · invite.ts (R1) · seed*.ts (R2 catalog: แปลง, seed รันซ้ำได้, ตรวจคลัง · release-migrate เรียก seed ต่อจาก migrate) · เทสต์ของ ops: env-example, eslint-boundaries, security-headers · R6: `scripts/backup/*` (สำรอง/กู้คืน/ซ้อม/ลบซ้ำ · ops) · `scripts/perf/*` (งบ JS + Lighthouse · ops) · `scripts/credits/*` (สร้างรายการไลบรารีของหน้าเครดิต · frontend)
 tests/e2e/                  qa-test (smoke, design, pwa)
 .github/                    ops-release — ci.yml, release.yml, dependabot.yml
 next.config.ts · vercel.json · eslint.config.mjs   ops-release
@@ -179,7 +181,7 @@ unit/integration test วางคู่กับไฟล์ (`*.test.ts`) ใ�
 | `GET /api/me` | 401 = ไม่ล็อกอิน · 200 `{ state: "consent_required" \| "onboarding_required" \| "ready", user, …, isAdmin }` (`isAdmin` R1.5 — แสดงแถวทางเข้าหน้าแอดมินเท่านั้น) · `Cache-Control: no-store` · ไม่ต้อง consent · AuthGate ใช้ตัดสินจอ (ADR 0006) | — | R1 · R1.5 |
 | `POST /api/consent` | บันทึก consent ของ `PRIVACY_NOTICE_VERSION` | ✓ | R1 |
 | `POST /api/onboarding` | profile + place แรก + body_entry แรก ใน transaction เดียว | ✓ | R1 |
-| `DELETE /api/me` | ลบบัญชีและข้อมูลทั้งหมด: ใน transaction เดียว ลบ `verification` ด้วย identifier ตรงตัว `<type>-otp-<email>` (ไม่ใช้ `LIKE`) + `auth_throttle` `otp-email:` (+ `admin-invite:` ตั้งแต่ R1.5 · + `export:` ตั้งแต่ R5 · ADR 0010 ข้อ 5) → ตั้ง `label` ของโค้ดที่บัญชีใช้สมัครเป็น `—` (R1.5) → ลบ `user` (cascade รวม `app_admin`) · ล้าง cookie session (ADR 0002 ข้อ 7) | ✓ | R1 |
+| `DELETE /api/me` | ลบบัญชีและข้อมูลทั้งหมด: ใน transaction เดียว ลบ `verification` ด้วย identifier ตรงตัว `<type>-otp-<email>` (ไม่ใช้ `LIKE`) + `auth_throttle` `otp-email:` (+ `admin-invite:` ตั้งแต่ R1.5 · + `export:` ตั้งแต่ R5 · ADR 0010 ข้อ 5) → ตั้ง `label` ของโค้ดที่บัญชีใช้สมัครเป็น `—` (R1.5) → เขียนแถว `deleted_account` (hash ของ user id · R6 D14) → ลบ `user` (cascade รวม `app_admin`) · ล้าง cookie session (ADR 0002 ข้อ 7) | ✓ | R1 |
 | `GET /api/admin/invites` | แอดมิน: รายการโค้ด `{ invites: [{ id, label, status, usesCount, maxUses, expiresAt, createdAt }] }` ใหม่สุดก่อน ≤ 200 แถว · **ไม่มีโค้ด/hash** · ลำดับตรวจ: `requireAdmin` | ✓ | R1.5 |
 | `POST /api/admin/invites` | แอดมิน: ออกโค้ด body `{ label, days, maxUses }` (D3: 1/3/7/14 วัน · 1–10 ครั้ง · ป้าย 1–40 ตัว) → 201 `{ id, code, label, maxUses, expiresAt }` (โค้ดดิบครั้งเดียว) · ลำดับตรวจ: Origin แบบเข้ม → `requireAdmin` → throttle 20/24 ชม. (`admin-invite:`) → body → zod | ✓ | R1.5 |
 | `POST /api/admin/invites/:id/revoke` | แอดมิน: เพิกถอน → `{ result: "revoked" \| "unchanged" }` (ส่งซ้ำได้) · ไม่พบ 404 · ลำดับตรวจ: Origin แบบเข้ม → `requireAdmin` → id เป็น UUID | ✓ | R1.5 |
@@ -207,6 +209,7 @@ unit/integration test วางคู่กับไฟล์ (`*.test.ts`) ใ�
 | `DATABASE_URL` | db (แอปตอนรัน) | connection string แบบ pooled ของ Neon |
 | `DATABASE_URL_UNPOOLED` | `npm run db:migrate` (ถ้าไม่มีถอยไป `DATABASE_URL`) · `scripts/release-migrate.ts` (ต้องมี ไม่ถอย) | direct (ไม่มี `-pooler`) — migration และ advisory lock ต้องใช้ session จริง |
 | `MIGRATE_ON_DEPLOY` | `scripts/release-migrate.ts` | ตั้ง `1` เฉพาะ Vercel Production เพื่อให้ build รัน migration · ไม่ตั้ง = ข้าม · ทำงานคู่กับ `VERCEL_ENV=production` ที่ Vercel ตั้งให้เอง |
+| `BACKUP_DATABASE_URL` · `RESTORE_DATABASE_URL` · `BACKUP_AGE_RECIPIENT` · `PG_BIN_DIR` | `scripts/backup/*` · secret ของ GitHub Actions (ไม่ใช่ Vercel) | ไม่ใช้ในแอป · ความลับอยู่ที่ GitHub และเครื่องของ boss เท่านั้น (OPERATIONS ข้อ 9) |
 | `BETTER_AUTH_SECRET` | auth | สุ่มยาว ≥ 32 ตัว ต่างกันระหว่าง production กับ preview/dev |
 | `BETTER_AUTH_URL` | auth | URL เต็มของ production (ไม่ตั้ง = redirect_uri_mismatch) · Preview ไม่ตั้ง — Better Auth ใช้ origin ของคำขอ (2026-11-22) |
 | `GOOGLE_CLIENT_ID` · `GOOGLE_CLIENT_SECRET` | auth | boss สร้าง OAuth client |
@@ -270,4 +273,4 @@ unit/integration test วางคู่กับไฟล์ (`*.test.ts`) ใ�
 | 2026-12-06 | ร่าง 11: R4.1 `v0.10.1` — migration `0009` (`body_entry.visceral_fat`) ตาม ADR 0003 ข้อ 3.5 และ ADR 0004 ข้อ 4 (R4.1) · ทำครบบน `r4-1-feedback` รอ PR |
 | 2026-12-07 | ร่าง 12: ลิงก์ ADR 0009/0010 · แผนภาพ `src/lib/stats` ใช้ร่วมสองฝั่ง · ข้อยกเว้นออนไลน์ (ช่วงก่อน `recent_since`) · โครงโฟลเดอร์ (`api/stats/`, `api/me/export/`, `lib/export/`, `data/server/export.ts`) · ขอบเขตโมดูล `lib/export` + `fflate` · ตาราง API: `/api/export` → `GET /api/me/export` (ZIP), `/api/stats/exercise/:id?range=` → `?since=`, เพิ่ม `GET /api/stats/body?since=`, รายละเอียด `/api/stats/summary`, bootstrap `recent_since`, `/api/body-entries` ไม่เพิ่ม `?range=` (เดิมเขียนไว้ว่า R5 จะเพิ่ม), `DELETE /api/me` ล้าง `export:` · dependency `fflate` | R5 contract ที่ boss อนุมัติ 2026-12-07 · ADR 0009/0010 · ไม่มีการตัดสินใจใหม่ในไฟล์นี้ |
 | 2026-12-07 | ร่าง 13: ปิดรอบ R5 (`v0.11.0`) · ที่อยู่ตัวเข้ารหัส CSV = `src/lib/data/server/export-csv.ts` (ไม่มี `lib/export/`) · `Sec-Fetch-Site` ของ `/api/me/export` · fflate `^0.8.3` · R5 ไม่มี migration · ข้อเบี่ยงเบนดู R5_CONTRACT §10 | ตรวจเอกสารปิดรอบ (secretary) ตามโค้ดและ contract |
-
+| 2026-12-08 | ร่าง 14: R6 `v0.12.0` (ปิดรอบในเครื่อง รอ PR) — migration `0010` (`deleted_account` · D14) · ประกาศ `2026-12-08` · `scripts/backup/*` + `backup.yml` (ops) · แบนเนอร์/ปุ่มติดตั้ง/หน้าเครดิต (frontend · UX 24) · `scripts/perf/*` และ `scripts/credits/*` · ไม่มี API ใหม่ฝั่งผู้ใช้ | ตรวจเอกสารปิดรอบ |
