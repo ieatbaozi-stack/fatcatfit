@@ -74,7 +74,7 @@
       "saved": "Rest timer updated."
     },
     "about": "About",
-    "credits": "Exercise data credits",
+    "credits": "Credits and licenses",
     "back": "Back to Me"
   },
   "notFound": {
@@ -359,7 +359,7 @@
       "item2": "All body entries (body weight, body fat %, muscle mass, visceral fat level, and body measurements)",
       "item3": "My exercises, templates, places",
       "item4": "Questionnaire answers and consent — deleting your account also withdraws your consent",
-      "backup": "The database provider may be able to restore data for up to 6 hours, then it disappears on its own, as described in the privacy notice",
+      "backup": "The database provider may be able to restore data for up to 6 hours, and the encrypted backup copies disappear on their own within 30 days, as described in the privacy notice",
       "understand": "I understand this cannot be undone",
       "confirm": "Delete my account",
       "deleting": "Deleting…",
@@ -453,6 +453,7 @@
           "Neon: stores the database, in Singapore (the data in section 3 lives here)",
           "Vercel: hosts the app and receives your requests; the app servers are in Singapore, and the provider may process data in the United States and other countries where it operates",
           "Google: operates in many countries worldwide — if you choose Google sign-in, Google knows you use this app · and the app's Gmail account sends you the code email, so it sees the destination address and the code in that message",
+          "GitHub: stores the database backup files; it receives only encrypted files, which can't be opened without the administrator's key; the provider may process data in the United States",
           "No other recipients"
         ],
         "after": "The destination countries may have personal data protection standards different from Thailand's."
@@ -477,7 +478,8 @@
       "backup": {
         "title": "7. Backups",
         "paragraphs": [
-          "When you delete your account your data leaves the app right away, but the database provider may be able to restore it for up to 6 hours (and up to 7 days if the whole system is deleted), after which it disappears on its own. We don't use data from that period for anything else."
+          "When you delete your account your data leaves the app right away, but the database provider may be able to restore it for up to 6 hours (and up to 7 days if the whole system is deleted), after which it disappears on its own. We don't use data from that period for anything else.",
+          "We also keep an encrypted weekly backup for at most 30 days, after which it disappears on its own; it is used only to restore the system. If the system is restored, accounts you have already deleted are automatically deleted again, and for that we keep only a one-way code of each deleted account (no email, no health data)."
         ]
       },
       "withdraw": {
@@ -798,15 +800,51 @@
     "loadFailed": "Couldn't load places"
   },
   "credits": {
-    "title": "Exercise data credits",
-    "intro": "Exercise names come from an open dataset. We added the Thai names and categories ourselves.",
+    "title": "Credits and licenses",
+    "intro": "This app is built on good things people share for free. Thank you, all of you.",
+    "dataTitle": "Exercise data",
     "fedbBody": "Strength exercise names come from this dataset. We use names only, not images or instructions.",
     "license": "License: {license}",
     "publicDomain": "public domain",
     "cardioTitle": "Cardio and sports",
     "cardioBody": "Written by the Fat Cat Fit team.",
     "thaiTitle": "Thai names",
-    "thaiBody": "Transliterated by our team the way Thai gym-goers say them. Spot an odd one? Tell us in the group chat."
+    "thaiBody": "Transliterated by our team the way Thai gym-goers say them. Spot an odd one? Tell us in the group chat.",
+    "fontsTitle": "Fonts",
+    "notoBody": "All text in the app",
+    "gaeguBody": "Handwriting for short English words",
+    "ofl": "SIL Open Font License 1.1",
+    "catsTitle": "Cat drawings",
+    "catsBody": "Every cat in the app is drawn by the Fat Cat Fit team.",
+    "libsTitle": "Open source libraries",
+    "libsBody": "The code running on your device uses these libraries. Tap a name to read its license.",
+    "noLicenseFile": "This package ships no separate license file · License: {license} · Read the full text at"
+  },
+  "install": {
+    "title": "Add to your Home Screen",
+    "body": "Opens faster, full screen, works offline.",
+    "step1": "Tap <b>Share</b> <share></share>",
+    "step1Hint": "Don't see it? Tap <dots></dots> first",
+    "step1Chrome": "Tap <b>Share</b> <share></share> in the address bar at the top",
+    "step2": "Choose <b>Add to Home Screen</b> <add></add>",
+    "step2Hint": "Not there? Scroll the menu down a bit",
+    "step3": "Tap <b>Add</b> at the top right",
+    "stepsLabel": "Install steps",
+    "close": "Close. Won't show again for 30 days",
+    "closed": "Hidden for 30 days. Find the steps again on Me.",
+    "lineTitle": "Open in Safari first",
+    "lineBody": "You can't install from inside LINE.",
+    "lineStep1": "Tap <dots></dots> at the top right",
+    "lineStep2": "Choose <b>Open in Safari</b>",
+    "lineStep3": "Then follow the install steps there",
+    "copy": "Copy link",
+    "copied": "Copied. Paste it into Safari's address bar.",
+    "copyFailed": "Couldn't copy. Select the address below and paste it into Safari.",
+    "row": "Install app",
+    "rowSub": "Open from your Home Screen, full screen, works offline",
+    "rowIos": "How to install on iPhone",
+    "done": "Installed. Open it from your Home Screen.",
+    "sheetClose": "Close"
   },
   "log": {
     "start": "Start",

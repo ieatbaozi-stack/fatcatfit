@@ -4,6 +4,7 @@ import { expect, test } from "./fixtures";
 import { expectNoHorizontalOverflow, msg, presetTheme, setLocale, waitAppReady } from "./helpers";
 import { applySession, signUp, sql, userIdOf, type TestUser } from "./support/auth";
 import { confirmBox, hidePad, padKey } from "./support/log-pad";
+import { PRIVACY_NOTICE_VERSION } from "../../src/lib/data/shared/privacy";
 
 // R4.1 (R4_1_FEEDBACK_CONTRACT.md ข้อ 7.3–7.7 · UX 22) — qa-test
 // 7.3 sync ข้ามรุ่น: op แบบ v0.10.0 (ไม่มีคีย์ visceral_fat) คงค่าเดิม · แก้บันทึกเก่าที่มี Neck แล้ว Neck ยังอยู่
@@ -622,7 +623,7 @@ test.describe("R4.1 D9 ขอความยินยอมใหม่", () => 
       await sql("update consent_record set notice_version='2026-12-02' where user_id=$1", [id]);
       const me = (await (await u.api.get("/api/me")).json()) as { state: string; noticeVersion: string };
       expect(me.state).toBe("consent_required");
-      expect(me.noticeVersion).toBe("2026-12-06");
+      expect(me.noticeVersion).toBe(PRIVACY_NOTICE_VERSION);
       await page.goto("/");
       await expect(page).toHaveURL(/\/consent$/, { timeout: 15_000 });
       await expect(page.getByText(l === "th" ? /ไขมันช่องท้อง/ : /visceral fat/).first()).toBeVisible();
@@ -630,7 +631,7 @@ test.describe("R4.1 D9 ขอความยินยอมใหม่", () => 
       await page.getByText(msg(l, "consent.checkbox")).click();
       await page.getByRole("button", { name: msg(l, "consent.agree") }).click();
       await expect(page).not.toHaveURL(/\/consent/, { timeout: 15_000 });
-      await expect.poll(async () => (await sql<{ v: string }>("select notice_version v from consent_record where user_id=$1 order by accepted_at desc limit 1", [id]))[0].v).toBe("2026-12-06");
+      await expect.poll(async () => (await sql<{ v: string }>("select notice_version v from consent_record where user_id=$1 order by accepted_at desc limit 1", [id]))[0].v).toBe(PRIVACY_NOTICE_VERSION);
     });
   }
 });

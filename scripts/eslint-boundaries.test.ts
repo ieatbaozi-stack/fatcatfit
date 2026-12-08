@@ -1,6 +1,6 @@
 import path from "node:path";
 import { ESLint } from "eslint";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 // พิสูจน์ว่ากฎขอบเขตโมดูล (ARCHITECTURE ข้อ 3) ใน eslint.config.mjs ทำให้ lint ล้มจริง
 // และ import ที่อนุญาตไม่ถูกบล็อก
@@ -63,6 +63,15 @@ const allowed: Array<[string, string, string]> = [
 ];
 
 describe("ขอบเขตโมดูลด้วย ESLint", () => {
+  // R6 D10: ครั้งแรกที่ ESLint ทำงาน มันโหลด eslint.config.mjs + ปลั๊กอินของ eslint-config-next + parser TypeScript
+  // (~2.6 วิ ตอนเครื่องว่าง) ซึ่งเดิมไปตกอยู่ในเทสต์แรก ("บล็อก: component import @/db/client")
+  // พอชุด unit เต็มรันพร้อม e2e ส่วนนี้ช้าจนเกิน testTimeout 30 วิ → ย้ายการเปิดครั้งแรกมาไว้ใน beforeAll
+  // ที่ให้เวลาพอสำหรับ cold start แล้วทุกเทสต์ใช้ instance เดียวกันซ้ำ · สิ่งที่ตรวจในแต่ละเทสต์เท่าเดิม
+  beforeAll(async () => {
+    await eslint.calculateConfigForFile(path.join(root, "src/components/x.tsx"));
+    await eslint.lintText("export const warm = 1;\n", { filePath: path.join(root, "src/components/x.tsx") });
+  }, 180_000);
+
   it.each(forbidden)("บล็อก: %s", async (_name, file, code) => {
     const messages = await restrictedMessages(file, code);
     expect(messages.length).toBeGreaterThan(0);

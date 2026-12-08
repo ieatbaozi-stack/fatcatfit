@@ -121,9 +121,10 @@ test.describe("smoke", () => {
         const els = Array.from(
           document.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex='-1'])"),
         );
-        return els.map((el, i) => {
+        // นับเฉพาะที่แสดงจริง (R6: แบนเนอร์ติดตั้ง iPhone render ทุกเครื่องแต่ซ่อนด้วย display:none ซึ่ง Tab ไปไม่ถึงตามที่ควร)
+        return els.flatMap((el, i) => {
           el.dataset.qaId = String(i);
-          return i;
+          return el.getClientRects().length > 0 ? [i] : [];
         });
       });
       const reached = new Map<string, string>();

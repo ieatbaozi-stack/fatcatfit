@@ -608,7 +608,8 @@ test.describe("ออฟไลน์ก่อนล็อกอิน (เกณ
     for (const [path, key] of [["/", "home"], ["/history", "history"], ["/progress", "progress"], ["/me", "me"]] as const) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(msg("th", `nav.${key}`));
-      await expect(page.getByText(msg("th", "offline.bar"))).toBeVisible();
+      // exact: หน้าหลักมีแบนเนอร์ติดตั้ง (R6 · ซ่อนด้วย CSS) ที่มีคำ "เน็ตหลุด" ในประโยค
+      await expect(page.getByText(msg("th", "offline.bar"), { exact: true })).toBeVisible();
     }
     await u.api.dispose();
   });

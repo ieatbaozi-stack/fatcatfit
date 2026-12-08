@@ -402,8 +402,40 @@ test.describe("CR6.3 Q5 หน้ารอโหลด fade (เกณฑ์ 5)"
         const st = document.querySelector("[data-loading-screen]")?.getAttribute("data-loading-screen") ?? null;
         if (m.__ldMo.at(-1)?.st !== st) m.__ldMo.push({ t: performance.now(), st });
       }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-loading-screen"] });
+      // เวลาเริ่ม fade จริงของเบราว์เซอร์ (R6 D10): เก็บ CSSTransition ของ opacity ตอนถูกสร้าง แล้วจด startTime
+      // (เวลาบน document timeline = ฐานเดียวกับ performance.now) — ไม่ขึ้นกับว่า rAF ของตัววัดจะมาถี่แค่ไหน
+      // ต้องจดทันทีที่ transition พร้อม: พอ element ถูกถอดจาก DOM เบราว์เซอร์ cancel transition แล้ว startTime กลายเป็น null
+      type Tr = { fade: string | null; anim: Animation; start: number | null; duration: number };
+      const a = window as unknown as { __ldTr: Tr[] };
+      a.__ldTr = [];
+      const note = (x: Tr) => {
+        if (x.start === null && x.anim.startTime !== null) x.start = Number(x.anim.startTime);
+      };
+      const capture = (el: Element | null) => {
+        if (!el?.hasAttribute("data-loading-screen")) return;
+        for (const anim of el.getAnimations()) {
+          if ((anim as CSSTransition).transitionProperty !== "opacity" || a.__ldTr.some((x) => x.anim === anim)) continue;
+          const x: Tr = { fade: el.getAttribute("data-fade"), anim, start: null, duration: Number(anim.effect?.getComputedTiming().duration ?? 0) };
+          a.__ldTr.push(x);
+          note(x);
+          anim.ready.then(() => note(x), () => {});
+        }
+      };
+      document.addEventListener("transitionrun", (e) => capture(e.target as Element), true);
+      // สำรอง: ตรวจทุกเฟรมด้วย เผื่อ event มาช้า
+      const poll = () => {
+        capture(document.querySelector("[data-loading-screen]"));
+        a.__ldTr.forEach(note);
+        requestAnimationFrame(poll);
+      };
+      requestAnimationFrame(poll);
     });
   }
+  /** fade ที่เบราว์เซอร์เล่นจริง: ทิศ (in/out) · เวลาเริ่ม · ความยาวที่ตั้งไว้ */
+  const transitions = (page: Page) =>
+    page.evaluate(() =>
+      (window as unknown as { __ldTr: { fade: string | null; start: number | null; duration: number }[] }).__ldTr.map(({ fade, start, duration }) => ({ fade, start, duration })),
+    );
   const moFrames = (page: Page) => page.evaluate(() => (window as unknown as { __ldMo: { t: number; st: string | null }[] }).__ldMo);
   const frames = (page: Page) => page.evaluate(() => (window as unknown as { __ld: { t: number; st: string | null; op: number; fade: string | null; hit: boolean }[] }).__ld);
 
@@ -423,24 +455,40 @@ test.describe("CR6.3 Q5 หน้ารอโหลด fade (เกณฑ์ 5)"
     release(); // ข้อมูลพร้อมทันทีที่แมวขึ้น → ต้องค้าง ≥ 600 ms
     await expect(page.locator("[data-loading-screen]")).toHaveCount(0, { timeout: 10_000 });
     const f = await frames(page);
+    const mo = await moFrames(page);
+    const tr = await transitions(page);
     const shown = f.filter((x) => x.st === "loading");
     test.info().annotations.push({ type: "frames", description: JSON.stringify(f.filter((x) => x.st !== null).map((x) => [Math.round(x.t), x.st, Number(x.op.toFixed(2)), x.fade])) });
-    const firstVis = shown.find((x) => x.op > 0)!;
+    test.info().annotations.push({ type: "transitions", description: JSON.stringify(tr) });
+    // จุดเริ่มของ fade เข้า/ออก อ่านจาก CSS transition ที่เบราว์เซอร์เล่นจริง (R6 D10)
+    // เดิมใช้ "เฟรม rAF แรกที่เห็น opacity > 0" ซึ่งมาช้ากว่าการเริ่มจริงอย่างน้อย 1 เฟรมเสมอ
+    // (getComputedStyle ในเฟรมที่ transition เริ่มยังได้ 0) และบน CI ที่เครื่องหนักเฟรมห่างกัน 40–70 ms
+    // → ระยะที่วัดได้หดเหลือ 552–579 ms ทั้งที่แอปถือหน้ารอไว้ 620 ms (CI run 47655521221)
+    const fadeIn = tr.find((x) => x.fade === "in");
+    const fadeOut = tr.find((x) => x.fade === "out");
+    expect(fadeIn?.start, "มี fade เข้าที่เล่นจริง").toEqual(expect.any(Number));
+    expect(fadeOut?.start, "มีช่วงค่อยๆ หาย").toEqual(expect.any(Number));
+    const inStart = fadeIn!.start!;
+    const outStart = fadeOut!.start!;
     const full = shown.find((x) => x.op >= 0.999)!;
-    const lastAny = [...f].reverse().find((x) => x.st !== null)!;
+    expect(full, "ขึ้นจนทึบเต็ม").toBeTruthy();
+    // หายจาก DOM จริงเมื่อไร (MutationObserver ไม่ขึ้นกับ rAF)
+    const removedAt = mo.find((x) => x.st === null && x.t > outStart)?.t;
+    expect(removedAt, "หน้ารอถูกถอดออกหลัง fade ออก").toEqual(expect.any(Number));
     // fade เข้า: มีเฟรมกลางทาง (0 < opacity < 1) และใช้เวลา ~180 ms (หยาบ ±120)
     expect(shown.some((x) => x.op > 0.05 && x.op < 0.95), "มีเฟรมกลางทางตอนเข้า").toBe(true);
-    expect(full.t - firstVis.t).toBeGreaterThan(60);
-    expect(full.t - firstVis.t).toBeLessThan(400);
-    // อยู่ ≥ 600 ms นับจากเห็น
-    const fadeOutStart = shown.find((x) => x.fade === "out" && x.t > full.t);
-    expect(fadeOutStart, "มีช่วงค่อยๆ หาย").toBeTruthy();
-    expect(fadeOutStart!.t - firstVis.t, "แสดงอย่างน้อย 600 ms").toBeGreaterThanOrEqual(590);
+    expect(fadeIn!.duration, "fade เข้า 180 ms").toBe(180);
+    expect(full.t - inStart).toBeGreaterThan(60);
+    expect(full.t - inStart).toBeLessThan(400);
+    // อยู่ ≥ 600 ms นับจากเริ่มเห็น (fade เข้าเริ่ม) ถึงเริ่มค่อยๆ หาย
+    expect(full.t).toBeLessThan(outStart);
+    expect(outStart - inStart, "แสดงอย่างน้อย 600 ms").toBeGreaterThanOrEqual(590);
     // fade ออก ~220 ms · ระหว่างนั้นยังรับการแตะ (บัง) · ไม่มีเฟรมที่ไม่มีอะไรบังแต่ยังอยู่ใน DOM
-    const out = f.filter((x) => x.st !== null && x.t >= fadeOutStart!.t);
+    const out = f.filter((x) => x.st !== null && x.t >= outStart);
     expect(out.some((x) => x.op > 0.05 && x.op < 0.95), "มีเฟรมกลางทางตอนออก").toBe(true);
-    expect(lastAny.t - fadeOutStart!.t).toBeGreaterThan(120);
-    expect(lastAny.t - fadeOutStart!.t).toBeLessThan(500);
+    expect(fadeOut!.duration, "fade ออก 220 ms").toBe(220);
+    expect(removedAt! - outStart).toBeGreaterThan(120);
+    expect(removedAt! - outStart).toBeLessThan(500);
     expect(out.every((x) => x.hit), "ระหว่างหายยังบล็อกการแตะ").toBe(true);
     await waitAppReady(page);
     await expect(page.getByRole("button", { name: msg(l, "log.start"), exact: true })).toBeEnabled();
@@ -742,6 +790,22 @@ test.describe("CR6.3 QA รอบ 1 B2: ออกจากระบบ/ลบบ
     return { u, id };
   }
 
+  /**
+   * แตะทันทีหลังเปิดหน้า (ใต้ CPU ×6) จนกว่าแผ่นจะขึ้น (R6 QA): ถ้าแตะก่อน React hydrate เสร็จ การแตะหายไปเฉยๆ
+   * (ยังอยู่ /me ไม่มีแผ่น · ไม่มีอะไรถูกออก/ลบ) → แตะซ้ำ · ไม่แตะซ้ำเมื่อแผ่นขึ้นแล้ว
+   * ทุกครั้งที่ลองยังต้องอยู่ /me (ถ้าแตะแล้วออกจากระบบ/ลบไปเลยโดยไม่เตือน = ล้ม)
+   */
+  async function tapUntilDialog(page: Page, button: ReturnType<Page["getByRole"]>) {
+    const dialog = page.getByRole("dialog");
+    await expect(async () => {
+      expect(page.url(), "แตะแล้วยังอยู่ /me (ไม่ออก/ลบโดยไม่เตือน)").toMatch(/\/me$/);
+      if ((await dialog.count()) === 0) await button.click({ timeout: 5_000 });
+      await expect(dialog).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 30_000, intervals: [250] });
+    await expect(page).toHaveURL(/\/me$/);
+    return dialog;
+  }
+
   /** หัวแผ่นเตือน "1 รายการยังไม่ส่ง" (ICU plural · th ไม่มี plural) */
   const icuOne = (raw: string) => raw.replace(/\{count, plural, one \{([^}]*)\} other \{[^}]*\}\}/, (_m, one: string) => one.replace("#", "1")).replace("{count}", "1");
   const queueTitle = (l: L) => icuOne(msg(l, "account.signOutQueue.title"));
@@ -753,9 +817,8 @@ test.describe("CR6.3 QA รอบ 1 B2: ออกจากระบบ/ลบบ
     for (let i = 0; i < 4; i++) {
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
       await page.goto("/me", { waitUntil: "commit" });
-      await page.getByRole("button", { name: msg(l, "account.signOut"), exact: true }).click();
-      const sheet = page.getByRole("dialog");
-      await expect(sheet, `รอบ ${i + 1}`).toBeVisible({ timeout: 20_000 });
+      const sheet = await tapUntilDialog(page, page.getByRole("button", { name: msg(l, "account.signOut"), exact: true }));
+      await expect(sheet, `รอบ ${i + 1}`).toBeVisible();
       await expect(sheet.getByRole("heading"), `รอบ ${i + 1}: แผ่นเตือน ไม่ใช่แผ่นยืนยันธรรมดา`).toHaveText(queueTitle(l));
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
       await sheet.getByRole("button", { name: msg(l, "account.signOutQueue.cancel"), exact: true }).click();
@@ -773,8 +836,7 @@ test.describe("CR6.3 QA รอบ 1 B2: ออกจากระบบ/ลบบ
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
     await page.goto("/me", { waitUntil: "commit" });
-    await page.getByRole("button", { name: new RegExp(esc(msg(l, "account.delete"))) }).click();
-    const dlg = page.getByRole("dialog");
+    const dlg = await tapUntilDialog(page, page.getByRole("button", { name: new RegExp(esc(msg(l, "account.delete"))) }));
     await dlg.getByText(msg(l, "account.deleteScreen.understand")).click();
     const confirm = dlg.getByRole("button", { name: msg(l, "account.deleteScreen.confirm") });
     const raw = msg(l, "account.deleteScreen.pending");

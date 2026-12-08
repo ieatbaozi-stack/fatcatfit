@@ -197,7 +197,8 @@ test.describe("การเคลื่อนไหว", () => {
       seen.add(
         // ชั้นที่เห็น: 0 = ภาพนิ่ง · 1..5 = เฟรมในแผ่น sprite ที่ visible และอยู่ในกรอบ clip ของชั้นขยับ (Cat.tsx)
         await page.evaluate(() => {
-          const svg = document.querySelector("main svg[data-pose]")!;
+          // แมวตัวแรกที่แสดงจริง (R6: หน้าหลักมีแมวในแบนเนอร์ติดตั้งที่ซ่อนด้วย CSS บนเครื่องที่ไม่ใช่ iPhone)
+          const svg = [...document.querySelectorAll("main svg[data-pose]")].find((s) => s.getClientRects().length > 0)!;
           const shown = (el: Element) => getComputedStyle(el).visibility === "visible";
           const out: number[] = [];
           const still = svg.querySelector(":scope > g:not(.fcf-cat-motion)");

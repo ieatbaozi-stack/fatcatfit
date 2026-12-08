@@ -53,9 +53,13 @@ const TOO_MANY = "Too many requests. Please try again later.";
 /** เส้นทางที่สร้าง session ใหม่ได้ — ใช้ล้าง cookie โค้ดเชิญหลังสมัครสำเร็จ */
 const SIGN_IN_PATHS = ["/sign-in/email-otp", "/sign-in/social"];
 
-/** logger ของ Better Auth: log เฉพาะข้อความ (ไม่ log object ของ error ซึ่งอาจมีอีเมลจากฐานข้อมูล/ตัวส่งเมล) และตัดสิ่งที่หน้าตาเป็นอีเมลออก */
+/** ข้อความที่หน้าตาเป็นข้อผิดพลาดของฐานข้อมูล (มี SQL/params อาจมีอีเมล token IP) — ห้ามออก log */
+const DB_ERROR_LIKE = /\b(params|failed query|select|insert|update|delete)\b|\bfrom\s+"|column|relation|table|does not exist/i;
+
+/** logger ของ Better Auth: log เฉพาะข้อความ (ไม่ log object ของ error) · ตัดอีเมล · ข้อความที่เหมือนข้อผิดพลาดฐานข้อมูลถูกแทนด้วยข้อความกลาง */
 export function safeLog(level: "debug" | "info" | "warn" | "error", message: string): void {
-  const text = String(message).replace(/[^\s@"'<>,;]+@[^\s@"'<>,;]+/g, "[redacted]");
+  const raw = String(message);
+  const text = DB_ERROR_LIKE.test(raw) ? "database error (details omitted)" : raw.replace(/[^\s@"'<>,;]+@[^\s@"'<>,;]+/g, "[redacted]");
   const out = level === "error" ? console.error : level === "warn" ? console.warn : console.info;
   out(`[auth] ${text}`);
 }
@@ -85,6 +89,8 @@ export function createAuth(db: AppDb, deps: AuthDeps) {
     database: drizzleAdapter(db as never, { provider: "pg", schema }),
     // id สร้างในโค้ดเสมอ (ADR 0001) — ห้ามใช้ generateId: "uuid"
     logger: { level: "warn", log: safeLog },
+    // error ที่ไม่ใช่ APIError (เช่น ฐานข้อมูลล้ม) ต้องโยนออกไปให้ route ตอบ 500 กลางๆ — ค่าเริ่มของไลบรารีจะ console.error ทั้ง object (มี params) · APIError ปกติยังตอบเป็นคำตอบตามเดิม
+    onAPIError: { throw: true },
     advanced: {
       ...(deps.enforceOrigin ? { disableOriginCheck: false } : {}),
       database: { generateId: () => crypto.randomUUID() },

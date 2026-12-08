@@ -43,8 +43,9 @@ describe("migration 0009_r4_1_visceral_fat (R4.1)", () => {
     try {
       const files = readFileSync(path.join(DRIZZLE_DIR, "meta", "_journal.json"), "utf8");
       const tags = (JSON.parse(files) as { entries: { tag: string }[] }).entries.map((e) => `${e.tag}.sql`);
-      expect(tags.at(-1)).toBe(M9);
-      for (const f of tags.slice(0, -1)) for (const s of stmts(f)) await client.exec(s);
+      const at9 = tags.indexOf(M9);
+      expect(at9).toBeGreaterThan(0);
+      for (const f of tags.slice(0, at9)) for (const s of stmts(f)) await client.exec(s);
       const uid = crypto.randomUUID();
       await client.query(`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES ($1, 'T', 'm9b@example.com', true, $2, $2)`, [uid, NOW]);
       const eid = crypto.randomUUID();

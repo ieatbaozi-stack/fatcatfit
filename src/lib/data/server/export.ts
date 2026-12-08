@@ -61,6 +61,7 @@ export const EXPORT_NO_USER_TABLES: Readonly<Record<string, string>> = {
   auth_throttle: "ตัวนับ rate limit (key เป็น hash)",
   rate_limit: "ตัวนับ rate limit ของ Better Auth (key เป็น hash)",
   invite_code: "โค้ดเชิญของแอดมิน (เก็บเฉพาะ hash · ป้ายตั้งโดยแอดมิน)",
+  deleted_account: "รายการบัญชีที่ลบแล้ว (SHA-256 ทางเดียวของรหัสบัญชีที่ไม่มีอยู่แล้ว + เวลาลบ) — ไม่ใช่ข้อมูลของผู้ใช้ที่ยังอยู่ (R6 D14)",
 };
 
 const NOT_EXPORTED_ID = "ภายใน — ไม่มีความหมายต่อผู้ใช้";

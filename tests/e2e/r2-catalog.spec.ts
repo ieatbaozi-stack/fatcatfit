@@ -542,7 +542,9 @@ test.describe("R2 UI · จอ 360 px", () => {
     await page.goto("/me");
     await page.getByRole("link", { name: msg(l, "me.credits") }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(msg(l, "credits.title"));
-    await expect(page.getByRole("heading", { level: 2, name: "free-exercise-db" })).toBeVisible();
+    // R6 D7 (UX 24.3): free-exercise-db เป็น h3 ใต้หมวด "ข้อมูลท่า" (h2)
+    await expect(page.getByRole("heading", { level: 2, name: msg(l, "credits.dataTitle") })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 3, name: "free-exercise-db" })).toBeVisible();
     await expect(page.getByText(msg(l, "credits.license").replace("{license}", "Unlicense"))).toBeVisible();
     await expect(page.getByRole("link", { name: "https://github.com/yuhonas/free-exercise-db" })).toHaveAttribute("rel", /noopener/);
     await u.api.dispose();
