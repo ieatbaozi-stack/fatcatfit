@@ -98,9 +98,12 @@ describe("InstallRow", () => {
       userChoice: Promise.resolve({ outcome: "dismissed" as const }),
     });
     act(() => void window.dispatchEvent(ev));
+    const btn = screen.getByRole("button", { name: /ติดตั้งแอป/ });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /ติดตั้งแอป/ }));
+      btn.click();
+      btn.click();
     });
+    expect(ev.prompt).toHaveBeenCalledOnce();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("status")).toBeNull();
     act(() => void window.dispatchEvent(Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt: vi.fn(), userChoice: new Promise(() => undefined) })));

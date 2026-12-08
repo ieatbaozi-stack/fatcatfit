@@ -390,7 +390,14 @@ test.describe("R6 D6 แถวติดตั้งในหน้า ฉัน"
     await page.goto("/me");
     await waitAppReady(page);
     await fire(page, "dismissed");
-    await row(page).dblclick();
+    await expect(row(page)).toBeVisible();
+    // Trigger two rapid clicks directly on the button node instead of coordinate-based dblclick(),
+    // because the first click unmounts this bottom row and shifts the /me/credits link into the click point.
+    await row(page).evaluate((el: HTMLElement) => {
+      el.click();
+      el.click();
+    });
+    await expect(page).toHaveURL(/\/me$/);
     expect(await page.evaluate(() => (window as unknown as { __prompted: number }).__prompted)).toBe(1);
     await expect(row(page)).toHaveCount(0);
     await expect(page.getByText(msg("th", "install.done"))).toHaveCount(0);
