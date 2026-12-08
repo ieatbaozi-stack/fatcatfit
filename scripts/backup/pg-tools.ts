@@ -105,7 +105,7 @@ export function sameDatabase(a: string, b: string): boolean {
     const y = new URL(b);
     // Neon: โฮสต์ pooled ต่างจาก unpooled แค่ "-pooler" ท้ายชื่อ endpoint — ถือเป็นฐานเดียวกัน
     const host = (h: string) => h.toLowerCase().replace(/-pooler(?=\.)/, "");
-    return host(x.hostname) === host(y.hostname) && x.port === y.port && x.pathname === y.pathname;
+    return host(x.hostname) === host(y.hostname) && (x.port || "5432") === (y.port || "5432") && x.pathname === y.pathname;
   } catch {
     return a === b;
   }

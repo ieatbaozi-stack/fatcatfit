@@ -157,5 +157,5 @@ export default defineConfig([
   ...nextVitals,
   ...nextTs,
   ...boundaries,
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "node_modules/**", ".claude/**", "docs/**", "assets/**", "playwright-report/**", "test-results/**"]),
+  globalIgnores([".next/**", ".next-perf/**", ".lighthouseci/**", "out/**", "build/**", "next-env.d.ts", "node_modules/**", ".claude/**", "docs/**", "assets/**", "playwright-report/**", "test-results/**"]),
 ]);

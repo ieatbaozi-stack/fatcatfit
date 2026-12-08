@@ -107,6 +107,9 @@ describe("sameDatabase (กันกู้ทับฐานจริง)", () =
     expect(sameDatabase(b, a)).toBe(true);
     expect(sameDatabase(a, a)).toBe(true);
   });
+  it("ไม่ระบุ port กับระบุ :5432 คือฐานเดียวกัน", () => {
+    expect(sameDatabase(a, "postgresql://u:p@ep-cool-name-123456.region.aws.example.tech:5432/db")).toBe(true);
+  });
   it("คนละ endpoint หรือคนละชื่อฐานไม่ใช่ฐานเดียวกัน", () => {
     expect(sameDatabase(a, "postgresql://u:p@ep-other-name-654321.region.aws.example.tech/db")).toBe(false);
     expect(sameDatabase(a, "postgresql://u:p@ep-cool-name-123456.region.aws.example.tech/other")).toBe(false);
