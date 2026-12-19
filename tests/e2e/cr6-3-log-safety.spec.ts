@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import type { CDPSession, Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { msg, MESSAGES, presetTheme, setLocale, TOKENS, waitAppReady, waitForAuthReady, waitForCachedPages, waitForServiceWorker } from "./helpers";
@@ -402,6 +404,23 @@ test.describe("CR6.3 Q5 หน้ารอโหลด fade (เกณฑ์ 5)"
         const st = document.querySelector("[data-loading-screen]")?.getAttribute("data-loading-screen") ?? null;
         if (m.__ldMo.at(-1)?.st !== st) m.__ldMo.push({ t: performance.now(), st });
       }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-loading-screen"] });
+      // เวลาที่หน้ารอถูกใส่ลง DOM จริง: MutationObserver เรียกหลังงานของ React จบ จึงจดช้าได้ถึง ~17 ms ตอนเครื่องหนัก
+      // → ระยะรอ 200 ms ที่วัดได้คลาดเคลื่อน จึงจดตอนใส่โดยตรง
+      const ins = window as unknown as { __ldIn: { t: number; st: string }[] };
+      ins.__ldIn = [];
+      const stamp = (n: unknown) => {
+        const st = n instanceof Element ? n.getAttribute("data-loading-screen") : null;
+        if (st) ins.__ldIn.push({ t: performance.now(), st });
+      };
+      const { appendChild, insertBefore } = Node.prototype;
+      Node.prototype.appendChild = function <T extends Node>(this: Node, n: T): T {
+        stamp(n);
+        return appendChild.call(this, n) as T;
+      };
+      Node.prototype.insertBefore = function <T extends Node>(this: Node, n: T, ref: Node | null): T {
+        stamp(n);
+        return insertBefore.call(this, n, ref) as T;
+      };
       // เวลาเริ่ม fade จริงของเบราว์เซอร์ (R6 D10): เก็บ CSSTransition ของ opacity ตอนถูกสร้าง แล้วจด startTime
       // (เวลาบน document timeline = ฐานเดียวกับ performance.now) — ไม่ขึ้นกับว่า rAF ของตัววัดจะมาถี่แค่ไหน
       // ต้องจดทันทีที่ transition พร้อม: พอ element ถูกถอดจาก DOM เบราว์เซอร์ cancel transition แล้ว startTime กลายเป็น null
@@ -437,6 +456,7 @@ test.describe("CR6.3 Q5 หน้ารอโหลด fade (เกณฑ์ 5)"
       (window as unknown as { __ldTr: { fade: string | null; start: number | null; duration: number }[] }).__ldTr.map(({ fade, start, duration }) => ({ fade, start, duration })),
     );
   const moFrames = (page: Page) => page.evaluate(() => (window as unknown as { __ldMo: { t: number; st: string | null }[] }).__ldMo);
+  const inserts = (page: Page) => page.evaluate(() => (window as unknown as { __ldIn: { t: number; st: string }[] }).__ldIn);
   const frames = (page: Page) => page.evaluate(() => (window as unknown as { __ld: { t: number; st: string | null; op: number; fade: string | null; hit: boolean }[] }).__ld);
 
   test("ค่อยๆ ปรากฏ ~180 ms · แสดงแล้วอยู่ ≥ 600 ms · ค่อยๆ หาย ~220 ms และระหว่างหายยังบล็อกการแตะ · จบแล้วใช้งานได้", async ({ page, baseURL }) => {
@@ -510,8 +530,13 @@ test.describe("CR6.3 Q5 หน้ารอโหลด fade (เกณฑ์ 5)"
     // กติกา: ภายใน 200 ms แรกของการรอ (นับจากชั้นกั้นการแตะโปร่งใสโผล่) ต้องไม่เห็นแมวเลย
     // ถ้ารอไม่เกิน 200 ms = ไม่มีเฟรมแมวเลย (เครื่องเทสต์ที่ทำงานหนักอาจรอนานกว่า 200 ms จริง ซึ่งเห็นแมวได้ตามกติกา)
     const mo = await moFrames(page);
-    const t0 = mo.find((x) => x.st === "pending")?.t;
-    const tCat = mo.find((x) => x.st === "loading")?.t;
+    const added = await inserts(page);
+    const t0 = added.find((x) => x.st === "pending")?.t;
+    const tCat = added.find((x) => x.st === "loading")?.t;
+    expect([t0 !== undefined, tCat !== undefined], "ตัวจดตอนใส่ลง DOM เห็นหน้ารอครบเท่า MutationObserver").toEqual([
+      mo.some((x) => x.st === "pending"),
+      mo.some((x) => x.st === "loading"),
+    ]);
     const tEnd = mo.find((x) => x.st === null && t0 !== undefined && x.t > t0)?.t;
     if (t0 !== undefined) {
       if (tCat !== undefined) expect(tCat - t0, "แมวขึ้นหลังรอ ≥ 200 ms เท่านั้น").toBeGreaterThanOrEqual(195);
@@ -926,6 +951,72 @@ test.describe("CR6.3 QA รอบ 1: หน้าหลักโหลดคร�
       await expect(page.getByRole("button", { name: msg(l, "log.start"), exact: true })).toBeEnabled();
       await page.waitForTimeout(800);
       expect(await page.evaluate(() => (window as unknown as { __ls: string[] }).__ls), "layout-shift").toEqual([]);
+    });
+  }
+
+  // HTML มาไม่ครบในครั้งเดียว (เน็ตช้า/เครื่องหนัก): เบราว์เซอร์วาดตอนแถบแท็บมีแค่แท็กเปิด → แถบต้องสูงเต็มตั้งแต่แรก
+  // ตัวกลางในเทสต์หยุดส่ง HTML ของ "/" กลางแถบแท็บจนเบราว์เซอร์วาดแถบแล้ว จึงส่งส่วนที่เหลือ
+  for (const tag of ["<nav", "<ul"] as const) {
+    test(`HTML หยุดหลัง ${tag}> ของแถบแท็บ: แถบสูงเท่าตอนเสร็จ ไม่มี layout-shift`, async ({ page, baseURL }) => {
+      const { u } = await asUser(page, baseURL!, "en");
+      await ensurePlace(u);
+      const app = new URL(baseURL!);
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      const proxy = http.createServer((req, res) => {
+        const up = http.request({ host: app.hostname, port: app.port, path: req.url, method: req.method, headers: { ...req.headers, host: app.host, "accept-encoding": "identity" } }, (r) => {
+          if (req.url !== "/" || !String(r.headers["content-type"]).includes("text/html")) {
+            res.writeHead(r.statusCode!, r.headers);
+            r.pipe(res);
+            return;
+          }
+          const chunks: Buffer[] = [];
+          r.on("data", (d: Buffer) => chunks.push(d));
+          r.on("end", async () => {
+            const html = Buffer.concat(chunks).toString("utf8");
+            const cut = html.indexOf(">", html.indexOf(tag, html.indexOf("<nav"))) + 1;
+            const headers = { ...r.headers };
+            delete headers["content-length"];
+            delete headers["transfer-encoding"];
+            res.writeHead(r.statusCode!, headers);
+            res.write(html.slice(0, cut));
+            await gate;
+            res.end(html.slice(cut));
+          });
+        });
+        up.on("error", () => res.destroy());
+        req.pipe(up);
+      });
+      await new Promise<void>((r) => proxy.listen(0, "127.0.0.1", r));
+      try {
+        await page.addInitScript(() => {
+          const w = window as unknown as { __ls: number[] };
+          w.__ls = [];
+          new PerformanceObserver((list) => {
+            for (const e of list.getEntries() as unknown as { value: number }[]) w.__ls.push(e.value);
+          }).observe({ type: "layout-shift", buffered: true });
+        });
+        await page.goto(`http://${app.hostname}:${(proxy.address() as AddressInfo).port}/`, { waitUntil: "commit" });
+        const tabs = page.locator("nav.fixed");
+        await expect(tabs).toBeAttached();
+        expect(await tabs.locator("a").count(), "รายการแท็บยังมาไม่ถึง").toBe(0);
+        await page.waitForFunction(() => performance.getEntriesByName("first-contentful-paint").length > 0);
+        const height = () => tabs.evaluate((el) => el.getBoundingClientRect().height);
+        const partial = await height();
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        release();
+        await expect(tabs.locator("a")).toHaveCount(4);
+        await waitAppReady(page);
+        await page.waitForTimeout(300);
+        expect(partial, "ความสูงที่จองไว้ = ความสูงจริง").toBe(await height());
+        expect(await page.evaluate(() => (window as unknown as { __ls: number[] }).__ls), "layout-shift").toEqual([]);
+        // จองไม่เกินเนื้อหาจริง (เส้นบน 1px + เนื้อหา) = ไม่มีช่องว่างใต้แท็บ
+        expect(await height(), "ไม่มีช่องว่างใต้แท็บ").toBe(await tabs.evaluate((el) => el.firstElementChild!.getBoundingClientRect().height + 1));
+      } finally {
+        release();
+        proxy.closeAllConnections();
+        proxy.close();
+      }
     });
   }
 });

@@ -42,7 +42,7 @@ export function BottomTabs() {
   if (hidden) return null;
 
   return (
-    <nav aria-label={t("label")} className="pb-safe fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper">
+    <nav aria-label={t("label")} className="min-h-tabs pb-safe fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper">
       <div className="mx-auto max-w-120 px-2 pt-2 pb-2.5">
         <ul className="m-0 grid list-none grid-cols-4 gap-1 p-0">
           {TABS.map(({ href, key, icon }) => {

@@ -93,6 +93,7 @@ export function LoadingScreen({
   const [entered, setEntered] = useState(false);
   const [prevVisible, setPrevVisible] = useState(false);
   const [prevError, setPrevError] = useState(false);
+  const mounted = useSyncExternalStore(subscribe, () => true, () => false);
   /** กดลองใหม่แล้ว: รอบถัดไปแสดงแมววิ่งทันที ไม่หน่วง 200 ms ซ้ำ */
   const skipDelay = useRef(false);
 
@@ -106,8 +107,9 @@ export function LoadingScreen({
     }
   }
 
+  // นับ 200 ms เมื่อชั้นกั้นการแตะอยู่บนจอแล้ว (mounted) · รอบ hydrate ยังไม่มีชั้นกั้น ถ้านับเลยแมวจะขึ้นก่อนครบ 200 ms ของชั้นกั้น
   useEffect(() => {
-    if (!active) return;
+    if (!active || !mounted) return;
     const show = window.setTimeout(() => {
       setShown(true);
       setHold(true);
@@ -121,7 +123,7 @@ export function LoadingScreen({
       window.clearTimeout(show);
       window.clearTimeout(giveUp);
     };
-  }, [active, tries]);
+  }, [active, mounted, tries]);
 
   // Start the 600 ms minimum-shown timer once fade-in actually enters (not before double-rAF),
   // so slow frames never cut visible time below 600 ms. Fallback releases hold if rAF is throttled.
@@ -134,7 +136,6 @@ export function LoadingScreen({
     return () => window.clearTimeout(id);
   }, [shown, hold, entered]);
 
-  const mounted = useSyncExternalStore(subscribe, () => true, () => false);
   const error = failed || (active && timedOut);
   const visible = error || (shown && (active || hold));
 
