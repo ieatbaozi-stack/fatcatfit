@@ -27,6 +27,11 @@ export const bkkDate = (ms: number): string => new Date(ms + 7 * H).toISOString(
 export const todayBkk = (): string => bkkDate(Date.now());
 /** วันที่ห่างจากวันนี้ n วัน (ลบ = ย้อนหลัง) */
 export const bkkDaysFromToday = (n: number): string => bkkDate(Date.now() + n * DAY);
+/**
+ * เวลาเริ่มเซสชันของ "วันนี้" (กรุงเทพ): n นาทีก่อน now แต่ไม่ย้อนข้ามเที่ยงคืน
+ * (หลังเที่ยงคืนไม่นาน "3 ชั่วโมงก่อน" คือเมื่อวาน → เซิร์ฟเวอร์ปฏิเสธ local_date_mismatch ตามกติกา · เวลาจบอาจล้ำอนาคตได้ ซึ่งเซิร์ฟเวอร์ยอมรับ)
+ */
+export const startedToday = (now: number, minutesAgo: number): number => Math.max(now - minutesAgo * MIN, Date.parse(`${bkkDate(now)}T00:00:00.000+07:00`));
 /** 10:00 น. ของวันท้องถิ่นนั้น */
 export const tenAm = (localDate: string): number => Date.parse(`${localDate}T03:00:00.000Z`);
 

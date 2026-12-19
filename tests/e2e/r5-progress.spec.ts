@@ -6,13 +6,14 @@ import { audit, contrast } from "./support/design-audit";
 import { cell, enterValue, finishAndConfirm, startSession, tickN } from "./support/log-pad";
 import {
   asUser,
+  bkkDate,
   bkkDaysFromToday,
   catalogEx,
   firstPlace,
-  MIN,
   push,
   seedBody,
   seedSession,
+  startedToday,
   tenAm,
   todayBkk,
   TZ,
@@ -114,12 +115,12 @@ async function expectNumbersNotClipped(page: Page, where: string) {
 async function seedSummaryUser(u: TestUser) {
   const place = await firstPlace(u);
   const [bench, dips, assisted, drag, squat] = await Promise.all([catalogEx(REF.bench), catalogEx(REF.dips), catalogEx(REF.assisted), catalogEx(REF.drag), catalogEx(REF.squat)]);
-  const today = todayBkk();
   const now = Date.now();
+  const today = bkkDate(now);
   // A: วอร์มอัพไม่นับ · 60×5 ×2 = 600 · ดิปถ่วง +10×10 = 100 · เครื่องช่วยไม่นับ
   await seedSession(u, place, {
     localDate: today,
-    startMs: now - 120 * MIN,
+    startMs: startedToday(now, 120),
     exercises: [
       { exerciseId: bench.id, sets: [{ kind: "warmup", w: 20, r: 10 }, { w: 60, r: 5 }, { w: 60, r: 5 }] },
       { exerciseId: dips.id, sets: [{ w: 10, r: 10 }] },
@@ -129,14 +130,14 @@ async function seedSummaryUser(u: TestUser) {
   // B: 100 lb × 10 = 453.59237 kg · น้ำหนัก×เวลาไม่นับ
   await seedSession(u, place, {
     localDate: today,
-    startMs: now - 60 * MIN,
+    startMs: startedToday(now, 60),
     exercises: [
       { exerciseId: bench.id, sets: [{ w: 100, unit: "lb", r: 10 }] },
       { exerciseId: drag.id, sets: [{ w: 50, dur: 60 }] },
     ],
   });
   // C: ลบแล้ว → ไม่นับ
-  const deleted = await seedSession(u, place, { localDate: today, startMs: now - 180 * MIN, minutes: 30, exercises: [{ exerciseId: bench.id, sets: [{ w: 200, r: 10 }] }] });
+  const deleted = await seedSession(u, place, { localDate: today, startMs: startedToday(now, 180), minutes: 30, exercises: [{ exerciseId: bench.id, sets: [{ w: 200, r: 10 }] }] });
   expect((await push(u, [{ entity: "workout_session", id: deleted, action: "delete" }]))[0].status).toBe("applied");
   // สัปดาห์ก่อน
   const prevWeek = bkkDaysFromToday(-7);

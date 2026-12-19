@@ -9,6 +9,14 @@ import { collectErrors, expectNoHorizontalOverflow, msg, PAGES, TABS, TOKENS, wa
 const bodyBg = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 const nav = (page: Page) => page.getByRole("navigation", { name: msg("th", "nav.label") });
 
+/** เนื้อหาที่ขึ้นหลัง hydrate และข้อมูลพร้อมเท่านั้น (waitAppReady อย่างเดียวผ่านได้ก่อน hydrate แล้ว #main เป็น inert ทีหลัง · /me กับ /styleguide ไม่มี LoadingScreen จึงไม่ต้องรอเพิ่ม) */
+async function waitPageData(page: Page, path: string) {
+  if (path === "/") await expect(page.getByRole("button", { name: msg("th", "log.start"), exact: true })).toBeEnabled();
+  if (path === "/history") await expect(page.getByText(msg("th", "empty.history"))).toBeVisible();
+  if (path === "/progress") await expect(page.getByText(msg("th", "empty.progress"))).toBeVisible();
+  await waitAppReady(page);
+}
+
 test.describe("smoke", () => {
   test("เปิดแอปแล้วสลับครบ 4 แท็บ โดยไม่มี error และไม่ล้นจอ", async ({ page }) => {
     const errors = collectErrors(page);
@@ -116,7 +124,7 @@ test.describe("smoke", () => {
   test("คีย์บอร์ดอย่างเดียว: Tab ไปถึงทุกปุ่ม/ลิงก์ และทุกอันมีกรอบ focus", async ({ page }) => {
     for (const path of PAGES) {
       await page.goto(path);
-      await waitAppReady(page);
+      await waitPageData(page, path);
       const expected = await page.evaluate(() => {
         const els = Array.from(
           document.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex='-1'])"),
@@ -157,8 +165,7 @@ test.describe("smoke", () => {
 
     // waitAppReady อาจผ่านก่อน hydrate (หน้ารอโหลดยังไม่ขึ้น) → #main เป็น inert ทีหลัง แถบแท็บรับโฟกัสไม่ได้
     // ปุ่มเริ่มกดได้ = bootstrap มาแล้ว → รอหน้ารอโหลดหายจริงอีกครั้งก่อนย้ายโฟกัส
-    await expect(page.getByRole("button", { name: msg("th", "log.start"), exact: true })).toBeEnabled();
-    await waitAppReady(page);
+    await waitPageData(page, "/");
     const me = nav(page).getByRole("link", { name: msg("th", "nav.me"), exact: true });
     await me.focus();
     await expect(me).toBeFocused();
