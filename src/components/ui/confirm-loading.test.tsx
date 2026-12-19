@@ -2,6 +2,8 @@
 // CR6.2: กล่องยืนยันชิ้นกลาง (P3/P6/P7/P12) + หน้ารอโหลดทับทั้งจอ (P1)
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
+import { hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import th from "../../../messages/th.json";
 import { renderWithIntl } from "../test-utils";
@@ -91,6 +93,27 @@ describe("LoadingScreen (P1)", () => {
     expect(status.querySelector('svg[data-pose="running"]')).not.toBeNull();
     expect(status.querySelector(".fcf-cat-motion")).not.toBeNull();
     rerender(wrap(<LoadingScreen active />));
+  });
+
+  it("hydrate: เริ่มนับ 200 ms เมื่อชั้นกั้นการแตะอยู่บนจอแล้ว ไม่นับก่อน", () => {
+    const ui = wrap(<LoadingScreen active />);
+    const host = document.createElement("div");
+    host.innerHTML = renderToString(ui);
+    document.body.append(host);
+    const layerAtStart: boolean[] = [];
+    const real = window.setTimeout;
+    const spy = vi.spyOn(window, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+      if (ms === LOADING_SHOW_AFTER_MS) layerAtStart.push(document.querySelector("[data-loading-screen=pending]") !== null);
+      return real(fn, ms);
+    }) as typeof window.setTimeout);
+    let root!: Root;
+    act(() => {
+      root = hydrateRoot(host, ui);
+    });
+    expect(layerAtStart).toEqual([true]);
+    spy.mockRestore();
+    act(() => root.unmount());
+    host.remove();
   });
 
   it("โหลดเร็วกว่า 200 ms = ไม่เคยเห็นแมว (ไม่กะพริบ)", () => {

@@ -215,6 +215,16 @@
   padding-bottom: env(safe-area-inset-bottom);
 }
 
+/* แถบแท็บล่างจองความสูงเต็มตั้งแต่แท็กเปิด: HTML มาเป็นช่วงๆ เบราว์เซอร์อาจวาดตอนที่รายการแท็บยังมาไม่ครบ
+   แถบจะเตี้ย (19px) แล้วโตเป็น 80px = layout shift · ต้องเท่าความสูงจริงของ BottomTabs:
+   เส้นบน 1px + ขอบ pt-2 pb-2.5 + แท็บ (อย่างน้อย min-h-13 หรือ pt-1.5 pb-2.5 gap-0.5 + ไอคอน 22px + ป้าย 1 บรรทัด) + safe area */
+@utility min-h-tabs {
+  min-height: calc(
+    1px + var(--spacing) * 4.5 + max(var(--spacing) * 13, var(--spacing) * 4.5 + 22px + var(--text-caption) * var(--text-caption--line-height)) +
+      env(safe-area-inset-bottom)
+  );
+}
+
 /* หน่วงก่อนแสดงตัวบอกสถานะเปลี่ยนหน้า (กันกะพริบเมื่อหน้าอยู่ในแคช/โหลดเร็ว) */
 @keyframes fcf-delayed-fade {
   from {
