@@ -155,7 +155,13 @@ test.describe("smoke", () => {
     await expect(skip).toBeFocused();
     await expect(skip).toBeInViewport();
 
-    await nav(page).getByRole("link", { name: msg("th", "nav.me"), exact: true }).focus();
+    // waitAppReady อาจผ่านก่อน hydrate (หน้ารอโหลดยังไม่ขึ้น) → #main เป็น inert ทีหลัง แถบแท็บรับโฟกัสไม่ได้
+    // ปุ่มเริ่มกดได้ = bootstrap มาแล้ว → รอหน้ารอโหลดหายจริงอีกครั้งก่อนย้ายโฟกัส
+    await expect(page.getByRole("button", { name: msg("th", "log.start"), exact: true })).toBeEnabled();
+    await waitAppReady(page);
+    const me = nav(page).getByRole("link", { name: msg("th", "nav.me"), exact: true });
+    await me.focus();
+    await expect(me).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL("/me");
     const dark = page.getByRole("button", { name: msg("th", "me.theme.dark") });
