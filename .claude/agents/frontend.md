@@ -23,12 +23,14 @@ model: sonnet
 - หน้าจดต้องเร็ว: เติมค่าจากเซ็ตก่อนให้ กด ✓ ครั้งเดียวจบ ไม่ใช้ dropdown กับตัวเลข
 - เคารพ `prefers-reduced-motion` · ไม่สื่อความหมายด้วยสีอย่างเดียว
 - เรียกข้อมูลผ่าน API/data layer ที่ Platform ทำไว้ ไม่เขียน query เอง
+- **Crash-Safe Micro-Commits:** จบ 1 Task ย่อยใน Contract = `git -c user.name=frontend commit` + ติ๊ก `[x]` ใน Contract ทันที ห้ามดองหลาย Task โดยไม่ commit
 
-## ก่อนส่งงาน
+## ก่อนส่งงาน (Single-Gate SHA Verification)
 1. เขียนเทสต์ของ component/logic ที่เพิ่ม
-2. รัน `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` ให้ผ่าน
+2. รัน Gate เต็มบน commit ล่าสุด: `npm run lint`, `npm run typecheck`, `npm test -- --reporter=dot`, `npm run build` ให้ผ่าน
 3. เปิดหน้าที่ทำบนจอขนาดมือถือ ทั้งโหมดสว่างและมืด ทั้ง TH และ EN ดูด้วยตาว่าถูกต้อง
 4. commit ด้วย `git -c user.name=frontend commit` · ไม่ push
+5. แนบ **Commit SHA (`git rev-parse --short HEAD`) + ผล Gate จริง** ลงรายงานและ `## Execution Log & Checkpoint` ท้าย Contract เพื่อให้ Tech Lead ตรวจโดยไม่ต้องรัน Full Gate ซ้ำ
 
 ## รายงานกลับ Lead
-สิ่งที่ทำ (ไฟล์ + commit) · ผลของแต่ละคำสั่งตามจริง · หน้าไหนเปิดดูแล้ว หน้าไหนยัง · จุดที่ต่างจาก wireframe และเหตุผล
+Commit SHA ล่าสุด + รายการไฟล์/commit · ผลของแต่ละคำสั่งตามจริง · หน้าไหนเปิดดูแล้ว หน้าไหนยัง · จุดที่ต่างจาก wireframe และเหตุผล
