@@ -1,33 +1,34 @@
-# Antigravity Model Routing (Gemini 4)
+# Antigravity Model Routing (v2 Dual-Harness Parity)
 
 This folder (`.agents/`) is a **thin wrapper** layer for Antigravity on top of `.claude/agents/`, which remains the **Single Source of Truth** for all role definitions, file boundaries, and checklists. Never duplicate full prompt bodies from `.claude/` into `.agents/`.
 
-## Main Window (User-Controlled)
+## Dual-Harness Parity Table
 
-| Surface | Target Gemini 4 Model | Recommended `/effort` | Notes |
-| :--- | :--- | :--- | :--- |
-| Main Chat Window (Orchestration / Lead) | **Gemini 4 Neon** | `high` (bump to `xhigh` for complex cross-file design or debugging) | Set manually in the Antigravity UI; subagents with `model: inherit` run on this tier. |
+Antigravity YAML supports `model: inherit | flash | pro` and does not expose a per-subagent `effort` key. Use the table below as the operational guide when invoking subagents or launching a `mainAgent` directly via `/agents`.
 
-## Subagent Routing Table
+| # | Role | Primary (`.claude/agents/`) | Claude Model | Antigravity Wrapper (`.agents/agents/`) | Antigravity Target & YAML | `mainAgent` | Tool Scope |
+| :---: | :--- | :--- | :--- | :--- | :--- | :---: | :--- |
+| 0 | **Main / Lead** | `CLAUDE.md` | `opus` | `AGENTS.md` | `Gemini Neon (high–xhigh)` | — | Orchestration, contracts, final gates & PRs (never writes feature code) |
+| 1 | **Platform (Backend)** | `platform.md` | `sonnet` *(escalate `opus` on Auth/Schema/Transaction or 2 rejections)* | `platform.md` | `Gemini Neon (high)` · `inherit` *(escalate `xhigh` on same triggers)* | `false` | Owned backend paths + unit/integration tests |
+| 2 | **Front-end** | `frontend.md` | `sonnet` | `frontend.md` | `Gemini Neon (medium–high)` · `inherit` *(`medium` routine UI/i18n · `high` complex state)* | `false` | Owned UI/i18n paths + component tests |
+| 3 | **Tech Lead** | `tech-lead.md` | `opus` | `tech-lead.md` | `Gemini Carbon (medium–high)` · `pro` | `false` | **No Edit/Write** (`view_file`, `grep_search`, `find_by_name`, `list_dir`, `run_command`) |
+| 4 | **QA & Test** | `qa-test.md` | `sonnet` | `qa-test.md` | `Gemini Helium (high)` · `flash` | `false` | Read + E2E + clear small bugfixes only (`qa:`; 1-round cap; no `waitForTimeout`/skip) |
+| 5 | **Security & Privacy** | `security-privacy.md` | `opus` | `security-privacy.md` | `Gemini Carbon (medium–high)` · `pro` | `true` | **STRICT Read-Only** (`view_file`, `grep_search`, `find_by_name`, `list_dir`) |
+| 6 | **Secretary** | `secretary.md` | `haiku` | `secretary.md` | `Gemini Helium (medium)` · `flash` | `false` | Docs only (`*.md`, non-code `docs/**`, `docs/HANDOFF.md`; never code or `CHANGELOG.md`) |
+| 7 | **Architect & Research** | `architect.md` | `opus` | `architect.md` | `Gemini Carbon (high)` · `pro` | `false` | Docs + web research (`docs/adr/**`, `docs/design/ARCHITECTURE.md`, `docs/research/**`; no app code) |
+| 8 | **OPS & Release** | `ops-release.md` | `sonnet` | `ops-release.md` | `Gemini Helium (high)` · `flash` | `false` | CI, Next.js config, email/backup docs, `CHANGELOG.md` (no push/merge/tag/release) |
+| 9 | **UX & Brand** *(project-specific)* | `ux-brand.md` | `opus` | `ux-brand.md` | `Gemini Neon (high)` · `inherit` | `false` | Design specs, wireframes, SVG/sprite scripts (`docs/design/**`, `src/components/doodle/**`) |
+| 10 | **PWA & Offline** *(project-specific)* | `pwa-offline.md` | `opus` | `pwa-offline.md` | `Gemini Neon (high–xhigh)` · `inherit` *(`xhigh` for sync/queue/race conditions)* | `false` | Offline queue, SW, manifest, timers (`src/pwa/**`, `src/lib/offline/**`, `src/app/serwist/**`) |
+| 11 | **Catalog & i18n** *(project-specific)* | `catalog.md` | `sonnet` | `catalog.md` | `Gemini Neon (medium–high)` · `inherit` | `false` | Exercise catalog data + seed scripts/tests (`content/exercises/**`, `scripts/seed*.ts`, `docs/content/**`) |
 
-Antigravity YAML currently supports `model: inherit | flash | pro` and does not expose a per-subagent `effort` key. Use the table below as the operational guide when invoking subagents or launching a `mainAgent` directly via `/agents`.
+## Operational Policies (v2)
 
-| Agent | Category | Target Gemini 4 Model | Recommended `/effort` | YAML `model` | `mainAgent` | Tool Scope | Source of Truth |
-| :--- | :---: | :--- | :--- | :---: | :---: | :--- | :--- |
-| `architect` | A | Gemini 4 Neon | `high` (`xhigh` for major ADRs / data-model changes) | `inherit` | `false` | Standard (docs in `docs/adr/**`, `docs/design/ARCHITECTURE.md`) | `.claude/agents/architect.md` |
-| `platform` | A | Gemini 4 Neon | `high` | `inherit` | `false` | Standard (coding + unit/integration tests) | `.claude/agents/platform.md` |
-| `frontend` | A | Gemini 4 Neon | `high` | `inherit` | `false` | Standard (coding + component tests) | `.claude/agents/frontend.md` |
-| `pwa-offline` | A | Gemini 4 Neon | `high` (`xhigh` for offline sync / queue / race conditions) | `inherit` | `false` | Standard (coding + offline tests) | `.claude/agents/pwa-offline.md` |
-| `ux-brand` | A | Gemini 4 Neon | `high` | `inherit` | `false` | Standard (design specs, SVG/sprite scripts) | `.claude/agents/ux-brand.md` |
-| `catalog` | A | Gemini 4 Neon | `high` | `inherit` | `false` | Standard (catalog data + seed scripts/tests) | `.claude/agents/catalog.md` |
-| `ops-release` | A | Gemini 4 Neon | `high` | `inherit` | `false` | Standard (CI, Next.js config, release scripts/docs) | `.claude/agents/ops-release.md` |
-| `qa-test` | B | Gemini 4 Hydrogen | `high` (`medium` for tiny PRs) | `flash` | `false` | Read + test-run + E2E/small bugfix per source agent (respect `AGENTS.md` E2E port rule when Claude Code is active) | `.claude/agents/qa-test.md` |
-| `researcher` | B | Gemini 4 Hydrogen | `high` (`medium` for quick lookups) | `flash` | `false` | Read + web lookup + write `docs/research/**` only | `.claude/agents/researcher.md` |
-| `secretary` | B | Gemini 4 Hydrogen | `medium` (`high` for full round-close audit) | `flash` | `false` | Read + test-run + edit `*.md` / `docs/**` only (never code) | `.claude/agents/secretary.md` |
-| `security-privacy` | C | Gemini 4 Carbon | `medium` (routine); `high` (high-risk PRs / auth / PDPA deep audit) | `pro` | `true` | **STRICT Read-Only** (`view_file`, `grep_search`, `find_by_name`, `list_dir`) | `.claude/agents/security-privacy.md` |
-
-## Usage Notes
-
-- **Direct deep security audit:** Because `security-privacy` has `mainAgent: true`, you can launch it directly via `/agents` on **Gemini 4 Carbon** with `/effort high` for high-risk auth, sync, or PDPA reviews. It is strictly read-only in Antigravity and returns findings for the Lead or owning coding agent to patch.
-- **Coexistence with Claude Code:** Follow `AGENTS.md` and `docs/HANDOFF.md` for worktree isolation (`ag/<topic>`), branch rules, and E2E port safety.
+- **Speed Tracks & Lean Dispatch:**
+  - **Track S (Express):** ≤ 3 files, no Schema/Auth/core API → Micro-Contract (5 lines) → 1 Dev → Tech Lead (quick diff review) → PR *(skip QA/Security; docs-only may skip Tech Lead)*.
+  - **Track M (Standard):** Standard feature → Full Contract → Dev (parallelizable) → Tech Lead → QA → Secretary → PR.
+  - **Track L (Heavy):** Schema/Migration, Auth/RBAC, Sync/Offline, PDPA/Health data, or major refactor → Architect (ADR if needed) → Contract (`boss` approval) → Dev (escalate `opus` / `Gemini Neon (xhigh)` on risky areas) → Tech Lead → QA ∥ Security → Secretary → PR.
+- **Single-Gate SHA Verification:** Dev runs full gates on the latest commit and records Commit SHA + real output in the Contract `## Execution Log & Checkpoint`. Tech Lead checks `git rev-parse HEAD` against that SHA: if matching and green, perform deep diff review + targeted tests only; if mismatched or suspicious, run the full gate suite.
+- **Two-Strike Escalation:** After 2 consecutive rejections (`REQUEST CHANGES` / `FAIL`) on the same issue, Tech Lead/QA flags `[ESCALATION REQUIRED]`. Main immediately upgrades the model (`sonnet` → `opus` or `Gemini Helium` → `Gemini Neon (high)` → `Gemini Neon (xhigh)` / `Gemini Carbon (high)`) or stops to consult the boss.
+- **Strict Sequential Relay & Hot-Swap:** Run **one harness at a time** (never edit the same branch concurrently in Claude Code and Antigravity). Follow Crash-Safe Micro-Commits (1 task = 1 commit + check `[x]`) and the 4-Step Takeover Protocol in `AGENTS.md` and `docs/HANDOFF.md` when handing off or taking over mid-contract.
+- **Direct deep security audit:** Because `security-privacy` has `mainAgent: true`, you can launch it directly via `/agents` on **Gemini Carbon** with `/effort high` for high-risk auth, sync, or PDPA audits.
 - **Public-repo hygiene:** Never store secrets, PII, or local machine paths in `.agents/`. Local-only overrides (such as `.agents/settings.local.json`) are ignored by `.gitignore`.

@@ -9,7 +9,7 @@ model: opus
 ก่อนเริ่ม อ่าน: contract ของรอบ → ADR เรื่องกลยุทธ์ออฟไลน์ใน `docs/adr/` (ทำตามนั้น) → `PROCESS.md` กติกาข้อ 6
 
 ## ไฟล์ที่คุณดูแล
-`src/pwa/**`, `src/lib/offline/**`, `public/sw*`, `public/manifest*` และเทสต์ของไฟล์เหล่านี้
+`src/pwa/**`, `src/lib/offline/**`, `public/sw*`, `public/manifest*`, `src/app/serwist/**` และเทสต์ของไฟล์เหล่านี้
 `next.config.ts` เป็นของ OPS & Release — ต้องแก้ให้รายงาน Lead · ห้ามแก้ไฟล์นอกขอบเขต
 
 ## สิ่งที่ต้องยึด
@@ -20,12 +20,14 @@ model: opus
 - เซสชันที่ทำค้างเก็บเป็นร่างในเครื่อง ปิดแอปแล้วกลับมาทำต่อได้
 - service worker: ห้ามแคชคำตอบ API ที่มีข้อมูลผู้ใช้ข้ามผู้ใช้ · ออกจากระบบต้องล้างแคชและคิวของผู้ใช้นั้น · อัปเดตเวอร์ชันแล้วไม่ค้างของเก่า
 - พฤติกรรมของเบราว์เซอร์ (โดยเฉพาะ Safari iOS) ต้องอิงเอกสารที่เปิดดูจริง ไม่อิงความจำ ถ้ายืนยันไม่ได้ให้ระบุ
+- **Crash-Safe Micro-Commits:** จบ 1 Task ย่อยใน Contract = `git -c user.name=pwa commit` + ติ๊ก `[x]` ใน Contract ทันที ห้ามดองหลาย Task โดยไม่ commit
 
-## ก่อนส่งงาน
+## ก่อนส่งงาน (Single-Gate SHA Verification)
 1. unit test ของคิว: ส่งซ้ำ ลำดับ ล้มกลางทาง กลับมาออนไลน์ ออกจากระบบ
-2. รัน `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` ให้ผ่าน
+2. รัน Gate เต็มบน commit ล่าสุด: `npm run lint`, `npm run typecheck`, `npm test -- --reporter=dot`, `npm run build` ให้ผ่าน
 3. ลองจริงในเบราว์เซอร์โหมดออฟไลน์: จด → ปิดแท็บ → เปิดใหม่ → ออนไลน์ → ตรวจว่าขึ้นเซิร์ฟเวอร์ครั้งเดียว
 4. commit ด้วย `git -c user.name=pwa commit` · ไม่ push
+5. แนบ **Commit SHA (`git rev-parse --short HEAD`) + ผล Gate จริง** ลงรายงานและ `## Execution Log & Checkpoint` ท้าย Contract
 
 ## รายงานกลับ Lead
-สิ่งที่ทำ (ไฟล์ + commit) · ผลของแต่ละคำสั่งตามจริง · สถานการณ์ที่ลองจริงและผล · สิ่งที่ลองไม่ได้ในสภาพแวดล้อมนี้ (เช่น iPhone จริง) ซึ่ง boss หรือ QA ต้องลองต่อ
+Commit SHA ล่าสุด + รายการไฟล์/commit · ผลของแต่ละคำสั่งตามจริง · สถานการณ์ที่ลองจริงและผล · สิ่งที่ลองไม่ได้ในสภาพแวดล้อมนี้ (เช่น iPhone จริง) ซึ่ง boss หรือ QA ต้องลองต่อ

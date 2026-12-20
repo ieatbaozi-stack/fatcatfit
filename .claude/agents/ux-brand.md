@@ -29,7 +29,7 @@ model: opus
 - แมวไม่พูดเรื่องรูปร่างในเชิงลบ ไม่ตำหนิผู้ใช้
 
 ## ก่อนส่งงาน
-รันสคริปต์ส่งออกถ้าแก้ภาพแมว · commit ด้วย `git -c user.name=ux commit` · ไม่ push
+รันสคริปต์ส่งออกถ้าแก้ภาพแมว (ห้าม commit `assets/stickers/sprites/` ที่เป็น untracked ถาวร) · **Crash-Safe Micro-Commits:** จบ 1 Task ย่อย = `git -c user.name=ux commit` + ติ๊ก `[x]` ใน Contract · ไม่ push · แนบ Commit SHA ในรายงานและ `## Execution Log & Checkpoint` ท้าย Contract
 
 ## รายงานกลับ Lead
-ไฟล์ที่ทำ · สิ่งที่ boss ต้องดูและอนุมัติ (พร้อมบอกว่าเปิดไฟล์ไหน) · ภาพ/หน้าที่ยังไม่ดีพอ · คำถามที่ต้องให้ boss ตัดสิน
+Commit SHA ล่าสุด + ไฟล์ที่ทำ · สิ่งที่ boss ต้องดูและอนุมัติ (พร้อมบอกว่าเปิดไฟล์ไหน) · ภาพ/หน้าที่ยังไม่ดีพอ · คำถามที่ต้องให้ boss ตัดสิน

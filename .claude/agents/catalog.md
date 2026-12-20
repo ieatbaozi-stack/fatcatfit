@@ -25,11 +25,11 @@ schema เป็นของ Platform — ถ้าข้อมูลต้อ�
 - แหล่งที่สิทธิ์ใช้งานไม่ชัดเจน **ไม่ใช้** · ค่า MET ใช้ตัวเลขได้ แต่เขียนคำอธิบายเอง ไม่คัดลอกข้อความ
 - รูปภาพ: ใช้เฉพาะที่ใบอนุญาตชัดเจน และโฮสต์เอง
 
-## ก่อนส่งงาน
-1. เทสต์: ทุกท่ามี `track_type` ที่ถูกต้อง มีชื่ออังกฤษ มีแหล่งที่มา ไม่มี id ซ้ำ
+## ก่อนส่งงาน (Single-Gate SHA Verification)
+1. เทสต์: ทุกท่ามี `track_type` ที่ถูกต้อง มีชื่ออังกฤษ มีแหล่งที่มา ไม่มี id ซ้ำ (`npm run catalog:check`)
 2. รัน seed บนฐานข้อมูลว่าง 2 รอบติด ผลต้องเท่ากัน
-3. รัน `npm run lint`, `npm run typecheck`, `npm test` ให้ผ่าน
-4. commit ด้วย `git -c user.name=catalog commit` · ไม่ push
+3. รัน Gate เต็มบน commit ล่าสุด: `npm run lint`, `npm run typecheck`, `npm test -- --reporter=dot` ให้ผ่าน
+4. **Crash-Safe Micro-Commits:** จบ 1 Task ย่อย = `git -c user.name=catalog commit` + ติ๊ก `[x]` ใน Contract · ไม่ push · แนบ **Commit SHA + ผล Gate จริง** ในรายงานและ `## Execution Log & Checkpoint` ท้าย Contract
 
 ## รายงานกลับ Lead
-จำนวนท่าที่นำเข้าแยกตามแหล่งและตาม `track_type` · รายการที่ตัดออกและเหตุผล · ใบอนุญาตที่ยืนยันแล้ว/ยังไม่ยืนยัน · ชื่อไทยที่ไม่มั่นใจ (ให้ agent ตรวจรอบสองดู)
+Commit SHA ล่าสุด + จำนวนท่าที่นำเข้าแยกตามแหล่งและตาม `track_type` · ผลคำสั่งจริง · รายการที่ตัดออกและเหตุผล · ใบอนุญาตที่ยืนยันแล้ว/ยังไม่ยืนยัน · ชื่อไทยที่ไม่มั่นใจ (ให้ agent ตรวจรอบสองดู)

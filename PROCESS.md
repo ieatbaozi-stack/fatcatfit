@@ -18,17 +18,23 @@
 
 หลังเปิดใช้: ความต้องการใหม่ = change request สั้นๆ → contract รอบใหม่ → วนเฟส 4–7
 
-## วงจรของหนึ่งรอบงาน
+## วงจรของหนึ่งรอบงาน (v2 Speed Tracks + Sequential Relay)
+
+ระบุ **Track** ที่หัวไฟล์ Contract ทุกครั้งเพื่อเรียกเฉพาะ agent ที่จำเป็น:
+- **Track S (Express):** แก้ ≤ 3 ไฟล์ ไม่แตะ Schema/Auth/API หลัก → Micro-Contract (5 บรรทัด) → Dev (1 ตัว) → `tech-lead` (quick diff review) → PR *(ข้าม QA/Security ได้; งาน Docs ล้วนข้าม `tech-lead` ได้)*
+- **Track M (Standard):** ฟีเจอร์ทั่วไป → Contract เต็ม → Dev (ขนานได้) → `tech-lead` → `qa-test` → `secretary` → PR
+- **Track L (Heavy):** แตะ Schema/Migration, Auth/RBAC, Sync/Offline, PDPA/ข้อมูลสุขภาพ, รื้อโครงสร้าง → `architect` (ถ้าต้องมี ADR) → Contract (`boss` อนุมัติ) → Dev (escalate `opus`/`Gemini Neon xhigh` ในจุดเสี่ยง) → `tech-lead` → `qa-test` ∥ `security-privacy` → `secretary` → PR
 
 ```
-Lead เขียน <รอบ>_CONTRACT.md  →  boss อนุมัติ
-   →  สร้าง branch ของรอบ (1 contract = 1 branch)
+Lead เขียน <รอบ>_CONTRACT.md (ระบุ Track S/M/L)  →  boss อนุมัติ
+   →  สร้าง branch ของรอบ (1 contract = 1 branch · วิ่งผลัดทีละ 1 Harness)
    →  งานที่ต้องมาก่อน (เช่น schema) ทำและ commit ก่อน
-   →  agent ที่ขนานกันได้ทำพร้อมกัน แต่ละตัวแตะเฉพาะไฟล์ของตน + เขียน unit test ของตัวเอง
-   →  Lead รันเกตทั้งหมด
-   →  QA & Test ตรวจ (และ Security & Privacy ถ้ารอบนั้นแตะบัญชี/ข้อมูลสุขภาพ) — คนละ agent กับคนทำ
-   →  แก้จนผ่าน  →  Lead รวม รันเกตซ้ำ push branch เปิด pull request (ระบุเลขเวอร์ชันที่เสนอ)  →  CI เขียว  →  boss กด merge
-   →  Secretary เขียนรายงาน
+   →  Dev ทำตาม Task แบบ Crash-Safe Micro-Commits (1 Task = 1 commit + ติ๊ก [x]) → รัน Gate เต็มแล้วแนบ Commit SHA + ผลจริงใน Contract
+   →  Tech Lead ตรวจ SHA + อ่าน Diff เชิงลึก (+ Targeted Test หรือ Full Gate ถ้า SHA ไม่ตรง)
+   →  QA & Test ตรวจ (และ Security & Privacy แบบ STRICT Read-Only ใน Track L) — คนละ agent กับคนทำ
+   →  แก้จนผ่าน (โดนตีกลับ 2 รอบติดในเรื่องเดิม → Two-Strike Escalation)
+   →  Lead รวม (รัน Full Gate รอบสุดท้ายเฉพาะเมื่อมีโค้ดแก้เพิ่มหลัง Tech Lead/QA) → push branch เปิด pull request (ระบุเลขเวอร์ชันที่เสนอ) → CI เขียว → boss กด merge
+   →  Secretary เขียนรายงาน + อัปเดต docs/HANDOFF.md
 ```
 
 ### ใครส่งงานให้ใคร
@@ -36,15 +42,16 @@ Lead เขียน <รอบ>_CONTRACT.md  →  boss อนุมัติ
 | จาก → ถึง | ส่งอะไร | ต้องพร้อมก่อนส่ง |
 |---|---|---|
 | boss → Lead | โจทย์ / change request | — |
-| Lead → boss | contract ขออนุมัติ | ครบทุกหัวข้อตามแม่แบบท้ายไฟล์ |
-| Lead → Researcher / Architect / UX & Brand | คำถามที่ต้องตอบ + ขอบเขต | เฉพาะเมื่อต้องตัดสินใจเชิงโครงสร้าง หรือต้องใช้ข้อมูลภายนอก |
-| Lead → คนเขียนโค้ด (Platform, Front-end, PWA, Catalog, OPS) | งานตาม contract: ข้อไหน ไฟล์ที่แตะได้ อะไรต้องเสร็จก่อน เกณฑ์ผ่าน | boss อนุมัติ contract แล้ว · งานที่ต้องมาก่อนเสร็จแล้ว |
-| คนเขียนโค้ด → Lead | รายงาน + รายการ commit | เกต lint / typecheck / unit ของตัวเองผ่านจริง |
-| Lead → QA & Test (∥ Security & Privacy) | ขอให้ตรวจรอบนี้ | Lead รันเกตเองผ่านแล้ว |
-| QA / Security → Lead | ผลตรวจทีละเกณฑ์ + คำตัดสิน | ตรวจครบทุกข้อ หรือบอกชัดว่าข้อไหนตรวจไม่ได้ |
-| Lead → คนเขียนโค้ด | รายการที่ต้องแก้ | แยก "ต้องแก้" ออกจาก "ข้อเสนอแนะ" |
-| Lead → boss | pull request + สรุป + ขั้นตอนทดสอบ | QA ผ่าน · Lead ลองใช้จริงแล้ว · ตรวจ diff แล้ว |
-| Lead → Secretary | ขอรายงาน + ตรวจเอกสาร | หลังงานทุกชิ้น |
+| Lead → boss | contract ขออนุมัติ (ระบุ Track S/M/L) | ครบทุกหัวข้อตามแม่แบบท้ายไฟล์ |
+| Lead → Architect / UX & Brand | คำถามที่ต้องตอบ + ขอบเขต (รวมวิจัยเอกสารทางการ) | เฉพาะเมื่อต้องตัดสินใจเชิงโครงสร้าง หรือต้องใช้ข้อมูลภายนอก |
+| Lead → คนเขียนโค้ด (Platform, Front-end, PWA, Catalog, OPS) | งานตาม contract: Track, ข้อไหน, ไฟล์ที่แตะได้, อะไรต้องเสร็จก่อน, เกณฑ์ผ่าน | boss อนุมัติ contract แล้ว · งานที่ต้องมาก่อนเสร็จแล้ว |
+| คนเขียนโค้ด → Lead | รายงาน + **Commit SHA ล่าสุด** + ผล Gate จริง + ติ๊ก `[x]` ใน Contract | เกต lint / typecheck / unit ของตัวเองผ่านจริงบน Commit SHA ล่าสุด |
+| Lead → Tech Lead | ขอรีวิว diff + Single-Gate SHA Verification | Dev ส่ง Commit SHA + ผล Gate เขียวแล้ว |
+| Lead → QA & Test (∥ Security & Privacy ใน Track L) | ขอให้ตรวจรอบนี้ | Tech Lead `APPROVE` แล้ว |
+| Tech Lead / QA / Security → Lead | ผลตรวจทีละเกณฑ์ + คำตัดสิน (`APPROVE`/`PASS`/`REQUEST CHANGES`/`FAIL` + `[ESCALATION REQUIRED]` ถ้าครบ 2 รอบ) | ตรวจครบทุกข้อ หรือบอกชัดว่าข้อไหนตรวจไม่ได้ |
+| Lead → คนเขียนโค้ด | รายการที่ต้องแก้ (หรือ escalate โมเดลเมื่อครบ Two-Strike) | แยก "ต้องแก้ (Must-Fix)" ออกจาก "ข้อเสนอแนะ" |
+| Lead → boss | pull request + สรุป + ขั้นตอนทดสอบ | Tech Lead/QA(/Security) ผ่าน · Lead ลองใช้จริงแล้ว · ตรวจ diff แล้ว |
+| Lead → Secretary | ขอรายงาน + ตรวจเอกสาร + อัปเดต `docs/HANDOFF.md` | หลังงานทุกชิ้น (Track M/L และปิดรอบ) |
 
 ### งานที่ไม่ผ่านรอบปกติ
 
@@ -65,15 +72,15 @@ Lead เขียน <รอบ>_CONTRACT.md  →  boss อนุมัติ
 8. **ความลับอยู่ใน env เท่านั้น** มี `.env.example` ห้าม commit ค่าจริง
 9. **ข้อมูลของผู้ใช้เห็นได้เฉพาะเจ้าของ** — v1 ไม่มีฟีเจอร์สังคม ทุก query ผูกกับผู้ใช้ที่เข้าสู่ระบบ และมีเทสต์ยืนยันว่าอ่าน/แก้ข้อมูลคนอื่นไม่ได้
 10. **ผู้ตรวจอิสระตรวจจากเกณฑ์ใน contract + ใช้งานจริงบนจอมือถือ** ไม่ใช่แค่อ่านโค้ด
-11. **รายงานตามจริง** — เทสต์ไม่ผ่านให้บอกว่าไม่ผ่านพร้อมผลลัพธ์ · ข้ามขั้นไหนให้บอก · ห้ามปิดเทสต์หรือลดเกณฑ์เพื่อให้ผ่าน
-12. **ข้อมูลภายนอกต้องยืนยันก่อนผูกมัด** — ราคา ลิมิต และพฤติกรรมของไลบรารี ให้ Researcher เช็กกับเอกสารทางการ ไม่ใช้ความจำของ agent
-13. **เอกสารต้องเป็นปัจจุบันเสมอ** (boss สั่ง 2026-11-19) — หลังงานทุกชิ้น Lead เรียก Secretary ตรวจเอกสารล้าสมัย แล้วดู diff ก่อน push
+11. **รายงานตามจริง** — เทสต์ไม่ผ่านให้บอกว่าไม่ผ่านพร้อมผลลัพธ์ · ข้ามขั้นไหนให้บอก · ห้ามปิดเทสต์ ห้ามใส่ `waitForTimeout`/sleep กลบ flaky test หรือลดเกณฑ์เพื่อให้ผ่าน
+12. **ข้อมูลภายนอกต้องยืนยันก่อนผูกมัด** — ราคา ลิมิต และพฤติกรรมของไลบรารี ให้ Architect เช็กกับเอกสารทางการ (บันทึกใน `docs/research/**`) ไม่ใช้ความจำของ agent
+13. **เอกสารต้องเป็นปัจจุบันเสมอ** (boss สั่ง 2026-11-19) — หลังงานทุกชิ้น Lead เรียก Secretary ตรวจเอกสารล้าสมัย (รวม `docs/HANDOFF.md`) แล้วดู diff ก่อน push
 
 ## เกต (Definition of Done)
 
 เกตเริ่มบังคับตั้งแต่รอบที่ระบุ และบังคับทุกรอบหลังจากนั้น
 
-ใครรัน: คนเขียนโค้ดรัน lint / typecheck / unit ก่อนส่งงาน · QA & Test รัน e2e และเกตเฉพาะของรอบ · Lead รันทุกเกตซ้ำเองก่อน push
+ใครรัน (Single-Gate SHA Verification): คนเขียนโค้ดรัน lint / typecheck / unit (และ build เมื่อแตะ UI/config) บน commit ล่าสุดแล้วแนบ **Commit SHA + ผลจริง** · `tech-lead` ตรวจ SHA แล้วอ่าน diff เชิงลึก (+ Targeted Test; รัน Full Gate เองเฉพาะเมื่อ SHA ไม่ตรงหรือสงสัย) · `qa-test` รัน E2E และเกตเฉพาะของรอบ · Lead รัน Full Gate รอบสุดท้ายก่อน push เฉพาะเมื่อมีการแก้โค้ดเพิ่มหลัง Tech Lead/QA
 
 | เกต | วิธีตรวจ | บังคับตั้งแต่ |
 |---|---|---|
@@ -129,9 +136,10 @@ Lead เขียน <รอบ>_CONTRACT.md  →  boss อนุมัติ
 ## โครงโฟลเดอร์
 
 ```
-/                *_CONTRACT.md · TEAM.md · PROCESS.md · CLAUDE.md · CHANGELOG.md
-.claude/agents/  นิยาม agent ของแต่ละบทบาท
-docs/            prd/ adr/ design/ research/ content/ reports/ VERSIONING.md OPERATIONS.md
+/                *_CONTRACT.md · TEAM.md · PROCESS.md · CLAUDE.md · AGENTS.md · CHANGELOG.md
+.claude/agents/  นิยาม agent ของแต่ละบทบาท (Single Source of Truth)
+.agents/         Thin wrappers (agents/*.md) และ MODEL_ROUTING.md สำหรับ Antigravity
+docs/            prd/ adr/ design/ research/ content/ reports/ HANDOFF.md VERSIONING.md OPERATIONS.md
 assets/stickers/ ภาพแมว (สร้างจากสคริปต์)
 src/             app/ components/ db/ lib/ pwa/
 content/exercises/ · messages/ · drizzle/ · scripts/ · tests/ · .github/
@@ -141,6 +149,8 @@ content/exercises/ · messages/ · drizzle/ · scripts/ · tests/ · .github/
 
 ```markdown
 # <ชื่อรอบ>_CONTRACT.md
+> Track: S (Express) | M (Standard) | L (Heavy)
+
 ## เป้าหมาย / user story ที่ครอบคลุม (อ้างเลขจาก PRD)
 ## ขอบเขต (ทำ / ไม่ทำ)
 ## API & ชนิดข้อมูล
@@ -149,4 +159,14 @@ content/exercises/ · messages/ · drizzle/ · scripts/ · tests/ · .github/
 ## เกณฑ์ผ่าน (คำสั่ง + ผลที่คาดหวัง)
 ## ความเสี่ยง / สิ่งที่ boss ต้องตัดสินใจ
 ## สถานะ (Lead อัปเดตระหว่างรอบ): draft → boss อนุมัติ → กำลังทำ → ตรวจ → รอ merge → ปิด
+
+## Execution Log & Checkpoint (Hot-Swap State)
+- **Track:** `S | M | L`
+- **Status:** `draft | approved | in-progress | in-review | ready-for-pr | closed`
+- **Active Harness:** `Claude Code | Antigravity`
+- **Last Verified Commit SHA:** `<short-sha>` *(ผล Gate: lint / typecheck / unit / build / e2e)*
+- **Task Checklist:**
+  - [ ] Task 1 — `<บทบาท>` (`<commit-sha>`)
+  - [ ] Task 2 — `<บทบาท>` (`<commit-sha>`)
+- **Next Action:** `<ขั้นถัดไปที่ชัดเจนสำหรับฝั่งรับไม้ต่อ>`
 ```
